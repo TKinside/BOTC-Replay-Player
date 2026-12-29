@@ -116,6 +116,80 @@ export const TITLE_WORD_ART_PRESETS: readonly {
       letterSpacing: 5,
     },
   },
+  {
+    id: 'gothic-bloodmoon',
+    labelZh: '血月哥特',
+    labelEn: 'Blood Moon',
+    patch: {
+      mode: 'text',
+      colorMode: 'gradient',
+      gradientStart: '#B52B2B',
+      gradientEnd: '#3D0F14',
+      gradientAngle: 180,
+      textureId: 'none',
+      bannerId: 'gothic-arch',
+      effectId: '3d-extrude',
+      italic: false,
+      letterSpacing: 5,
+      strokeColor: '#E5CFA0',
+      strokeWidth: 1.4,
+    },
+  },
+  {
+    id: 'astral-silver',
+    labelZh: '星辰银辉',
+    labelEn: 'Astral Silver',
+    patch: {
+      mode: 'text',
+      colorMode: 'gradient',
+      gradientStart: '#E8ECF7',
+      gradientEnd: '#7B8AB8',
+      gradientAngle: 180,
+      textureId: 'starlight',
+      bannerId: 'compass-seal',
+      effectId: 'glow',
+      italic: false,
+      letterSpacing: 7,
+      strokeColor: '#1B2240',
+      strokeWidth: 0.8,
+    },
+  },
+  {
+    id: 'cyber-neon',
+    labelZh: '霓虹电弧',
+    labelEn: 'Cyber Neon',
+    patch: {
+      mode: 'text',
+      colorMode: 'gradient',
+      gradientStart: '#5CE6FF',
+      gradientEnd: '#D966FF',
+      gradientAngle: 90,
+      textureId: 'none',
+      bannerId: 'none',
+      effectId: 'glow',
+      italic: false,
+      letterSpacing: 6,
+      strokeColor: '#121226',
+      strokeWidth: 1.2,
+    },
+  },
+  {
+    id: 'obsidian-gold',
+    labelZh: '曜石镶金',
+    labelEn: 'Obsidian Gold',
+    patch: {
+      mode: 'text',
+      colorMode: 'solid',
+      color: '#191410',
+      textureId: 'none',
+      bannerId: 'wax-crest',
+      effectId: 'drop-shadow',
+      italic: false,
+      letterSpacing: 6,
+      strokeColor: '#D4B263',
+      strokeWidth: 2.2,
+    },
+  },
 ]
 
 function computeGradientCoords(angleDeg: number) {
@@ -219,16 +293,20 @@ export function TitleWordArtSvg({
           ? `url(#${uid}-blur)`
           : undefined
 
-  const strokeColor =
-    config.effectId === 'gold-outline'
+  const customStrokeW = Math.max(0, Math.min(6, config.strokeWidth || 0))
+  const hasCustomStroke = customStrokeW > 0
+  const strokeColor = hasCustomStroke
+    ? (config.strokeColor || '#C9A24E')
+    : config.effectId === 'gold-outline'
       ? '#C9A24E'
       : config.effectId === 'double-stroke'
         ? accentFallback
         : config.effectId === 'emboss'
           ? 'rgba(255,250,235,0.45)'
           : 'none'
-  const strokeWidth =
-    config.effectId === 'gold-outline'
+  const strokeWidth = hasCustomStroke
+    ? customStrokeW
+    : config.effectId === 'gold-outline'
       ? 1.8
       : config.effectId === 'double-stroke'
         ? 3.2
@@ -453,6 +531,7 @@ export function TitleWordArtSvg({
             fill: fillRef,
             stroke: strokeColor,
             strokeWidth: `${strokeWidth}px`,
+            strokeLinejoin: 'round',
           }}
         >
           {displayTitle}

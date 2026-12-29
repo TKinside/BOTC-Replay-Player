@@ -66,9 +66,15 @@ export function computeNightOrderStrips(
 ): { firstNight: NightOrderEntry[]; otherNight: NightOrderEntry[] } {
   const minionPos = Math.max(0, config?.minionInfoPos ?? 1)
   const demonPos = Math.max(0, config?.demonInfoPos ?? 2)
+  const showDusk = config?.showDusk !== false
+  const showDawn = config?.showDawn !== false
+  const showMinionInfo = config?.showMinionInfo !== false
+  const showDemonInfo = config?.showDemonInfo !== false
+  const hiddenFirst = new Set(config?.hiddenFirstNightIds ?? [])
+  const hiddenOther = new Set(config?.hiddenOtherNightIds ?? [])
 
   const firstRoles: NightOrderEntry[] = roles
-    .filter((r) => (r.firstNight ?? 0) > 0)
+    .filter((r) => (r.firstNight ?? 0) > 0 && !hiddenFirst.has(r.id))
     .map((r) => ({
       kind: 'role' as const,
       id: r.id,
@@ -84,32 +90,39 @@ export function computeNightOrderStrips(
 
   const firstCustom = applyCustomOrder(firstRoles, config?.customFirstNightOrder ?? [])
 
-  const firstNight: NightOrderEntry[] = [
-    { kind: 'dusk', id: '__dusk_first', label: '黄昏', orderNum: 0 },
-    ...firstCustom,
-  ]
+  const firstNight: NightOrderEntry[] = showDusk
+    ? [{ kind: 'dusk', id: '__dusk_first', label: '黄昏', orderNum: 0 }, ...firstCustom]
+    : [...firstCustom]
 
   // Insert Minion Info and Demon Info at configured slots (clamped cleanly inside strip)
-  const clampedMinion = Math.min(firstNight.length, Math.max(1, minionPos))
-  firstNight.splice(clampedMinion, 0, {
-    kind: 'minion-info',
-    id: '__minion_info',
-    label: '爪牙信息',
-    reminder: '唤醒所有爪牙并告知恶魔是谁；如有魔鬼代言人/其他规则按角色结算。',
-    orderNum: clampedMinion,
-  })
-  const clampedDemon = Math.min(firstNight.length, Math.max(1, demonPos + (demonPos >= clampedMinion ? 1 : 0)))
-  firstNight.splice(clampedDemon, 0, {
-    kind: 'demon-info',
-    id: '__demon_info',
-    label: '恶魔信息',
-    reminder: '唤醒恶魔并告知爪牙是谁，展示 3 个不在场的善良角色作为伪装。',
-    orderNum: clampedDemon,
-  })
-  firstNight.push({ kind: 'dawn', id: '__dawn_first', label: '黎明', orderNum: 9999 })
+  const minBase = showDusk ? 1 : 0
+  const clampedMinion = Math.min(firstNight.length, Math.max(minBase, minionPos - (showDusk ? 0 : 1)))
+  if (showMinionInfo) {
+    firstNight.splice(clampedMinion, 0, {
+      kind: 'minion-info',
+      id: '__minion_info',
+      label: '爪牙信息',
+      reminder: '唤醒所有爪牙并告知恶魔是谁；如有魔鬼代言人/其他规则按角色结算。',
+      orderNum: clampedMinion,
+    })
+  }
+  const demonTarget = demonPos + (showMinionInfo && demonPos >= minionPos ? 1 : 0) - (showDusk ? 0 : 1)
+  const clampedDemon = Math.min(firstNight.length, Math.max(minBase, demonTarget))
+  if (showDemonInfo) {
+    firstNight.splice(clampedDemon, 0, {
+      kind: 'demon-info',
+      id: '__demon_info',
+      label: '恶魔信息',
+      reminder: '唤醒恶魔并告知爪牙是谁，展示 3 个不在场的善良角色作为伪装。',
+      orderNum: clampedDemon,
+    })
+  }
+  if (showDawn) {
+    firstNight.push({ kind: 'dawn', id: '__dawn_first', label: '黎明', orderNum: 9999 })
+  }
 
   const otherRoles: NightOrderEntry[] = roles
-    .filter((r) => (r.otherNight ?? 0) > 0)
+    .filter((r) => (r.otherNight ?? 0) > 0 && !hiddenOther.has(r.id))
     .map((r) => ({
       kind: 'role' as const,
       id: r.id,
@@ -126,12 +139,51 @@ export function computeNightOrderStrips(
   const otherCustom = applyCustomOrder(otherRoles, config?.customOtherNightOrder ?? [])
 
   const otherNight: NightOrderEntry[] = [
-    { kind: 'dusk', id: '__dusk_other', label: '黄昏', orderNum: 0 },
+    ...(showDusk ? [{ kind: 'dusk' as const, id: '__dusk_other', label: '黄昏', orderNum: 0 }] : []),
     ...otherCustom,
-    { kind: 'dawn', id: '__dawn_other', label: '黎明', orderNum: 9999 },
+    ...(showDawn ? [{ kind: 'dawn' as const, id: '__dawn_other', label: '黎明', orderNum: 9999 }] : []),
   ]
 
   return { firstNight, otherNight }
+}
+
+/** Return all night-acting role entries in their custom order (including hidden ones) for inspector UI. */
+export function computeAllNightOrderCandidates(
+  roles: readonly MakerRoleItem[],
+  config?: Partial<MakerNightOrderConfig>,
+): {
+  firstNight: Array<NightOrderEntry & { hidden: boolean }>
+  otherNight: Array<NightOrderEntry & { hidden: boolean }>
+} {
+  const hiddenFirst = new Set(config?.hiddenFirstNightIds ?? [])
+  const hiddenOther = new Set(config?.hiddenOtherNightIds ?? [])
+
+  const build = (phase: 'first' | 'other', hiddenSet: ReadonlySet<string>, customIds: readonly string[]) => {
+    const base: NightOrderEntry[] = roles
+      .filter((r) => ((phase === 'first' ? r.firstNight : r.otherNight) ?? 0) > 0)
+      .map((r) => ({
+        kind: 'role' as const,
+        id: r.id,
+        label: r.name,
+        reminder: phase === 'first' ? (r.firstNightReminder || r.ability) : (r.otherNightReminder || r.ability),
+        imageUrl: r.imageUrl,
+        imageDataUrl: r.imageDataUrl,
+        orderNum: (phase === 'first' ? r.firstNight : r.otherNight) ?? 0,
+        team: r.team,
+        role: r,
+      }))
+      .sort((a, b) => a.orderNum - b.orderNum || a.label.localeCompare(b.label, 'zh-Hans-CN'))
+
+    return applyCustomOrder(base, customIds).map((entry) => ({
+      ...entry,
+      hidden: hiddenSet.has(entry.id),
+    }))
+  }
+
+  return {
+    firstNight: build('first', hiddenFirst, config?.customFirstNightOrder ?? []),
+    otherNight: build('other', hiddenOther, config?.customOtherNightOrder ?? []),
+  }
 }
 
 export function diagnoseNightOrderMismatches(

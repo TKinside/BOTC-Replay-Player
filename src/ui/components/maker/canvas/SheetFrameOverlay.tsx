@@ -1,42 +1,107 @@
 import type { MakerFrameId } from '@/lib/maker/themes'
+import type { MakerBorderLineStyle, MakerCornerOrnamentId } from '@/lib/maker/types'
+
+export type ResolvedCornerOrnamentId = Exclude<MakerCornerOrnamentId, 'auto'>
+export type ResolvedBorderLineStyle = Exclude<MakerBorderLineStyle, 'auto'>
+
+function mapLegacyFrame(frame: MakerFrameId): {
+  cornerId: ResolvedCornerOrnamentId
+  borderLine: ResolvedBorderLineStyle
+} {
+  switch (frame) {
+    case 'none':
+      return { cornerId: 'none', borderLine: 'none' }
+    case 'single':
+      return { cornerId: 'none', borderLine: 'single' }
+    case 'double':
+      return { cornerId: 'none', borderLine: 'double' }
+    case 'corner-ticks':
+      return { cornerId: 'art-deco', borderLine: 'single' }
+    case 'filigree':
+      return { cornerId: 'filigree', borderLine: 'double' }
+    case 'ornate-brass':
+      return { cornerId: 'brass-gear', borderLine: 'double' }
+    case 'scroll-edge':
+      return { cornerId: 'chinese-cloud', borderLine: 'double' }
+  }
+}
 
 /**
- * Editorial inline SVG paper border overlays shared by Front, Back, and Night-Order sheets.
- * Uses vector geometry only so PNG/PDF exports stay razor sharp at 1x–4x.
+ * Editorial inline SVG paper border & corner ornament overlay shared by Front, Back, and Night-Order sheets.
+ * Uses pure vector geometry with fixed-aspect corner elements so PNG/PDF exports stay razor sharp at 1x–4x
+ * across A4, B5, Letter, Mobile, and Wide formats.
  */
 export function SheetFrameOverlay({
   frame,
+  cornerId: cornerIdProp,
+  borderLine: borderLineProp,
+  cornerSize = 42,
+  opacity,
   color,
   isDark = false,
   inset = 10,
+  selected = false,
+  zIndex = 3,
 }: {
-  frame: MakerFrameId
+  frame?: MakerFrameId
+  cornerId?: ResolvedCornerOrnamentId
+  borderLine?: ResolvedBorderLineStyle
+  cornerSize?: number
+  opacity?: number
   color: string
   isDark?: boolean
   inset?: number
+  selected?: boolean
+  zIndex?: number
 }) {
-  if (frame === 'none') return null
-  const mainOp = isDark ? 0.42 : 0.48
-  const subOp = isDark ? 0.24 : 0.28
+  const legacy = frame ? mapLegacyFrame(frame) : { cornerId: 'none' as const, borderLine: 'none' as const }
+  const resolvedCorner = cornerIdProp ?? legacy.cornerId
+  const resolvedBorder = borderLineProp ?? legacy.borderLine
+
+  if (resolvedCorner === 'none' && resolvedBorder === 'none' && !selected) return null
+
+  const baseOp =
+    typeof opacity === 'number' && Number.isFinite(opacity)
+      ? Math.max(0.05, Math.min(1, opacity))
+      : isDark
+        ? 0.52
+        : 0.62
+  const lineMainOp = Math.min(1, baseOp * 0.78)
+  const lineSubOp = Math.min(1, baseOp * 0.44)
+  const safeSize = Math.max(24, Math.min(84, cornerSize))
 
   return (
     <div
       aria-hidden="true"
+      data-maker-ornament={resolvedCorner}
       style={{
         position: 'absolute',
         inset: `${inset}px`,
         pointerEvents: 'none',
-        zIndex: 1,
+        zIndex,
       }}
     >
-      <svg
-        width="100%"
-        height="100%"
-        viewBox="0 0 1000 1000"
-        preserveAspectRatio="none"
-        style={{ position: 'absolute', inset: 0, display: 'block', overflow: 'visible' }}
-      >
-        {frame === 'single' ? (
+      {selected ? (
+        <div
+          data-maker-export-ignore="true"
+          style={{
+            position: 'absolute',
+            inset: '-3px',
+            borderRadius: '3px',
+            border: '1.5px dashed #C9A24E',
+            pointerEvents: 'none',
+          }}
+        />
+      ) : null}
+
+      {resolvedBorder !== 'none' ? (
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 1000 1000"
+          preserveAspectRatio="none"
+          style={{ position: 'absolute', inset: 0, display: 'block', overflow: 'visible' }}
+        >
           <rect
             x="2"
             y="2"
@@ -44,25 +109,11 @@ export function SheetFrameOverlay({
             height="996"
             fill="none"
             stroke={color}
-            strokeOpacity={mainOp}
-            strokeWidth="1.2"
+            strokeOpacity={lineMainOp}
+            strokeWidth={resolvedBorder === 'double' ? '1.45' : '1.15'}
             vectorEffect="non-scaling-stroke"
           />
-        ) : null}
-
-        {frame === 'double' ? (
-          <>
-            <rect
-              x="2"
-              y="2"
-              width="996"
-              height="996"
-              fill="none"
-              stroke={color}
-              strokeOpacity={mainOp}
-              strokeWidth="1.5"
-              vectorEffect="non-scaling-stroke"
-            />
+          {resolvedBorder === 'double' ? (
             <rect
               x="9"
               y="9"
@@ -70,134 +121,20 @@ export function SheetFrameOverlay({
               height="982"
               fill="none"
               stroke={color}
-              strokeOpacity={subOp}
+              strokeOpacity={lineSubOp}
               strokeWidth="0.75"
               vectorEffect="non-scaling-stroke"
             />
-          </>
-        ) : null}
-
-        {frame === 'corner-ticks' ? (
-          <rect
-            x="6"
-            y="6"
-            width="988"
-            height="988"
-            fill="none"
-            stroke={color}
-            strokeOpacity={subOp * 0.85}
-            strokeWidth="0.8"
-            vectorEffect="non-scaling-stroke"
-          />
-        ) : null}
-
-        {frame === 'filigree' || frame === 'ornate-brass' ? (
-          <>
-            <rect
-              x="2"
-              y="2"
-              width="996"
-              height="996"
-              fill="none"
-              stroke={color}
-              strokeOpacity={mainOp}
-              strokeWidth="1.4"
-              vectorEffect="non-scaling-stroke"
-            />
-            <rect
-              x="10"
-              y="10"
-              width="980"
-              height="980"
-              fill="none"
-              stroke={color}
-              strokeOpacity={subOp}
-              strokeWidth="0.7"
-              vectorEffect="non-scaling-stroke"
-            />
-          </>
-        ) : null}
-
-        {frame === 'scroll-edge' ? (
-          <>
-            <line
-              x1="0"
-              y1="2"
-              x2="1000"
-              y2="2"
-              stroke={color}
-              strokeOpacity={mainOp}
-              strokeWidth="2"
-              vectorEffect="non-scaling-stroke"
-            />
-            <line
-              x1="0"
-              y1="9"
-              x2="1000"
-              y2="9"
-              stroke={color}
-              strokeOpacity={subOp}
-              strokeWidth="0.8"
-              vectorEffect="non-scaling-stroke"
-            />
-            <line
-              x1="0"
-              y1="991"
-              x2="1000"
-              y2="991"
-              stroke={color}
-              strokeOpacity={subOp}
-              strokeWidth="0.8"
-              vectorEffect="non-scaling-stroke"
-            />
-            <line
-              x1="0"
-              y1="998"
-              x2="1000"
-              y2="998"
-              stroke={color}
-              strokeOpacity={mainOp}
-              strokeWidth="2"
-              vectorEffect="non-scaling-stroke"
-            />
-          </>
-        ) : null}
-      </svg>
-
-      {/* Fixed-aspect corner ornaments so they never stretch across A4/Wide formats */}
-      {frame === 'corner-ticks' ? (
-        <>
-          <CornerTick pos="tl" color={color} opacity={mainOp} />
-          <CornerTick pos="tr" color={color} opacity={mainOp} />
-          <CornerTick pos="bl" color={color} opacity={mainOp} />
-          <CornerTick pos="br" color={color} opacity={mainOp} />
-        </>
+          ) : null}
+        </svg>
       ) : null}
 
-      {frame === 'filigree' ? (
+      {resolvedCorner !== 'none' ? (
         <>
-          <CornerFiligree pos="tl" color={color} opacity={mainOp + 0.12} />
-          <CornerFiligree pos="tr" color={color} opacity={mainOp + 0.12} />
-          <CornerFiligree pos="bl" color={color} opacity={mainOp + 0.12} />
-          <CornerFiligree pos="br" color={color} opacity={mainOp + 0.12} />
-        </>
-      ) : null}
-
-      {frame === 'ornate-brass' ? (
-        <>
-          <CornerBrass pos="tl" color={color} opacity={mainOp + 0.16} />
-          <CornerBrass pos="tr" color={color} opacity={mainOp + 0.16} />
-          <CornerBrass pos="bl" color={color} opacity={mainOp + 0.16} />
-          <CornerBrass pos="br" color={color} opacity={mainOp + 0.16} />
-        </>
-      ) : null}
-
-      {frame === 'scroll-edge' ? (
-        <>
-          <ScrollCorner pos="tl" color={color} opacity={mainOp + 0.14} />
-          <ScrollCorner pos="tr" color={color} opacity={mainOp + 0.14} />
-          <ScrollCorner pos="bl" color={color} opacity={mainOp + 0.14} />
-          <ScrollCorner pos="br" color={color} opacity={mainOp + 0.14} />
+          <CornerOrnament pos="tl" id={resolvedCorner} size={safeSize} color={color} opacity={baseOp} />
+          <CornerOrnament pos="tr" id={resolvedCorner} size={safeSize} color={color} opacity={baseOp} />
+          <CornerOrnament pos="bl" id={resolvedCorner} size={safeSize} color={color} opacity={baseOp} />
+          <CornerOrnament pos="br" id={resolvedCorner} size={safeSize} color={color} opacity={baseOp} />
         </>
       ) : null}
     </div>
@@ -228,51 +165,156 @@ function cornerStyle(pos: 'tl' | 'tr' | 'bl' | 'br', size: number, offset = -1):
     right: pos === 'tr' || pos === 'br' ? `${offset}px` : undefined,
     transform: cornerTransform(pos) || undefined,
     display: 'block',
+    overflow: 'visible',
   }
 }
 
-function CornerTick({ pos, color, opacity }: { pos: 'tl' | 'tr' | 'bl' | 'br'; color: string; opacity: number }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke={color} strokeOpacity={opacity} style={cornerStyle(pos, 20, -2)}>
-      <path d="M1 14V1h13" strokeWidth="1.6" />
-      <circle cx="5" cy="5" r="1.2" fill={color} stroke="none" />
-    </svg>
-  )
-}
+function CornerOrnament({
+  pos,
+  id,
+  size,
+  color,
+  opacity,
+}: {
+  pos: 'tl' | 'tr' | 'bl' | 'br'
+  id: Exclude<ResolvedCornerOrnamentId, 'none'>
+  size: number
+  color: string
+  opacity: number
+}) {
+  const style = cornerStyle(pos, size, -1)
+  switch (id) {
+    case 'filigree':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" stroke={color} strokeOpacity={opacity} style={style}>
+          <path d="M2 42V14C2 7.4 7.4 2 14 2h28" strokeWidth="1.5" />
+          <path d="M7 34V15C7 10.6 10.6 7 15 7h19" strokeWidth="0.9" />
+          <path d="M2 14c5.5 0 12-6.5 12-12" strokeWidth="1.05" />
+          <path d="M14 7c-2.5 5-2 10 3 10 3.2 0 4.5-2.6 2.8-4.5-1.5-1.7-4.5-.8-4.3 1.4" strokeWidth="0.85" />
+          <path d="M7 14c5-2.5 10-2 10 3 0 3.2-2.6 4.5-4.5 2.8-1.7-1.5-.8-4.5 1.4-4.3" strokeWidth="0.85" />
+          <polygon points="9,9 12.2,12.2 9,15.4 5.8,12.2" fill={color} fillOpacity={opacity * 0.78} stroke="none" />
+          <circle cx="43" cy="2" r="1.6" fill={color} fillOpacity={opacity * 0.85} stroke="none" />
+          <circle cx="2" cy="43" r="1.6" fill={color} fillOpacity={opacity * 0.85} stroke="none" />
+        </svg>
+      )
 
-function CornerFiligree({ pos, color, opacity }: { pos: 'tl' | 'tr' | 'bl' | 'br'; color: string; opacity: number }) {
-  return (
-    <svg viewBox="0 0 36 36" fill="none" stroke={color} strokeOpacity={opacity} style={cornerStyle(pos, 32, -1)}>
-      <path d="M2 28V10C2 5.6 5.6 2 10 2h18" strokeWidth="1.2" />
-      <path d="M6 20V11C6 8.2 8.2 6 11 6h9" strokeWidth="0.85" />
-      <path d="M2 10c4 0 8-4 8-8" strokeWidth="0.9" />
-      <polygon points="8,8 10.5,10.5 8,13 5.5,10.5" fill={color} fillOpacity="0.65" stroke="none" />
-    </svg>
-  )
-}
+    case 'brass-gear':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" stroke={color} strokeOpacity={opacity} style={style}>
+          {/* Outer riveted corner bracket */}
+          <path d="M2 44V2h42" strokeWidth="1.7" />
+          <path d="M6 34V6h28" strokeWidth="0.85" strokeOpacity={opacity * 0.75} />
+          {/* Quarter cogwheel arc & teeth */}
+          <path d="M2 22a20 20 0 0 0 20-20" strokeWidth="1.3" />
+          <path d="M2 16a14 14 0 0 0 14-14" strokeWidth="0.95" />
+          <path d="M8.5 20.6l2.4 3.4 2.4-1.3-1.2-3.9" strokeWidth="1.05" fill={color} fillOpacity={opacity * 0.25} />
+          <path d="M16.2 16.2l3 2.8 1.9-1.9-2.8-3" strokeWidth="1.05" fill={color} fillOpacity={opacity * 0.25} />
+          <path d="M20.6 8.5l3.4 2.4-1.3 2.4-3.9-1.2" strokeWidth="1.05" fill={color} fillOpacity={opacity * 0.25} />
+          {/* Center brass rivet */}
+          <circle cx="6.5" cy="6.5" r="3" strokeWidth="1.1" fill={color} fillOpacity={opacity * 0.22} />
+          <circle cx="6.5" cy="6.5" r="1.2" fill={color} stroke="none" />
+          {/* Secondary edge rivets */}
+          <circle cx="38" cy="6" r="1.4" fill={color} stroke="none" />
+          <circle cx="6" cy="38" r="1.4" fill={color} stroke="none" />
+          <circle cx="44" cy="2" r="1.4" fill={color} stroke="none" />
+          <circle cx="2" cy="44" r="1.4" fill={color} stroke="none" />
+        </svg>
+      )
 
-function CornerBrass({ pos, color, opacity }: { pos: 'tl' | 'tr' | 'bl' | 'br'; color: string; opacity: number }) {
-  return (
-    <svg viewBox="0 0 40 40" fill="none" stroke={color} strokeOpacity={opacity} style={cornerStyle(pos, 36, -1)}>
-      <path d="M2 32V2h30" strokeWidth="1.4" />
-      <path d="M7 22V7h15" strokeWidth="0.9" />
-      <rect x="2" y="2" width="10" height="10" strokeWidth="1.1" />
-      <polygon points="7,4.2 9.8,7 7,9.8 4.2,7" fill={color} fillOpacity="0.72" stroke="none" />
-      <line x1="12" y1="7" x2="26" y2="7" strokeWidth="0.75" />
-      <line x1="7" y1="12" x2="7" y2="26" strokeWidth="0.75" />
-      <circle cx="29" cy="7" r="1.3" fill={color} stroke="none" />
-      <circle cx="7" cy="29" r="1.3" fill={color} stroke="none" />
-    </svg>
-  )
-}
+    case 'gothic-arch':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" stroke={color} strokeOpacity={opacity} style={style}>
+          <path d="M2 45V2h43" strokeWidth="1.5" />
+          <path d="M2 20L20 2" strokeWidth="1.05" />
+          <path d="M6 34V16C6 10 10 6 16 6h18" strokeWidth="1" />
+          {/* Pointed trefoil tracery */}
+          <path d="M6 16Q14 14 16 6" strokeWidth="1.1" />
+          <path d="M2 30Q10 26 12 18Q18 14 26 12Q30 6 32 2" strokeWidth="0.75" strokeOpacity={opacity * 0.72} />
+          {/* Four-point gothic star */}
+          <path
+            d="M11 4.5L12.1 9.9 17.5 11 12.1 12.1 11 17.5 9.9 12.1 4.5 11 9.9 9.9Z"
+            fill={color}
+            fillOpacity={opacity * 0.85}
+            stroke="none"
+          />
+          <circle cx="41" cy="6" r="1.2" fill={color} stroke="none" />
+          <circle cx="6" cy="41" r="1.2" fill={color} stroke="none" />
+        </svg>
+      )
 
-function ScrollCorner({ pos, color, opacity }: { pos: 'tl' | 'tr' | 'bl' | 'br'; color: string; opacity: number }) {
-  return (
-    <svg viewBox="0 0 28 28" fill="none" stroke={color} strokeOpacity={opacity} style={cornerStyle(pos, 26, -1)}>
-      <path d="M2 18V2h16" strokeWidth="1.4" />
-      <path d="M2 10h8V2" strokeWidth="1" />
-      <path d="M10 10h6V2" strokeWidth="0.75" strokeOpacity={opacity * 0.7} />
-      <path d="M2 16h8v-6" strokeWidth="0.75" strokeOpacity={opacity * 0.7} />
-    </svg>
-  )
+    case 'chinese-cloud':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" stroke={color} strokeOpacity={opacity} style={style}>
+          {/* Classic Huiwen (回纹) fretwork corner */}
+          <path d="M2 44V2h42" strokeWidth="1.8" />
+          <path d="M2 14h12V2" strokeWidth="1.25" />
+          <path d="M6 10h4V6" strokeWidth="1.05" />
+          <path d="M14 14h10V6h18" strokeWidth="1" />
+          <path d="M14 14v10H6v18" strokeWidth="1" />
+          {/* Ruyi cloud scroll accent */}
+          <path d="M19 19c3.5-3.5 8-3 8.5 1 .4 3.2-3 4.8-5.2 2.8" strokeWidth="0.95" />
+          <path d="M19 19c-3.5 3.5-3 8 1 8.5 3.2.4 4.8-3 2.8-5.2" strokeWidth="0.95" />
+          <rect x="2" y="2" width="4" height="4" fill={color} fillOpacity={opacity * 0.72} stroke="none" />
+        </svg>
+      )
+
+    case 'botanical':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" stroke={color} strokeOpacity={opacity} style={style}>
+          {/* Curved botanical stem */}
+          <path d="M4 44C4 22 14 4 44 4" strokeWidth="1.15" />
+          {/* Corner bud */}
+          <path d="M4 4C8 4 12 8 12 12C8 12 4 8 4 4Z" fill={color} fillOpacity={opacity * 0.65} strokeWidth="0.9" />
+          {/* Paired laurel leaves along top */}
+          <path d="M18 9c2.5-3.2 6.5-4 8.5-2.5-1.6 2.8-5 4.2-8.5 2.5Z" fill={color} fillOpacity={opacity * 0.4} strokeWidth="0.85" />
+          <path d="M29 6c2.2-2.6 5.6-3.2 7.5-1.8-1.4 2.3-4.6 3.3-7.5 1.8Z" fill={color} fillOpacity={opacity * 0.36} strokeWidth="0.8" />
+          <path d="M22 11c1.8 2.6 4.8 3.6 7 2.8-1.2-2.4-4-3.8-7-2.8Z" fill={color} fillOpacity={opacity * 0.32} strokeWidth="0.8" />
+          {/* Paired laurel leaves along left */}
+          <path d="M9 18c-3.2 2.5-4 6.5-2.5 8.5 2.8-1.6 4.2-5 2.5-8.5Z" fill={color} fillOpacity={opacity * 0.4} strokeWidth="0.85" />
+          <path d="M6 29c-2.6 2.2-3.2 5.6-1.8 7.5 2.3-1.4 3.3-4.6 1.8-7.5Z" fill={color} fillOpacity={opacity * 0.36} strokeWidth="0.8" />
+          <path d="M11 22c2.6 1.8 3.6 4.8 2.8 7-2.4-1.2-3.8-4-2.8-7Z" fill={color} fillOpacity={opacity * 0.32} strokeWidth="0.8" />
+          <circle cx="44" cy="4" r="1.4" fill={color} stroke="none" />
+          <circle cx="4" cy="44" r="1.4" fill={color} stroke="none" />
+        </svg>
+      )
+
+    case 'astral-compass':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" stroke={color} strokeOpacity={opacity} style={style}>
+          {/* Quadrant astrolabe rings */}
+          <path d="M2 30A28 28 0 0 0 30 2" strokeWidth="1.2" />
+          <path d="M2 22A20 20 0 0 0 22 2" strokeWidth="0.8" strokeDasharray="2.5 2.5" />
+          {/* Radial degree ticks */}
+          <line x1="2" y1="2" x2="34" y2="2" strokeWidth="1.15" />
+          <line x1="2" y1="2" x2="2" y2="34" strokeWidth="1.15" />
+          <line x1="26" y1="12" x2="29" y2="14" strokeWidth="0.9" />
+          <line x1="21" y1="21" x2="24" y2="24" strokeWidth="0.9" />
+          <line x1="12" y1="26" x2="14" y2="29" strokeWidth="0.9" />
+          {/* Corner four-point compass star */}
+          <path
+            d="M11 3L12.6 9.4 19 11 12.6 12.6 11 19 9.4 12.6 3 11 9.4 9.4Z"
+            fill={color}
+            fillOpacity={opacity * 0.85}
+            stroke="none"
+          />
+          <circle cx="38" cy="2" r="1.4" fill={color} stroke="none" />
+          <circle cx="2" cy="38" r="1.4" fill={color} stroke="none" />
+          <circle cx="26" cy="26" r="1" fill={color} stroke="none" />
+        </svg>
+      )
+
+    case 'art-deco':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" stroke={color} strokeOpacity={opacity} style={style}>
+          <path d="M2 42V2h40" strokeWidth="1.8" />
+          <path d="M7 32V7h25" strokeWidth="1.1" />
+          <path d="M12 22V12h10" strokeWidth="0.9" />
+          <polygon points="7,7 12,7 7,12" fill={color} fillOpacity={opacity * 0.82} stroke="none" />
+          <line x1="15" y1="2" x2="2" y2="15" strokeWidth="0.85" />
+          <polygon points="15,15 18,18 15,21 12,18" fill={color} fillOpacity={opacity * 0.7} stroke="none" />
+          <circle cx="44" cy="2" r="1.5" fill={color} stroke="none" />
+          <circle cx="2" cy="44" r="1.5" fill={color} stroke="none" />
+        </svg>
+      )
+  }
 }

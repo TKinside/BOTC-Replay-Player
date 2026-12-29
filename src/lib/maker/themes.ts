@@ -1,4 +1,8 @@
-import type { MakerThemeCategoryId } from './types'
+import type {
+  MakerBorderLineStyle,
+  MakerCornerOrnamentId,
+  MakerThemeCategoryId,
+} from './types'
 
 export type MakerPatternId =
   | 'none'
@@ -634,6 +638,59 @@ export const MAKER_THEME_CATEGORIES: readonly {
 export function getMakerTheme(themeId: string): MakerThemeSpec {
   const fixedId = themeId === 'gothic-cathedral' ? 'gothic-cathedral' : themeId
   return MAKER_THEMES.find((t) => t.id === fixedId) ?? MAKER_THEMES[0]!
+}
+
+/**
+ * Resolve each theme's default corner ornament & border line style.
+ * Illustrated WebP themes get subtle-opacity matching corner ornaments without double-stroking
+ * their painted edges; procedural themes keep crisp line borders alongside matching corners.
+ */
+export function resolveThemeDefaultOrnament(
+  theme: MakerThemeSpec,
+  hasBgImage: boolean,
+): {
+  cornerId: Exclude<MakerCornerOrnamentId, 'auto'>
+  borderLine: Exclude<MakerBorderLineStyle, 'auto'>
+  defaultOpacity: number
+} {
+  let cornerId: Exclude<MakerCornerOrnamentId, 'auto'>
+  if (theme.id === 'fantasy-steampunk') {
+    cornerId = 'brass-gear'
+  } else if (
+    theme.id === 'fantasy-enchanted-forest' ||
+    theme.id === 'storybook-fairytale' ||
+    theme.id === 'vellum-botanical'
+  ) {
+    cornerId = 'botanical'
+  } else if (theme.category === 'guofeng') {
+    cornerId = 'chinese-cloud'
+  } else if (theme.category === 'gothic') {
+    cornerId = 'gothic-arch'
+  } else if (theme.category === 'astral') {
+    cornerId = 'astral-compass'
+  } else if (theme.category === 'cyber') {
+    cornerId = 'art-deco'
+  } else if (theme.category === 'classic') {
+    cornerId = 'filigree'
+  } else if (theme.category === 'minimal') {
+    cornerId = theme.frame === 'none' ? 'none' : 'art-deco'
+  } else {
+    cornerId = 'filigree'
+  }
+
+  const borderLine: Exclude<MakerBorderLineStyle, 'auto'> = hasBgImage
+    ? 'none'
+    : theme.frame === 'none'
+      ? 'none'
+      : theme.frame === 'single' || theme.frame === 'corner-ticks'
+        ? 'single'
+        : 'double'
+
+  return {
+    cornerId,
+    borderLine,
+    defaultOpacity: hasBgImage ? 48 : 74,
+  }
 }
 
 /** Generate CSS backgroundImage data URI for procedural themes (zero external requests). */

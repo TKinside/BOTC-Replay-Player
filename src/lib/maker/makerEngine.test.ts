@@ -1,11 +1,18 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { getSaoBucketRank, sortRolesBySao } from './saoSort'
 import { applyOfficialJinxes } from './jinxes'
-import { alignNightOrderToOfficial, computeNightOrderStrips, diagnoseNightOrderMismatches } from './nightOrder'
+import {
+  alignNightOrderToOfficial,
+  computeAllNightOrderCandidates,
+  computeNightOrderStrips,
+  diagnoseNightOrderMismatches,
+} from './nightOrder'
 import { tokenizeAbilityText } from './abilityMarkup'
 import { computeAutoFitMetrics, splitRolesIntoColumns } from './autoFit'
 import { exportMakerDraftToTownsquareJson, parseRolePackJson, parseTownsquareToMakerDraftFields } from './jsonCodec'
-import { MAKER_THEMES } from './themes'
+import { MAKER_THEMES, resolveThemeDefaultOrnament } from './themes'
 import { MAKER_FONTS } from './fontRegistry'
 import { MAKER_OFFICIAL_CATALOG, buildDraftFromPreset, lookupMakerCatalogRole } from './catalog'
 import {
@@ -17,12 +24,18 @@ import {
 } from './types'
 
 describe('src/lib/maker engines', () => {
-  it('ships 50 zero-external-link themes and 8 self-hosted fonts plus special roles catalog', () => {
+  it('ships 50 zero-external-link themes and 18 self-hosted OFL fonts on disk plus special roles catalog', () => {
     expect(MAKER_THEMES).toHaveLength(50)
     expect(new Set(MAKER_THEMES.map((t) => t.id)).size).toBe(50)
     const illustrationCount = MAKER_THEMES.filter((t) => Boolean(t.imageFile)).length
     expect(illustrationCount).toBe(15)
-    expect(MAKER_FONTS.filter((f) => f.kind === 'self-hosted')).toHaveLength(8)
+    const selfHosted = MAKER_FONTS.filter((f) => f.kind === 'self-hosted')
+    expect(selfHosted).toHaveLength(18)
+    for (const font of selfHosted) {
+      const rel = (font.url ?? '').replace(/^\/+/, '')
+      const fullPath = path.resolve(process.cwd(), 'public', rel)
+      expect(fs.existsSync(fullPath), `Missing font asset: ${fullPath}`).toBe(true)
+    }
     // Special roles loaded cleanly without altering wikiRoleIndex.json
     expect(MAKER_OFFICIAL_CATALOG.some((r) => r.id === 'djinn' && r.team === 'fabled')).toBe(true)
     expect(MAKER_OFFICIAL_CATALOG.some((r) => r.id === 'bootlegger' && r.team === 'loric')).toBe(true)
@@ -190,5 +203,80 @@ describe('src/lib/maker engines', () => {
     })
     expect(boosted.nameFontSize).toBeGreaterThan(boosted.fontSize)
     expect(boosted.estimatedOverflow).toBe(true)
+  })
+
+  it('hydrates new ornament, role icon, divider, stroke, and night strip configs and resolves defaults across all 50 themes', () => {
+    const partial = hydrateMakerDesign({ themeId: 'fantasy-steampunk' } as Partial<MakerDesignConfig>)
+    expect(partial.ornament.cornerId).toBe('auto')
+    expect(partial.ornament.borderLine).toBe('auto')
+    expect(partial.ornament.applyToBack).toBe(true)
+    expect(partial.roleStyle.showIcons).toBe(true)
+    expect(partial.roleStyle.iconFrame).toBe('none')
+    expect(partial.roleStyle.dividerAlign).toBe('left')
+    expect(partial.roleStyle.dividerCustomLabels).toEqual({})
+    expect(partial.roleStyle.factionColorOverrides).toEqual({})
+    expect(partial.titleArt.strokeWidth).toBe(0)
+    expect(partial.nightOrder.stripStyle).toBe('solid')
+    expect(partial.nightOrder.showFirstNightStrip).toBe(true)
+    expect(partial.nightOrder.showOtherNightStrip).toBe(true)
+    expect(partial.nightOrder.hiddenFirstNightIds).toEqual([])
+
+    for (const theme of MAKER_THEMES) {
+      const hasBg = Boolean(theme.imageFile)
+      const def = resolveThemeDefaultOrnament(theme, hasBg)
+      if (hasBg) {
+        expect(def.borderLine).toBe('none')
+        expect(def.defaultOpacity).toBeLessThanOrEqual(55)
+      } else {
+        expect(['none', 'single', 'double']).toContain(def.borderLine)
+      }
+      expect([
+        'none',
+        'filigree',
+        'brass-gear',
+        'gothic-arch',
+        'chinese-cloud',
+        'botanical',
+        'astral-compass',
+        'art-deco',
+      ]).toContain(def.cornerId)
+    }
+
+    const steampunk = MAKER_THEMES.find((t) => t.id === 'fantasy-steampunk')!
+    expect(resolveThemeDefaultOrnament(steampunk, true).cornerId).toBe('brass-gear')
+  })
+
+  it('filters hidden entries, toggles system markers, and adjusts autoFit for single/wide night strips', () => {
+    const tb = buildDraftFromPreset('tb')
+    const firstCandidates = computeAllNightOrderCandidates(tb.roles)
+    const firstId = firstCandidates.firstNight[0]!.id
+    const secondId = firstCandidates.firstNight[1]!.id
+
+    const strips = computeNightOrderStrips(tb.roles, {
+      showDusk: false,
+      showDawn: false,
+      showMinionInfo: false,
+      showDemonInfo: false,
+      hiddenFirstNightIds: [firstId],
+      customFirstNightOrder: [secondId],
+    })
+    expect(strips.firstNight.some((e) => e.kind === 'dusk')).toBe(false)
+    expect(strips.firstNight.some((e) => e.kind === 'dawn')).toBe(false)
+    expect(strips.firstNight.some((e) => e.kind === 'minion-info')).toBe(false)
+    expect(strips.firstNight.some((e) => e.kind === 'demon-info')).toBe(false)
+    expect(strips.firstNight.some((e) => e.id === firstId)).toBe(false)
+    expect(strips.firstNight[0]?.id).toBe(secondId)
+
+    const noIconFit = computeAutoFitMetrics(tb.roles, {
+      ...DEFAULT_MAKER_DESIGN,
+      roleStyle: { ...DEFAULT_MAKER_DESIGN.roleStyle, showIcons: false },
+    })
+    expect(noIconFit.iconSize).toBe(0)
+
+    const singleStripFit = computeAutoFitMetrics(tb.roles, {
+      ...DEFAULT_MAKER_DESIGN,
+      nightOrder: { ...DEFAULT_MAKER_DESIGN.nightOrder, showOtherNightStrip: false, stripWidth: 44 },
+    })
+    expect(singleStripFit.estimatedOverflow).toBe(false)
   })
 })

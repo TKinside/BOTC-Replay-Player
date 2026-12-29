@@ -1,4 +1,3 @@
-import { alignNightOrderToOfficial, diagnoseNightOrderMismatches } from '@/lib/maker/nightOrder'
 import {
   PLAYER_TABLE_PRESETS,
   type MakerDraft,
@@ -24,10 +23,14 @@ export interface ContentPropertiesTabProps {
 
 const MODULE_CHIPS: readonly { kind: MakerSelection['kind']; zh: string; en: string }[] = [
   { kind: 'script', zh: '剧本', en: 'Script' },
+  { kind: 'ornament', zh: '角饰', en: 'Frame' },
   { kind: 'logo', zh: 'Logo', en: 'Logo' },
   { kind: 'title', zh: '标题', en: 'Title' },
   { kind: 'author-badge', zh: '作者', en: 'Meta' },
-  { kind: 'role-list', zh: '角色样式', en: 'Cards' },
+  { kind: 'role-list', zh: '角色卡', en: 'Cards' },
+  { kind: 'role-icons', zh: '图标', en: 'Icons' },
+  { kind: 'divider', zh: '分割线', en: 'Divider' },
+  { kind: 'night-strips', zh: '夜序条', en: 'Strips' },
   { kind: 'top-notice', zh: '规则牌', en: 'Rule' },
   { kind: 'bottom-hints', zh: '机制', en: 'Terms' },
   { kind: 'front-qr', zh: '二维码', en: 'QR' },
@@ -79,10 +82,14 @@ export function ContentPropertiesTab({
 
   if (
     selection &&
-    (selection.kind === 'logo' ||
+    (selection.kind === 'ornament' ||
+      selection.kind === 'logo' ||
       selection.kind === 'title' ||
       selection.kind === 'author-badge' ||
       selection.kind === 'role-list' ||
+      selection.kind === 'role-icons' ||
+      selection.kind === 'divider' ||
+      selection.kind === 'night-strips' ||
       selection.kind === 'top-notice' ||
       selection.kind === 'bottom-hints' ||
       selection.kind === 'front-qr' ||
@@ -96,8 +103,10 @@ export function ContentPropertiesTab({
           selection={selection}
           locale={locale}
           onUpdateDraft={onUpdateDraft}
+          onSelect={onSelect}
           onJumpToTitleArt={onJumpToTitleArt}
           onJumpToLayoutStyle={onJumpToLayoutStyle}
+          onNotify={onNotify}
         />
       </div>
     )
@@ -106,8 +115,6 @@ export function ContentPropertiesTab({
     selection?.kind === 'role'
       ? draft.roles.find((r) => r.id === selection.roleId) ?? null
       : null
-
-  const mismatches = diagnoseNightOrderMismatches(draft.roles)
 
   if (selectedRole) {
     const patchRole = (patch: Partial<MakerRoleItem>) => {
@@ -203,6 +210,69 @@ export function ContentPropertiesTab({
               />
             </label>
           </div>
+          <div className="space-y-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-2">
+            <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Icon Scale' : '单图标缩放'}</span>
+              <div className="flex items-center gap-2">
+                <span>{(selectedRole.iconScale ?? 1).toFixed(2)}×</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchRole({
+                      iconScale: undefined,
+                      iconOffsetX: undefined,
+                      iconOffsetY: undefined,
+                      imageDataUrl: undefined,
+                    })
+                  }
+                  className="text-[10px] text-[var(--accent)] hover:underline"
+                >
+                  {locale === 'en' ? 'Reset' : '恢复默认'}
+                </button>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={0.7}
+              max={1.4}
+              step={0.05}
+              value={selectedRole.iconScale ?? 1}
+              onChange={(e) => patchRole({ iconScale: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-0.5">
+                <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                  <span>X</span>
+                  <span>{selectedRole.iconOffsetX ?? 0}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={1}
+                  value={selectedRole.iconOffsetX ?? 0}
+                  onChange={(e) => patchRole({ iconOffsetX: Number(e.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+              <label className="block space-y-0.5">
+                <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                  <span>Y</span>
+                  <span>{selectedRole.iconOffsetY ?? 0}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={1}
+                  value={selectedRole.iconOffsetY ?? 0}
+                  onChange={(e) => patchRole({ iconOffsetY: Number(e.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+            </div>
+          </div>
         </div>
 
         <div className="space-y-2 border-t border-[var(--line)] pt-3">
@@ -260,88 +330,6 @@ export function ContentPropertiesTab({
               />
             </div>
           ))}
-        </div>
-      </div>
-    )
-  }
-
-  if (selection?.kind === 'night-strips') {
-    return (
-      <div className="h-full space-y-4 overflow-y-auto p-3 text-[12px]">
-        <h3 className="text-[13px] font-medium text-[var(--ink)]">
-          {locale === 'en' ? 'Night-Order Strips' : '夜晚顺序竖条'}
-        </h3>
-
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block space-y-1">
-            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Minion Info' : '爪牙信息位置'}</span>
-            <input
-              type="number"
-              min={1}
-              max={40}
-              value={draft.design.nightOrder.minionInfoPos}
-              onChange={(e) =>
-                onUpdateDraft((prev) => ({
-                  ...prev,
-                  design: {
-                    ...prev.design,
-                    nightOrder: { ...prev.design.nightOrder, minionInfoPos: Number(e.target.value) || 1 },
-                  },
-                }))
-              }
-              className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Demon Info' : '恶魔信息位置'}</span>
-            <input
-              type="number"
-              min={1}
-              max={40}
-              value={draft.design.nightOrder.demonInfoPos}
-              onChange={(e) =>
-                onUpdateDraft((prev) => ({
-                  ...prev,
-                  design: {
-                    ...prev.design,
-                    nightOrder: { ...prev.design.nightOrder, demonInfoPos: Number(e.target.value) || 2 },
-                  },
-                }))
-              }
-              className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
-            />
-          </label>
-        </div>
-
-        <div className="rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
-          {mismatches.length === 0 ? (
-            <p className="text-[12px] text-[var(--ink-muted)]">
-              {locale === 'en' ? 'Aligned with official night order.' : '已与官方标准夜序一致。'}
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              <p className="text-[12px] text-[var(--accent)] tabular-nums">
-                {locale === 'en'
-                  ? `${mismatches.length} mismatch(es) vs official order`
-                  : `有 ${mismatches.length} 处与官方夜序不一致`}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  const res = alignNightOrderToOfficial(draft.roles)
-                  onUpdateDraft((prev) => ({ ...prev, roles: res.roles }))
-                  onNotify(
-                    locale === 'en'
-                      ? `Aligned ${res.updatedCount} roles`
-                      : `已对齐 ${res.updatedCount} 个官方角色的夜序`,
-                  )
-                }}
-                className="btn-primary h-8 w-full rounded-lg text-[12px]"
-              >
-                {locale === 'en' ? 'Align to Official Order' : '一键对齐官方标准夜序'}
-              </button>
-            </div>
-          )}
         </div>
       </div>
     )

@@ -5,6 +5,7 @@ import {
   getMakerTheme,
   hexToRgba,
   resolveBackIllustrationOpacity,
+  resolveThemeDefaultOrnament,
   resolveThemeImageUrl,
   scaleInsetForDimensions,
 } from '@/lib/maker/themes'
@@ -145,14 +146,28 @@ export function ScriptSheetBackPage({
         />
       ) : null}
 
-      {!backBgSrc ? (
-        <SheetFrameOverlay
-          frame={theme.frame}
-          color={theme.borderColor}
-          isDark={Boolean(theme.isDark)}
-          inset={16}
-        />
-      ) : null}
+      {design.ornament.applyToBack
+        ? (() => {
+            const defOrn = resolveThemeDefaultOrnament(theme, Boolean(backBgSrc))
+            const cornerId = design.ornament.cornerId === 'auto' ? defOrn.cornerId : design.ornament.cornerId
+            const borderLine = design.ornament.borderLine === 'auto' ? defOrn.borderLine : design.ornament.borderLine
+            const ornOpacity =
+              design.ornament.cornerId === 'auto' && design.ornament.borderLine === 'auto' && design.ornament.opacity === 72
+                ? defOrn.defaultOpacity / 100
+                : design.ornament.opacity / 100
+            return (
+              <SheetFrameOverlay
+                cornerId={cornerId}
+                borderLine={borderLine}
+                cornerSize={design.ornament.size}
+                opacity={ornOpacity}
+                color={design.ornament.color || theme.borderColor}
+                isDark={Boolean(theme.isDark)}
+                inset={Math.max(6, design.ornament.inset + 4)}
+              />
+            )
+          })()
+        : null}
 
       {/* Center cover title block */}
       <div

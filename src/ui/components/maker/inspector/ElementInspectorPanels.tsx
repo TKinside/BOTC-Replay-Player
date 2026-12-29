@@ -1,5 +1,20 @@
+import { useState } from 'react'
 import {
+  alignNightOrderToOfficial,
+  computeAllNightOrderCandidates,
+  diagnoseNightOrderMismatches,
+} from '@/lib/maker/nightOrder'
+import { getMakerTheme } from '@/lib/maker/themes'
+import {
+  MAKER_TEAM_ORDER,
   hydrateMakerDesign,
+  type MakerBorderLineStyle,
+  type MakerCornerOrnamentId,
+  type MakerDividerAlign,
+  type MakerDividerColorMode,
+  type MakerDividerLabelPreset,
+  type MakerDividerLineStyle,
+  type MakerDividerStyle,
   type MakerDraft,
   type MakerFrontQrPosition,
   type MakerLogoFrame,
@@ -8,12 +23,53 @@ import {
   type MakerMechanicsMode,
   type MakerMetaBadgePosition,
   type MakerMetaBadgeStyle,
+  type MakerNightIconShape,
+  type MakerNightStripStyle,
   type MakerNoticePosition,
   type MakerNoticeStyle,
+  type MakerRoleIconFilter,
+  type MakerRoleIconFrame,
+  type MakerRoleTeam,
   type MakerSelection,
 } from '@/lib/maker/types'
-import { IconUpload } from '../MakerIcons'
-import { MakerSwitch } from '../MakerPrimitives'
+import { IconArrowDown, IconArrowUp, IconUpload } from '../MakerIcons'
+import { MakerAccordion, MakerSwitch } from '../MakerPrimitives'
+
+const ORNAMENT_OPTIONS: readonly { id: MakerCornerOrnamentId; zh: string; en: string }[] = [
+  { id: 'auto', zh: '随主题', en: 'Auto' },
+  { id: 'none', zh: '无', en: 'None' },
+  { id: 'filigree', zh: '卷草雕花', en: 'Filigree' },
+  { id: 'brass-gear', zh: '黄铜齿轮', en: 'Brass Gear' },
+  { id: 'gothic-arch', zh: '哥特尖拱', en: 'Gothic' },
+  { id: 'chinese-cloud', zh: '中式祥云', en: 'Cloud' },
+  { id: 'botanical', zh: '月桂枝叶', en: 'Laurel' },
+  { id: 'astral-compass', zh: '星盘刻度', en: 'Astrolabe' },
+  { id: 'art-deco', zh: '几何折角', en: 'Art Deco' },
+]
+
+const DIVIDER_OPTIONS: readonly { id: MakerDividerStyle; zh: string; en: string }[] = [
+  { id: 'diamond', zh: '菱形', en: 'Diamond' },
+  { id: 'double-rule', zh: '双线', en: 'Double' },
+  { id: 'pill', zh: '色带', en: 'Pill' },
+  { id: 'crest', zh: '花饰', en: 'Crest' },
+  { id: 'banner-ribbon', zh: '燕尾幅', en: 'Ribbon' },
+  { id: 'bracket', zh: '雕版括', en: 'Bracket' },
+  { id: 'minimal', zh: '极简', en: 'Minimal' },
+]
+
+const TEAM_NAME_ZH: Readonly<Record<MakerRoleTeam, string>> = {
+  townsfolk: '镇民',
+  outsider: '外来者',
+  minion: '爪牙',
+  demon: '恶魔',
+  traveler: '旅行者',
+  fabled: '传奇',
+  loric: '奇遇',
+}
+
+const ORNAMENT_SWATCHES = ['#9C7A3C', '#8E3B36', '#35536B', '#282018', '#D8BC7A', '#C9CDD6', '#3A6B5C']
+const STRIP_BG_SWATCHES = ['#3E3328', '#262020', '#5B1A16', '#1E2A38', '#254743', '#3D2B1A', '#283052', '#070B14']
+const STRIP_TEXT_SWATCHES = ['#FBF8F0', '#E8D6B0', '#C9CDD6', '#282018', '#8E3B36', '#9CC8D4']
 
 function readImageFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -133,18 +189,24 @@ export function ElementInspectorPanel({
   selection,
   locale,
   onUpdateDraft,
+  onSelect,
   onJumpToTitleArt,
   onJumpToLayoutStyle,
+  onNotify,
 }: {
   draft: MakerDraft
   selection: MakerSelection
   locale: 'zh-CN' | 'en'
   onUpdateDraft: (updater: (prev: MakerDraft) => MakerDraft) => void
+  onSelect?: (sel: MakerSelection) => void
   onJumpToTitleArt?: () => void
   onJumpToLayoutStyle?: () => void
+  onNotify?: (msg: string) => void
 }) {
+  const [nightTab, setNightTab] = useState<'first' | 'other'>('first')
   const design = hydrateMakerDesign(draft.design)
-  const { elements, roleStyle } = design
+  const theme = getMakerTheme(design.themeId)
+  const { elements, roleStyle, ornament, nightOrder } = design
 
   const updateElements = (
     updater: (prev: typeof elements) => typeof elements,
@@ -160,6 +222,1011 @@ export function ElementInspectorPanel({
       const hd = hydrateMakerDesign(prev.design)
       return { ...prev, design: { ...hd, roleStyle: { ...hd.roleStyle, ...patch } } }
     })
+  }
+
+  const updateOrnament = (patch: Partial<typeof ornament>) => {
+    onUpdateDraft((prev) => {
+      const hd = hydrateMakerDesign(prev.design)
+      return { ...prev, design: { ...hd, ornament: { ...hd.ornament, ...patch } } }
+    })
+  }
+
+  const updateNightOrder = (patch: Partial<typeof nightOrder>) => {
+    onUpdateDraft((prev) => {
+      const hd = hydrateMakerDesign(prev.design)
+      return { ...prev, design: { ...hd, nightOrder: { ...hd.nightOrder, ...patch } } }
+    })
+  }
+
+  if (selection.kind === 'ornament') {
+    return (
+      <div className="space-y-4 text-[12px]" data-testid="maker-inspector-ornament">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[13px] font-medium text-[var(--ink)]">
+            {locale === 'en' ? 'Corner Ornaments & Frame' : '四角装饰与外框'}
+          </h3>
+          <button
+            type="button"
+            onClick={() =>
+              updateOrnament({
+                cornerId: 'auto',
+                borderLine: 'auto',
+                size: 42,
+                inset: 10,
+                opacity: 72,
+                color: '',
+                applyToBack: true,
+              })
+            }
+            className="text-[11px] text-[var(--accent)] hover:underline"
+          >
+            {locale === 'en' ? 'Reset' : '恢复预设'}
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          <span className="text-[11px] text-[var(--ink-muted)]">
+            {locale === 'en' ? 'Corner Style' : '角饰样式'}
+          </span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {ORNAMENT_OPTIONS.map((opt) => {
+              const active = ornament.cornerId === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`maker-ornament-${opt.id}`}
+                  onClick={() => updateOrnament({ cornerId: opt.id })}
+                  className={`h-8 rounded-md border px-1.5 text-[11px] transition-colors ${
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                      : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
+                  }`}
+                >
+                  {locale === 'en' ? opt.en : opt.zh}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <SegmentedRow<MakerBorderLineStyle>
+          label={locale === 'en' ? 'Border Line' : '外框细线'}
+          value={ornament.borderLine}
+          options={[
+            { id: 'auto', label: locale === 'en' ? 'Auto' : '随主题' },
+            { id: 'none', label: locale === 'en' ? 'None' : '无' },
+            { id: 'single', label: locale === 'en' ? 'Single' : '单线' },
+            { id: 'double', label: locale === 'en' ? 'Double' : '双线' },
+          ]}
+          onChange={(borderLine) => updateOrnament({ borderLine })}
+        />
+
+        <label className="block space-y-1">
+          <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <span>{locale === 'en' ? 'Ornament Size' : '角饰大小'}</span>
+            <span>{ornament.size}px</span>
+          </div>
+          <input
+            data-testid="maker-ornament-size-slider"
+            type="range"
+            min={24}
+            max={84}
+            step={2}
+            value={ornament.size}
+            onChange={(e) => updateOrnament({ size: Number(e.target.value) })}
+            className="w-full accent-[var(--accent)]"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <span>{locale === 'en' ? 'Edge Inset' : '距边内缩'}</span>
+            <span>{ornament.inset}px</span>
+          </div>
+          <input
+            type="range"
+            min={4}
+            max={36}
+            step={1}
+            value={ornament.inset}
+            onChange={(e) => updateOrnament({ inset: Number(e.target.value) })}
+            className="w-full accent-[var(--accent)]"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <span>{locale === 'en' ? 'Opacity' : '不透明度'}</span>
+            <span>{ornament.opacity}%</span>
+          </div>
+          <input
+            type="range"
+            min={20}
+            max={100}
+            step={2}
+            value={ornament.opacity}
+            onChange={(e) => updateOrnament({ opacity: Number(e.target.value) })}
+            className="w-full accent-[var(--accent)]"
+          />
+        </label>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-[var(--ink-muted)]">
+              {locale === 'en' ? 'Ornament Color' : '角饰配色'}
+            </span>
+            {ornament.color ? (
+              <button
+                type="button"
+                onClick={() => updateOrnament({ color: '' })}
+                className="text-[10px] text-[var(--accent)] hover:underline"
+              >
+                {locale === 'en' ? 'Theme' : '随主题'}
+              </button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ORNAMENT_SWATCHES.map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                onClick={() => updateOrnament({ color: hex })}
+                className={`size-5 rounded-full border ${
+                  ornament.color === hex ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/35' : 'border-[var(--line)]'
+                }`}
+                style={{ backgroundColor: hex }}
+              />
+            ))}
+            <input
+              type="color"
+              value={ornament.color || theme.borderColor}
+              onChange={(e) => updateOrnament({ color: e.target.value })}
+              className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
+            />
+          </div>
+        </div>
+
+        <MakerSwitch
+          label={locale === 'en' ? 'Apply to Back Cover' : '同步应用于背面'}
+          checked={ornament.applyToBack}
+          onChange={(applyToBack) => updateOrnament({ applyToBack })}
+        />
+      </div>
+    )
+  }
+
+  if (selection.kind === 'role-icons') {
+    return (
+      <div className="space-y-4 text-[12px]" data-testid="maker-inspector-role-icons">
+        <h3 className="text-[13px] font-medium text-[var(--ink)]">
+          {locale === 'en' ? 'Role Icon Styling' : '角色图标配置'}
+        </h3>
+
+        <MakerSwitch
+          testId="maker-show-role-icons-switch"
+          label={locale === 'en' ? 'Show Role Icons' : '显示角色图标'}
+          checked={roleStyle.showIcons !== false}
+          onChange={(showIcons) => updateRoleStyle({ showIcons })}
+        />
+
+        <div className="space-y-1.5">
+          <span className="text-[11px] text-[var(--ink-muted)]">
+            {locale === 'en' ? 'Icon Frame / Disc' : '底托框形'}
+          </span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {([
+              ['none', '无框', 'None'],
+              ['circle-disc', '圆形徽章', 'Disc'],
+              ['ring', '细金圆环', 'Ring'],
+              ['diamond', '菱形印托', 'Diamond'],
+              ['square', '方框印章', 'Square'],
+            ] as readonly [MakerRoleIconFrame, string, string][]).map(([id, zh, en]) => (
+              <button
+                key={id}
+                type="button"
+                data-testid={`maker-icon-frame-${id}`}
+                onClick={() => updateRoleStyle({ iconFrame: id })}
+                className={`h-8 rounded-md border px-1.5 text-[11px] transition-colors ${
+                  roleStyle.iconFrame === id
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                    : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
+                }`}
+              >
+                {locale === 'en' ? en : zh}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="block space-y-1">
+          <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <span>{locale === 'en' ? 'Global Icon Scale' : '全局图标缩放'}</span>
+            <span>{design.layout.iconScale.toFixed(2)}×</span>
+          </div>
+          <input
+            type="range"
+            min={0.65}
+            max={1.5}
+            step={0.05}
+            value={design.layout.iconScale}
+            onChange={(e) =>
+              onUpdateDraft((prev) => {
+                const hd = hydrateMakerDesign(prev.design)
+                return { ...prev, design: { ...hd, layout: { ...hd.layout, iconScale: Number(e.target.value) } } }
+              })
+            }
+            className="w-full accent-[var(--accent)]"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <span>{locale === 'en' ? 'Icon–Text Gap' : '图标与文字间距'}</span>
+            <span>{roleStyle.iconGap}px</span>
+          </div>
+          <input
+            type="range"
+            min={2}
+            max={18}
+            step={1}
+            value={roleStyle.iconGap}
+            onChange={(e) => updateRoleStyle({ iconGap: Number(e.target.value) })}
+            className="w-full accent-[var(--accent)]"
+          />
+        </label>
+
+        <SegmentedRow<'top' | 'center'>
+          label={locale === 'en' ? 'Vertical Align' : '垂直对齐'}
+          value={roleStyle.iconAlign}
+          options={[
+            { id: 'top', label: locale === 'en' ? 'Top' : '顶对齐' },
+            { id: 'center', label: locale === 'en' ? 'Center' : '居中' },
+          ]}
+          onChange={(iconAlign) => updateRoleStyle({ iconAlign })}
+        />
+
+        <SegmentedRow<MakerRoleIconFilter>
+          label={locale === 'en' ? 'Color Tone' : '图标色调滤镜'}
+          value={roleStyle.iconFilter}
+          options={[
+            { id: 'none', label: locale === 'en' ? 'Original' : '原色' },
+            { id: 'sepia', label: locale === 'en' ? 'Sepia' : '复古褐' },
+            { id: 'ink', label: locale === 'en' ? 'Ink' : '素墨' },
+          ]}
+          onChange={(iconFilter) => updateRoleStyle({ iconFilter })}
+        />
+
+        <MakerSwitch
+          label={locale === 'en' ? 'Drop Shadow' : '轻投影立体感'}
+          checked={roleStyle.iconShadow}
+          onChange={(iconShadow) => updateRoleStyle({ iconShadow })}
+        />
+        <MakerSwitch
+          label={locale === 'en' ? 'Blend White BG' : '图标白底融合'}
+          checked={design.layout.iconWhiteBlend}
+          onChange={(v) =>
+            onUpdateDraft((prev) => {
+              const hd = hydrateMakerDesign(prev.design)
+              return { ...prev, design: { ...hd, layout: { ...hd.layout, iconWhiteBlend: v } } }
+            })
+          }
+        />
+
+        {roleStyle.iconFrame !== 'none' ? (
+          <div className="grid grid-cols-2 gap-2 border-t border-[var(--line)] pt-3">
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+                <span>{locale === 'en' ? 'Disc BG' : '底托底色'}</span>
+                {roleStyle.iconBgColor ? (
+                  <button
+                    type="button"
+                    onClick={() => updateRoleStyle({ iconBgColor: '' })}
+                    className="text-[10px] text-[var(--accent)] hover:underline"
+                  >
+                    复位
+                  </button>
+                ) : null}
+              </div>
+              <input
+                type="color"
+                value={roleStyle.iconBgColor || '#FBF8F0'}
+                onChange={(e) => updateRoleStyle({ iconBgColor: e.target.value })}
+                className="h-7 w-full cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+              />
+            </label>
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+                <span>{locale === 'en' ? 'Border' : '边框色'}</span>
+                {roleStyle.iconBorderColor ? (
+                  <button
+                    type="button"
+                    onClick={() => updateRoleStyle({ iconBorderColor: '' })}
+                    className="text-[10px] text-[var(--accent)] hover:underline"
+                  >
+                    复位
+                  </button>
+                ) : null}
+              </div>
+              <input
+                type="color"
+                value={roleStyle.iconBorderColor || theme.borderColor}
+                onChange={(e) => updateRoleStyle({ iconBorderColor: e.target.value })}
+                className="h-7 w-full cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+              />
+            </label>
+          </div>
+        ) : null}
+        <p className="text-[11px] text-[var(--ink-muted)]">
+          {locale === 'en'
+            ? 'Tip: Click any role card on canvas to fine-tune its individual icon scale & offset.'
+            : '提示：点击画布上任意角色，可在单角色面板微调该图标的缩放与偏移。'}
+        </p>
+      </div>
+    )
+  }
+
+  if (selection.kind === 'divider') {
+    const activeTeams = MAKER_TEAM_ORDER.filter((team) =>
+      draft.roles.some((r) => r.team === team && !r.movedToTopNotice),
+    )
+    return (
+      <div className="space-y-4 text-[12px]" data-testid="maker-inspector-divider">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[13px] font-medium text-[var(--ink)]">
+            {locale === 'en' ? 'Faction Dividers' : '阵营分割线与配色'}
+          </h3>
+          <button
+            type="button"
+            onClick={() =>
+              updateRoleStyle({
+                dividerStyle: 'diamond',
+                dividerAlign: 'left',
+                dividerLineStyle: 'solid',
+                dividerThickness: 1,
+                dividerFontSize: null,
+                dividerLetterSpacing: 2,
+                dividerShowCount: true,
+                dividerColorMode: 'faction',
+                dividerCustomColor: '',
+                dividerLabelPreset: 'full',
+                dividerCustomLabels: {},
+                factionColorOverrides: {},
+                sectionGapDelta: 0,
+                dividerBottomGap: 5,
+              })
+            }
+            className="text-[11px] text-[var(--accent)] hover:underline"
+          >
+            {locale === 'en' ? 'Reset' : '复位'}
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Divider Style' : '分割样式'}</span>
+          <div className="grid grid-cols-4 gap-1">
+            {DIVIDER_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`maker-divider-opt-${opt.id}`}
+                onClick={() => updateRoleStyle({ dividerStyle: opt.id })}
+                className={`h-7 rounded-md border px-1 text-[11px] transition-colors ${
+                  roleStyle.dividerStyle === opt.id
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                    : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
+                }`}
+              >
+                {locale === 'en' ? opt.en : opt.zh}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <SegmentedRow<MakerDividerAlign>
+          label={locale === 'en' ? 'Alignment' : '标题对齐'}
+          value={roleStyle.dividerAlign}
+          options={[
+            { id: 'left', label: locale === 'en' ? 'Left' : '居左' },
+            { id: 'center', label: locale === 'en' ? 'Center' : '居中' },
+            { id: 'right', label: locale === 'en' ? 'Right' : '居右' },
+          ]}
+          onChange={(dividerAlign) => updateRoleStyle({ dividerAlign })}
+        />
+
+        <SegmentedRow<MakerDividerLineStyle>
+          label={locale === 'en' ? 'Line Style' : '线条形态'}
+          value={roleStyle.dividerLineStyle}
+          options={[
+            { id: 'solid', label: locale === 'en' ? 'Solid' : '实线' },
+            { id: 'dashed', label: locale === 'en' ? 'Dash' : '虚线' },
+            { id: 'gradient', label: locale === 'en' ? 'Fade' : '渐隐' },
+            { id: 'none', label: locale === 'en' ? 'None' : '无线' },
+          ]}
+          onChange={(dividerLineStyle) => updateRoleStyle({ dividerLineStyle })}
+        />
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Line Weight' : '线宽'}</span>
+              <span>{roleStyle.dividerThickness.toFixed(1)}px</span>
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={3}
+              step={0.5}
+              value={roleStyle.dividerThickness}
+              onChange={(e) => updateRoleStyle({ dividerThickness: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Tracking' : '字距'}</span>
+              <span>{roleStyle.dividerLetterSpacing}px</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={8}
+              step={0.5}
+              value={roleStyle.dividerLetterSpacing}
+              onChange={(e) => updateRoleStyle({ dividerLetterSpacing: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <span>{locale === 'en' ? 'Title Size' : '标题字号'}</span>
+            <span>
+              {roleStyle.dividerFontSize ? `${roleStyle.dividerFontSize.toFixed(1)}px` : (locale === 'en' ? 'Auto' : '跟随正文')}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={9}
+            max={18}
+            step={0.5}
+            value={roleStyle.dividerFontSize ?? 11}
+            onChange={(e) => updateRoleStyle({ dividerFontSize: Number(e.target.value) })}
+            className="w-full accent-[var(--accent)]"
+          />
+        </label>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Section Gap' : '段间距增减'}</span>
+              <span>{roleStyle.sectionGapDelta >= 0 ? '+' : ''}{roleStyle.sectionGapDelta}px</span>
+            </div>
+            <input
+              type="range"
+              min={-6}
+              max={16}
+              step={1}
+              value={roleStyle.sectionGapDelta}
+              onChange={(e) => updateRoleStyle({ sectionGapDelta: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Bottom Gap' : '标题下距'}</span>
+              <span>{roleStyle.dividerBottomGap}px</span>
+            </div>
+            <input
+              type="range"
+              min={2}
+              max={16}
+              step={1}
+              value={roleStyle.dividerBottomGap}
+              onChange={(e) => updateRoleStyle({ dividerBottomGap: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <MakerSwitch
+          testId="maker-divider-count-switch"
+          label={locale === 'en' ? 'Show Role Count' : '显示阵营角色数'}
+          checked={roleStyle.dividerShowCount !== false}
+          onChange={(dividerShowCount) => updateRoleStyle({ dividerShowCount })}
+        />
+
+        <SegmentedRow<MakerDividerColorMode>
+          label={locale === 'en' ? 'Color Mode' : '分割线配色'}
+          value={roleStyle.dividerColorMode}
+          options={[
+            { id: 'faction', label: locale === 'en' ? 'Faction' : '随阵营' },
+            { id: 'accent', label: locale === 'en' ? 'Accent' : '主题色' },
+            { id: 'ink', label: locale === 'en' ? 'Ink' : '墨色' },
+            { id: 'custom', label: locale === 'en' ? 'Custom' : '自定义' },
+          ]}
+          onChange={(dividerColorMode) =>
+            updateRoleStyle(
+              dividerColorMode === 'custom' && !roleStyle.dividerCustomColor
+                ? { dividerColorMode, dividerCustomColor: theme.accentColor }
+                : { dividerColorMode },
+            )
+          }
+        />
+        {roleStyle.dividerColorMode === 'custom' ? (
+          <input
+            type="color"
+            value={roleStyle.dividerCustomColor || theme.accentColor}
+            onChange={(e) => updateRoleStyle({ dividerCustomColor: e.target.value })}
+            className="h-7 w-full cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+          />
+        ) : null}
+
+        <SegmentedRow<MakerDividerLabelPreset>
+          label={locale === 'en' ? 'Label Format' : '标题文案格式'}
+          value={roleStyle.dividerLabelPreset}
+          options={[
+            { id: 'full', label: locale === 'en' ? 'Full' : '完整' },
+            { id: 'short', label: locale === 'en' ? 'Short' : '精简' },
+            { id: 'en', label: 'EN' },
+            { id: 'custom', label: locale === 'en' ? 'Custom' : '自定义' },
+          ]}
+          onChange={(dividerLabelPreset) => updateRoleStyle({ dividerLabelPreset })}
+        />
+
+        <MakerAccordion title={locale === 'en' ? 'Per-Faction Labels & Colors' : '逐阵营文案与颜色覆盖'}>
+          <div className="space-y-2">
+            {activeTeams.map((team) => {
+              const curColor = roleStyle.factionColorOverrides?.[team] || theme.factionColors[team]
+              return (
+                <div key={team} className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    title={`${TEAM_NAME_ZH[team]}配色`}
+                    value={curColor}
+                    onChange={(e) =>
+                      updateRoleStyle({
+                        factionColorOverrides: {
+                          ...roleStyle.factionColorOverrides,
+                          [team]: e.target.value,
+                        },
+                      })
+                    }
+                    className="h-7 w-7 shrink-0 cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+                  />
+                  <input
+                    data-testid={`maker-divider-label-${team}`}
+                    value={roleStyle.dividerCustomLabels?.[team] ?? ''}
+                    placeholder={`${TEAM_NAME_ZH[team]}自定义标题`}
+                    onChange={(e) =>
+                      updateRoleStyle({
+                        dividerLabelPreset: 'custom',
+                        dividerCustomLabels: {
+                          ...roleStyle.dividerCustomLabels,
+                          [team]: e.target.value,
+                        },
+                      })
+                    }
+                    className="input-field h-7 min-w-0 flex-1 rounded-md px-2 text-[11px]"
+                  />
+                </div>
+              )
+            })}
+          </div>
+        </MakerAccordion>
+      </div>
+    )
+  }
+
+  if (selection.kind === 'night-strips') {
+    const candidates = computeAllNightOrderCandidates(draft.roles, nightOrder)
+    const activeList = nightTab === 'first' ? candidates.firstNight : candidates.otherNight
+    const mismatches = diagnoseNightOrderMismatches(draft.roles)
+    const hiddenList = nightTab === 'first' ? nightOrder.hiddenFirstNightIds : nightOrder.hiddenOtherNightIds
+    const hiddenSet = new Set(hiddenList)
+
+    const moveNightItem = (roleId: string, dir: -1 | 1) => {
+      const ids = activeList.map((e) => e.id)
+      const idx = ids.indexOf(roleId)
+      const target = idx + dir
+      if (idx === -1 || target < 0 || target >= ids.length) return
+      const nextIds = [...ids]
+      const [moved] = nextIds.splice(idx, 1)
+      nextIds.splice(target, 0, moved!)
+      if (nightTab === 'first') {
+        updateNightOrder({ customFirstNightOrder: nextIds })
+      } else {
+        updateNightOrder({ customOtherNightOrder: nextIds })
+      }
+    }
+
+    const toggleNightHidden = (roleId: string) => {
+      const nextHidden = hiddenSet.has(roleId)
+        ? hiddenList.filter((id) => id !== roleId)
+        : [...hiddenList, roleId]
+      if (nightTab === 'first') {
+        updateNightOrder({ hiddenFirstNightIds: nextHidden })
+      } else {
+        updateNightOrder({ hiddenOtherNightIds: nextHidden })
+      }
+    }
+
+    return (
+      <div className="space-y-4 text-[12px]" data-testid="maker-inspector-night-strips">
+        <h3 className="text-[13px] font-medium text-[var(--ink)]">
+          {locale === 'en' ? 'Night-Order Side Strips' : '两侧夜序竖条配置'}
+        </h3>
+
+        <div className="space-y-1">
+          <MakerSwitch
+            label={locale === 'en' ? 'Show Side Strips' : '显示夜序竖条（总开关）'}
+            checked={design.components.showNightStrips}
+            onChange={(v) =>
+              onUpdateDraft((prev) => {
+                const hd = hydrateMakerDesign(prev.design)
+                return { ...prev, design: { ...hd, components: { ...hd.components, showNightStrips: v } } }
+              })
+            }
+          />
+          <MakerSwitch
+            testId="maker-night-show-first-switch"
+            label={locale === 'en' ? 'Left: First Night' : '左侧 · 首夜竖条'}
+            checked={nightOrder.showFirstNightStrip !== false}
+            onChange={(showFirstNightStrip) => updateNightOrder({ showFirstNightStrip })}
+          />
+          <MakerSwitch
+            testId="maker-night-show-other-switch"
+            label={locale === 'en' ? 'Right: Other Nights' : '右侧 · 其他夜竖条'}
+            checked={nightOrder.showOtherNightStrip !== false}
+            onChange={(showOtherNightStrip) => updateNightOrder({ showOtherNightStrip })}
+          />
+        </div>
+
+        <SegmentedRow<MakerNightStripStyle>
+          label={locale === 'en' ? 'Strip Style' : '竖条风格'}
+          value={nightOrder.stripStyle}
+          options={[
+            { id: 'solid', label: locale === 'en' ? 'Solid' : '实色栏' },
+            { id: 'translucent', label: locale === 'en' ? 'Glass' : '半透' },
+            { id: 'floating', label: locale === 'en' ? 'Float' : '悬浮' },
+            { id: 'minimal', label: locale === 'en' ? 'Min' : '极简' },
+          ]}
+          onChange={(stripStyle) =>
+            updateNightOrder({
+              stripStyle,
+              stripOpacity:
+                stripStyle === 'translucent' && nightOrder.stripOpacity === 100
+                  ? 65
+                  : stripStyle === 'floating' && nightOrder.stripOpacity === 100
+                    ? 86
+                    : stripStyle === 'solid'
+                      ? 100
+                      : nightOrder.stripOpacity,
+            })
+          }
+        />
+
+        <SegmentedRow<MakerNightIconShape>
+          label={locale === 'en' ? 'Icon Backing' : '图标托形'}
+          value={nightOrder.iconShape}
+          options={[
+            { id: 'circle', label: locale === 'en' ? 'Circle' : '圆托' },
+            { id: 'rounded', label: locale === 'en' ? 'Square' : '方托' },
+            { id: 'bare', label: locale === 'en' ? 'Bare' : '裸图' },
+          ]}
+          onChange={(iconShape) => updateNightOrder({ iconShape })}
+        />
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Width' : '条宽'}</span>
+              <span>{nightOrder.stripWidth}px</span>
+            </div>
+            <input
+              type="range"
+              min={36}
+              max={72}
+              step={2}
+              value={nightOrder.stripWidth}
+              onChange={(e) => updateNightOrder({ stripWidth: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Opacity' : '底色不透明'}</span>
+              <span>{nightOrder.stripOpacity}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={nightOrder.stripOpacity}
+              onChange={(e) => updateNightOrder({ stripOpacity: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Icon Size' : '图标大小'}</span>
+              <span>{nightOrder.iconSize}px</span>
+            </div>
+            <input
+              type="range"
+              min={20}
+              max={40}
+              step={1}
+              value={nightOrder.iconSize}
+              onChange={(e) => updateNightOrder({ iconSize: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Icon Gap' : '图标间距'}</span>
+              <span>{nightOrder.iconGap}px</span>
+            </div>
+            <input
+              type="range"
+              min={2}
+              max={12}
+              step={1}
+              value={nightOrder.iconGap}
+              onChange={(e) => updateNightOrder({ iconGap: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <MakerAccordion title={locale === 'en' ? 'Colors & Titles' : '配色与标题文案'}>
+          <div className="space-y-1.5">
+            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Strip Background' : '底色'}</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {STRIP_BG_SWATCHES.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() =>
+                    onUpdateDraft((prev) => ({ ...prev, design: { ...prev.design, nightStripBgColor: hex } }))
+                  }
+                  className={`size-5 rounded-full border ${
+                    design.nightStripBgColor === hex ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/35' : 'border-[var(--line)]'
+                  }`}
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+              <input
+                type="color"
+                value={design.nightStripBgColor}
+                onChange={(e) =>
+                  onUpdateDraft((prev) => ({ ...prev, design: { ...prev.design, nightStripBgColor: e.target.value } }))
+                }
+                className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Text & Icons' : '文字与图标色'}</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {STRIP_TEXT_SWATCHES.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() =>
+                    onUpdateDraft((prev) => ({ ...prev, design: { ...prev.design, nightStripTextColor: hex } }))
+                  }
+                  className={`size-5 rounded-full border ${
+                    design.nightStripTextColor === hex ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/35' : 'border-[var(--line)]'
+                  }`}
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+              <input
+                type="color"
+                value={design.nightStripTextColor}
+                onChange={(e) =>
+                  onUpdateDraft((prev) => ({ ...prev, design: { ...prev.design, nightStripTextColor: e.target.value } }))
+                }
+                className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
+              />
+            </div>
+          </div>
+
+          <MakerSwitch
+            label={locale === 'en' ? 'Show Header Title' : '显示竖排标题'}
+            checked={nightOrder.showHeader !== false}
+            onChange={(showHeader) => updateNightOrder({ showHeader })}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              value={nightOrder.firstNightTitle}
+              onChange={(e) => updateNightOrder({ firstNightTitle: e.target.value })}
+              placeholder="首个 · 夜晚"
+              className="input-field h-8 rounded-md px-2 text-[11px]"
+            />
+            <input
+              value={nightOrder.otherNightTitle}
+              onChange={(e) => updateNightOrder({ otherNightTitle: e.target.value })}
+              placeholder="其他 · 夜晚"
+              className="input-field h-8 rounded-md px-2 text-[11px]"
+            />
+          </div>
+        </MakerAccordion>
+
+        <div className="space-y-1 border-t border-[var(--line)] pt-3">
+          <MakerSwitch
+            testId="maker-night-order-numbers-switch"
+            label={locale === 'en' ? 'Show Order Numbers' : '显示行动序号角标'}
+            checked={nightOrder.showOrderNumbers}
+            onChange={(showOrderNumbers) => updateNightOrder({ showOrderNumbers })}
+          />
+          <MakerSwitch
+            label={locale === 'en' ? 'Show Dusk Icon' : '显示黄昏标记'}
+            checked={nightOrder.showDusk !== false}
+            onChange={(showDusk) => updateNightOrder({ showDusk })}
+          />
+          <MakerSwitch
+            label={locale === 'en' ? 'Show Dawn Icon' : '显示黎明标记'}
+            checked={nightOrder.showDawn !== false}
+            onChange={(showDawn) => updateNightOrder({ showDawn })}
+          />
+          <MakerSwitch
+            label={locale === 'en' ? 'Show Minion Info' : '显示爪牙信息'}
+            checked={nightOrder.showMinionInfo !== false}
+            onChange={(showMinionInfo) => updateNightOrder({ showMinionInfo })}
+          />
+          <MakerSwitch
+            label={locale === 'en' ? 'Show Demon Info' : '显示恶魔信息'}
+            checked={nightOrder.showDemonInfo !== false}
+            onChange={(showDemonInfo) => updateNightOrder({ showDemonInfo })}
+          />
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <label className="block space-y-1">
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Minion Pos' : '爪牙信息位'}</span>
+              <input
+                type="number"
+                min={1}
+                max={40}
+                value={nightOrder.minionInfoPos}
+                onChange={(e) => updateNightOrder({ minionInfoPos: Number(e.target.value) || 1 })}
+                className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Demon Pos' : '恶魔信息位'}</span>
+              <input
+                type="number"
+                min={1}
+                max={40}
+                value={nightOrder.demonInfoPos}
+                onChange={(e) => updateNightOrder({ demonInfoPos: Number(e.target.value) || 2 })}
+                className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Interactive Role Order & Visibility Deck */}
+        <div className="space-y-2 border-t border-[var(--line)] pt-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-[var(--ink)]">
+              {locale === 'en' ? 'Role Order & Visibility' : '夜序列表与显隐'}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                updateNightOrder(
+                  nightTab === 'first'
+                    ? { customFirstNightOrder: [], hiddenFirstNightIds: [] }
+                    : { customOtherNightOrder: [], hiddenOtherNightIds: [] },
+                )
+              }
+              className="text-[10px] text-[var(--accent)] hover:underline"
+            >
+              {locale === 'en' ? 'Reset' : '重置顺序'}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg-desk)]/45 p-0.5">
+            {([
+              ['first', locale === 'en' ? `First (${candidates.firstNight.length})` : `首夜 (${candidates.firstNight.length})`],
+              ['other', locale === 'en' ? `Other (${candidates.otherNight.length})` : `其他夜 (${candidates.otherNight.length})`],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setNightTab(id)}
+                className={`h-7 rounded-md text-[11px] transition-colors ${
+                  nightTab === id
+                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="max-h-52 space-y-1 overflow-y-auto pr-0.5">
+            {activeList.map((entry, idx) => (
+              <div
+                key={entry.id}
+                className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] ${
+                  entry.hidden
+                    ? 'border-[var(--line)]/60 bg-[var(--bg-desk)]/40 opacity-55'
+                    : 'border-[var(--line)] bg-[var(--bg-elevated)]'
+                }`}
+              >
+                <span className="w-4 text-center text-[10px] text-[var(--ink-muted)] tabular-nums">
+                  {idx + 1}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[var(--ink)]">{entry.label}</span>
+                <button
+                  type="button"
+                  title="上移"
+                  disabled={idx === 0}
+                  onClick={() => moveNightItem(entry.id, -1)}
+                  className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--ink)] disabled:opacity-30"
+                >
+                  <IconArrowUp size={11} />
+                </button>
+                <button
+                  type="button"
+                  title="下移"
+                  disabled={idx === activeList.length - 1}
+                  onClick={() => moveNightItem(entry.id, 1)}
+                  className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--ink)] disabled:opacity-30"
+                >
+                  <IconArrowDown size={11} />
+                </button>
+                <button
+                  type="button"
+                  data-testid={`maker-night-toggle-${entry.id}`}
+                  onClick={() => toggleNightHidden(entry.id)}
+                  className="rounded border border-[var(--line)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                >
+                  {entry.hidden ? '显示' : '隐藏'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
+          {mismatches.length === 0 ? (
+            <p className="text-[12px] text-[var(--ink-muted)]">
+              {locale === 'en' ? 'Aligned with official night order.' : '已与官方标准夜序一致。'}
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              <p className="text-[12px] text-[var(--accent)] tabular-nums">
+                {locale === 'en'
+                  ? `${mismatches.length} mismatch(es) vs official order`
+                  : `有 ${mismatches.length} 处与官方夜序不一致`}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = alignNightOrderToOfficial(draft.roles)
+                  onUpdateDraft((prev) => ({ ...prev, roles: res.roles }))
+                  onNotify?.(
+                    locale === 'en'
+                      ? `Aligned ${res.updatedCount} roles`
+                      : `已对齐 ${res.updatedCount} 个官方角色的夜序`,
+                  )
+                }}
+                className="btn-primary h-8 w-full rounded-lg text-[12px]"
+              >
+                {locale === 'en' ? 'Align to Official Order' : '一键对齐官方标准夜序'}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    )
   }
 
   if (selection.kind === 'logo') {
@@ -468,6 +1535,24 @@ export function ElementInspectorPanel({
             className="w-full accent-[var(--accent)]"
           />
         </label>
+        {onSelect ? (
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onSelect({ kind: 'role-icons' })}
+              className="btn-secondary h-8 rounded-lg text-[11px]"
+            >
+              {locale === 'en' ? 'Icon Frame & Style' : '角色图标配置'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelect({ kind: 'divider' })}
+              className="btn-secondary h-8 rounded-lg text-[11px]"
+            >
+              {locale === 'en' ? 'Full Divider Options' : '阵营分割线精调'}
+            </button>
+          </div>
+        ) : null}
         {onJumpToLayoutStyle ? (
           <button type="button" onClick={onJumpToLayoutStyle} className="btn-secondary h-8 w-full rounded-lg text-[12px]">
             {locale === 'en' ? 'Open Full Layout Controls' : '前往完整版式与护底调节'}

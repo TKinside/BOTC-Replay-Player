@@ -776,6 +776,9 @@ export function ScriptMakerPage() {
                     publishedSlug={draft.publishedSlug}
                     mechanicsMode={draft.design.elements?.mechanics.mode}
                     frontQrEnabled={draft.design.elements?.frontQr.enabled}
+                    showFirstNightStrip={draft.design.nightOrder?.showFirstNightStrip !== false}
+                    showOtherNightStrip={draft.design.nightOrder?.showOtherNightStrip !== false}
+                    ornamentEnabled={draft.design.ornament?.cornerId !== 'none'}
                     locale={locale}
                     onChange={(patch) =>
                       workspace.updateDraft((prev) => ({
@@ -806,6 +809,43 @@ export function ScriptMakerPage() {
                           elements: {
                             ...prev.design.elements,
                             frontQr: { ...prev.design.elements.frontQr, enabled },
+                          },
+                        },
+                      }))
+                    }
+                    onToggleFirstNightStrip={(enabled) =>
+                      workspace.updateDraft((prev) => ({
+                        ...prev,
+                        design: {
+                          ...prev.design,
+                          nightOrder: {
+                            ...prev.design.nightOrder,
+                            showFirstNightStrip: enabled,
+                          },
+                        },
+                      }))
+                    }
+                    onToggleOtherNightStrip={(enabled) =>
+                      workspace.updateDraft((prev) => ({
+                        ...prev,
+                        design: {
+                          ...prev.design,
+                          nightOrder: {
+                            ...prev.design.nightOrder,
+                            showOtherNightStrip: enabled,
+                          },
+                        },
+                      }))
+                    }
+                    onToggleOrnament={(enabled) =>
+                      workspace.updateDraft((prev) => ({
+                        ...prev,
+                        design: {
+                          ...prev.design,
+                          ornament: {
+                            ...prev.design.ornament,
+                            cornerId: enabled ? 'auto' : 'none',
+                            borderLine: enabled ? 'auto' : 'none',
                           },
                         },
                       }))

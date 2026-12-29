@@ -8,6 +8,7 @@ import {
   getMakerTheme,
   hexToRgba,
   resolveEffectiveFrontVeilOpacity,
+  resolveThemeDefaultOrnament,
   resolveThemeImageUrl,
   scaleInsetForDimensions,
   type MakerThemeSpec,
@@ -17,12 +18,18 @@ import {
   hydrateMakerDesign,
   resolveCanvasDimensions,
   type MakerCustomFontAsset,
+  type MakerDividerAlign,
+  type MakerDividerLineStyle,
   type MakerDividerStyle,
   type MakerDraft,
   type MakerLogoFrame,
   type MakerMetaBadgeStyle,
+  type MakerNightIconShape,
+  type MakerNightStripStyle,
   type MakerNoticeStyle,
   type MakerRoleCardStyle,
+  type MakerRoleIconFilter,
+  type MakerRoleIconFrame,
   type MakerRoleItem,
   type MakerRoleTeam,
   type MakerSelection,
@@ -127,18 +134,122 @@ function SelectionHalo({ active, radius = 4 }: { active: boolean; radius?: numbe
   )
 }
 
+const TEAM_LABELS_SHORT_ZH: Readonly<Record<MakerRoleTeam, string>> = {
+  townsfolk: '镇民',
+  outsider: '外来者',
+  minion: '爪牙',
+  demon: '恶魔',
+  traveler: '旅行者',
+  fabled: '传奇',
+  loric: '奇遇',
+}
+
+function resolveIconFilterCss(filter: MakerRoleIconFilter): string | undefined {
+  if (filter === 'sepia') return 'sepia(0.55) contrast(1.06)'
+  if (filter === 'ink') return 'grayscale(1) contrast(1.18)'
+  return undefined
+}
+
+function getRoleIconFrameStyle(
+  frame: MakerRoleIconFrame,
+  color: string,
+  bgColor: string,
+  borderColor: string,
+  shadow: boolean,
+  isDark: boolean,
+): { box: React.CSSProperties; imgScale: number } {
+  const effBorder = borderColor || hexToRgba(color, isDark ? 0.65 : 0.48)
+  const effBg = bgColor || (isDark ? 'rgba(20,18,16,0.52)' : 'rgba(251,248,240,0.86)')
+  const dropShadow = shadow ? '0 2px 6px rgba(24,18,12,0.22)' : undefined
+
+  switch (frame) {
+    case 'circle-disc':
+      return {
+        box: {
+          borderRadius: '9999px',
+          backgroundColor: effBg,
+          border: `1.2px solid ${effBorder}`,
+          boxShadow: dropShadow,
+        },
+        imgScale: 0.88,
+      }
+    case 'ring':
+      return {
+        box: {
+          borderRadius: '9999px',
+          border: `1.5px solid ${effBorder}`,
+          boxShadow: dropShadow,
+        },
+        imgScale: 0.88,
+      }
+    case 'diamond':
+      return {
+        box: {
+          borderRadius: '3px',
+          backgroundColor: effBg,
+          border: `1.2px solid ${effBorder}`,
+          boxShadow: dropShadow,
+          transform: 'rotate(45deg) scale(0.76)',
+        },
+        imgScale: 1.04,
+      }
+    case 'square':
+      return {
+        box: {
+          borderRadius: '5px',
+          backgroundColor: effBg,
+          border: `1.2px solid ${effBorder}`,
+          boxShadow: dropShadow,
+        },
+        imgScale: 0.88,
+      }
+    case 'none':
+    default:
+      return {
+        box: { boxShadow: undefined },
+        imgScale: 1,
+      }
+  }
+}
+
 function RoleMiniAvatar({
   role,
   size,
   color,
   blendWhite,
+  iconFrame,
+  iconBgColor,
+  iconBorderColor,
+  iconShadow,
+  iconFilter,
+  isDark,
 }: {
-  role: Pick<MakerRoleItem, 'name' | 'imageUrl' | 'imageDataUrl'>
+  role: Pick<MakerRoleItem, 'name' | 'imageUrl' | 'imageDataUrl' | 'iconScale' | 'iconOffsetX' | 'iconOffsetY'>
   size: number
   color: string
   blendWhite: boolean
+  iconFrame: MakerRoleIconFrame
+  iconBgColor: string
+  iconBorderColor: string
+  iconShadow: boolean
+  iconFilter: MakerRoleIconFilter
+  isDark: boolean
 }) {
   const src = role.imageDataUrl || role.imageUrl
+  const { box, imgScale } = getRoleIconFrameStyle(
+    iconFrame,
+    color,
+    iconBgColor,
+    iconBorderColor,
+    iconShadow,
+    isDark,
+  )
+  const roleScale = Math.max(0.7, Math.min(1.4, role.iconScale ?? 1))
+  const offX = role.iconOffsetX ?? 0
+  const offY = role.iconOffsetY ?? 0
+  const filterCss = resolveIconFilterCss(iconFilter)
+  const isDiamond = iconFrame === 'diamond'
+
   if (src) {
     return (
       <div
@@ -149,17 +260,24 @@ function RoleMiniAvatar({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          overflow: 'hidden',
+          position: 'relative',
+          overflow: iconFrame === 'none' ? 'visible' : 'hidden',
+          ...box,
         }}
       >
         <img
           src={src}
           alt={role.name}
           style={{
-            width: '100%',
-            height: '100%',
+            width: `${Math.round(imgScale * 100)}%`,
+            height: `${Math.round(imgScale * 100)}%`,
             objectFit: 'contain',
-            mixBlendMode: blendWhite ? 'multiply' : 'normal',
+            mixBlendMode: blendWhite && iconFrame === 'none' ? 'multiply' : 'normal',
+            filter:
+              iconShadow && iconFrame === 'none'
+                ? `${filterCss ? `${filterCss} ` : ''}drop-shadow(0 1px 2px rgba(24,18,12,0.28))`
+                : filterCss,
+            transform: `translate(${offX}px, ${offY}px) ${isDiamond ? 'rotate(-45deg) ' : ''}scale(${roleScale})`,
           }}
         />
       </div>
@@ -171,89 +289,155 @@ function RoleMiniAvatar({
         width: `${size}px`,
         height: `${size}px`,
         flexShrink: 0,
-        borderRadius: '9999px',
+        borderRadius: iconFrame === 'square' ? '5px' : iconFrame === 'diamond' ? '3px' : '9999px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: `${color}14`,
-        border: `1px solid ${color}55`,
+        backgroundColor: iconBgColor || `${color}14`,
+        border: `1px solid ${iconBorderColor || `${color}55`}`,
+        boxShadow: iconShadow ? '0 2px 6px rgba(24,18,12,0.18)' : undefined,
         color,
         fontSize: `${Math.max(10, Math.round(size * 0.4))}px`,
         fontWeight: 700,
+        transform: `translate(${offX}px, ${offY}px) ${isDiamond ? 'rotate(45deg) scale(0.76)' : ''} scale(${roleScale})`,
       }}
     >
-      {role.name.slice(0, 1)}
+      <span style={isDiamond ? { transform: 'rotate(-45deg)' } : undefined}>{role.name.slice(0, 1)}</span>
     </div>
   )
 }
 
 function NightStripColumn({
+  side,
   title,
+  showHeader,
   entries,
   bgColor,
   textColor,
+  stripStyle,
+  stripWidth,
+  stripOpacity,
+  iconSize,
+  iconGap,
+  iconShape,
+  showOrderNumbers,
   isDarkStrip,
   selected,
   onSelect,
 }: {
+  side: 'left' | 'right'
   title: string
+  showHeader: boolean
   entries: NightOrderEntry[]
   bgColor: string
   textColor: string
+  stripStyle: MakerNightStripStyle
+  stripWidth: number
+  stripOpacity: number
+  iconSize: number
+  iconGap: number
+  iconShape: MakerNightIconShape
+  showOrderNumbers: boolean
   isDarkStrip: boolean
   selected: boolean
   onSelect?: () => void
 }) {
+  const safeW = Math.max(36, Math.min(72, stripWidth))
+  const safeIcon = Math.max(20, Math.min(40, iconSize))
+  const safeGap = Math.max(2, Math.min(12, iconGap))
+  const alpha = Math.max(0, Math.min(1, stripOpacity / 100))
   const sealBg = isDarkStrip ? 'rgba(246,241,229,0.92)' : '#F5EFE2'
   const dividerBg = isDarkStrip ? 'rgba(246,241,229,0.14)' : 'rgba(40,32,24,0.08)'
+  const radius = iconShape === 'rounded' ? '6px' : '9999px'
+
+  const surfaceStyle: React.CSSProperties =
+    stripStyle === 'minimal'
+      ? {
+          backgroundColor: 'transparent',
+          borderLeft: side === 'right' ? `1px solid ${hexToRgba(textColor, 0.25)}` : 'none',
+          borderRight: side === 'left' ? `1px solid ${hexToRgba(textColor, 0.25)}` : 'none',
+        }
+      : stripStyle === 'floating'
+        ? {
+            backgroundColor: hexToRgba(bgColor, alpha),
+            border: `1px solid ${hexToRgba(textColor, 0.28)}`,
+            borderRadius: '10px',
+            boxShadow: '0 6px 18px rgba(24,18,12,0.18)',
+          }
+        : stripStyle === 'translucent'
+          ? {
+              backgroundColor: hexToRgba(bgColor, alpha),
+              borderLeft: side === 'right' ? `1px solid ${hexToRgba(textColor, 0.18)}` : 'none',
+              borderRight: side === 'left' ? `1px solid ${hexToRgba(textColor, 0.18)}` : 'none',
+            }
+          : {
+              backgroundColor: hexToRgba(bgColor, alpha),
+            }
+
+  const roleOrderNumbers = new Map<string, number>()
+  let seq = 0
+  for (const entry of entries) {
+    if (entry.kind === 'role') {
+      seq += 1
+      roleOrderNumbers.set(entry.id, seq)
+    }
+  }
+
   return (
     <button
       type="button"
+      data-testid={`maker-night-strip-${side}`}
       onClick={onSelect}
       style={{
         position: 'relative',
-        width: '50px',
+        width: `${safeW}px`,
         flexShrink: 0,
-        backgroundColor: bgColor,
         color: textColor,
         border: 'none',
-        padding: '16px 4px',
+        padding: stripStyle === 'floating' ? '12px 3px' : '16px 3px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: '8px',
+        gap: '6px',
         cursor: onSelect ? 'pointer' : 'default',
+        height: stripStyle === 'floating' ? 'calc(100% - 28px)' : '100%',
+        ...surfaceStyle,
       }}
     >
-      <SelectionHalo active={selected} radius={2} />
-      <div
-        style={{
-          writingMode: 'vertical-rl',
-          fontSize: '9.5px',
-          letterSpacing: '0.28em',
-          fontWeight: 600,
-          opacity: 0.88,
-          marginBottom: '4px',
-        }}
-      >
-        {title}
-      </div>
-      <div
-        style={{
-          width: '20px',
-          height: '1px',
-          backgroundColor: `${textColor}44`,
-          marginBottom: '2px',
-        }}
-      />
+      <SelectionHalo active={selected} radius={stripStyle === 'floating' ? 10 : 2} />
+      {showHeader && title ? (
+        <>
+          <div
+            style={{
+              writingMode: 'vertical-rl',
+              fontSize: '9.5px',
+              letterSpacing: '0.26em',
+              fontWeight: 600,
+              opacity: 0.9,
+              marginBottom: '2px',
+            }}
+          >
+            {title}
+          </div>
+          <div
+            style={{
+              width: '20px',
+              height: '1px',
+              backgroundColor: `${textColor}44`,
+              marginBottom: '2px',
+            }}
+          />
+        </>
+      ) : null}
       <div
         style={{
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: '4px',
+          gap: `${safeGap}px`,
           flex: 1,
           width: '100%',
+          overflow: 'hidden',
         }}
       >
         {entries.map((entry) => {
@@ -263,12 +447,12 @@ function NightStripColumn({
                 key={entry.id}
                 title={entry.label}
                 style={{
-                  width: '24px',
+                  width: `${Math.min(safeIcon, 26)}px`,
                   height: '20px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  opacity: 0.78,
+                  opacity: 0.8,
                 }}
               >
                 {entry.kind === 'dusk' ? (
@@ -280,19 +464,25 @@ function NightStripColumn({
             )
           }
           if (entry.kind === 'minion-info' || entry.kind === 'demon-info') {
+            const symSize = Math.max(20, safeIcon - 2)
             return (
               <div
                 key={entry.id}
                 title={entry.label}
                 style={{
-                  width: '26px',
-                  height: '26px',
-                  borderRadius: '9999px',
-                  border: `1px solid ${textColor}66`,
+                  width: `${symSize}px`,
+                  height: `${symSize}px`,
+                  borderRadius: iconShape === 'bare' ? '0' : radius,
+                  border: iconShape === 'bare' ? 'none' : `1px solid ${textColor}66`,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: entry.kind === 'demon-info' ? 'rgba(142,59,54,0.42)' : dividerBg,
+                  backgroundColor:
+                    iconShape === 'bare'
+                      ? 'transparent'
+                      : entry.kind === 'demon-info'
+                        ? 'rgba(142,59,54,0.42)'
+                        : dividerBg,
                 }}
               >
                 {entry.kind === 'minion-info' ? (
@@ -303,21 +493,26 @@ function NightStripColumn({
               </div>
             )
           }
+          const orderNum = roleOrderNumbers.get(entry.id) ?? 0
           const src = entry.imageDataUrl || entry.imageUrl
           return (
             <div
               key={entry.id}
               title={entry.label}
               style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '9999px',
-                backgroundColor: sealBg,
+                position: 'relative',
+                width: `${safeIcon}px`,
+                height: `${safeIcon}px`,
+                borderRadius: iconShape === 'bare' ? '0' : radius,
+                backgroundColor: iconShape === 'bare' ? 'transparent' : sealBg,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                overflow: 'hidden',
-                border: `1px solid ${isDarkStrip ? 'rgba(255,255,255,0.28)' : 'rgba(60,48,36,0.2)'}`,
+                overflow: 'visible',
+                border:
+                  iconShape === 'bare'
+                    ? 'none'
+                    : `1px solid ${isDarkStrip ? 'rgba(255,255,255,0.28)' : 'rgba(60,48,36,0.2)'}`,
               }}
             >
               {src ? (
@@ -327,10 +522,32 @@ function NightStripColumn({
                   style={{ width: '90%', height: '90%', objectFit: 'contain' }}
                 />
               ) : (
-                <span style={{ fontSize: '10px', color: '#282018', fontWeight: 700 }}>
+                <span style={{ fontSize: '10px', color: iconShape === 'bare' ? textColor : '#282018', fontWeight: 700 }}>
                   {entry.label.slice(0, 1)}
                 </span>
               )}
+              {showOrderNumbers && orderNum > 0 ? (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '-3px',
+                    right: '-4px',
+                    minWidth: '12px',
+                    height: '12px',
+                    padding: '0 2px',
+                    borderRadius: '9999px',
+                    backgroundColor: '#282018',
+                    color: '#FBF8F0',
+                    fontSize: '7.5px',
+                    fontWeight: 700,
+                    lineHeight: '12px',
+                    textAlign: 'center',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {orderNum}
+                </span>
+              ) : null}
             </div>
           )
         })}
@@ -450,12 +667,48 @@ function getNoticeSurface(
   }
 }
 
+function buildDividerLineStyle(
+  lineStyle: MakerDividerLineStyle,
+  color: string,
+  thickness: number,
+  side: 'left' | 'right' | 'full',
+): React.CSSProperties {
+  const th = Math.max(0.5, Math.min(3, thickness))
+  if (lineStyle === 'none') return { flex: 1, height: '0px' }
+  if (lineStyle === 'dashed') {
+    return {
+      flex: 1,
+      height: '0px',
+      borderTop: `${th}px dashed ${hexToRgba(color, 0.56)}`,
+    }
+  }
+  if (lineStyle === 'gradient') {
+    const dir = side === 'left' ? '90deg' : side === 'right' ? '270deg' : '90deg'
+    const bg =
+      side === 'full'
+        ? `linear-gradient(90deg, ${hexToRgba(color, 0.58)}, ${hexToRgba(color, 0.08)})`
+        : `linear-gradient(${dir}, transparent, ${hexToRgba(color, 0.58)})`
+    return { flex: 1, height: `${th}px`, background: bg }
+  }
+  return {
+    flex: 1,
+    height: `${th}px`,
+    backgroundColor: hexToRgba(color, 0.42),
+  }
+}
+
 function FactionHeader({
   label,
   count,
   teamColor,
   fontSize,
+  letterSpacing,
   dividerStyle,
+  dividerAlign,
+  lineStyle,
+  thickness,
+  showCount,
+  bottomGap,
   selected,
   interactive,
   onSelect,
@@ -464,28 +717,47 @@ function FactionHeader({
   count: number
   teamColor: string
   fontSize: number
+  letterSpacing: number
   dividerStyle: MakerDividerStyle
+  dividerAlign: MakerDividerAlign
+  lineStyle: MakerDividerLineStyle
+  thickness: number
+  showCount: boolean
+  bottomGap: number
   selected: boolean
   interactive: boolean
   onSelect?: () => void
 }) {
-  const fs = Math.max(10, fontSize)
+  const fs = Math.max(9.5, fontSize)
+  const ls = `${Math.max(0, Math.min(8, letterSpacing))}px`
+  const justify =
+    dividerAlign === 'center' ? 'center' : dividerAlign === 'right' ? 'flex-end' : 'flex-start'
+  const showLeftLine = dividerAlign === 'center' || dividerAlign === 'right'
+  const showRightLine = dividerAlign === 'center' || dividerAlign === 'left'
+  const countNode = showCount ? (
+    <span style={{ fontSize: '9px', color: teamColor, opacity: 0.72, fontVariantNumeric: 'tabular-nums' }}>
+      {count}
+    </span>
+  ) : null
+
   return (
     <div
+      data-maker-divider="true"
       onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.() } : undefined}
       style={{
         position: 'relative',
         display: 'flex',
         alignItems: 'center',
-        justifyContent: dividerStyle === 'crest' ? 'center' : 'flex-start',
+        justifyContent: justify,
         gap: '7px',
-        marginBottom: '5px',
+        marginBottom: `${Math.max(2, Math.min(16, bottomGap))}px`,
         cursor: interactive ? 'pointer' : 'default',
       }}
     >
       <SelectionHalo active={selected} radius={3} />
       {dividerStyle === 'pill' ? (
         <>
+          {showLeftLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, thickness, 'left')} /> : null}
           <span
             style={{
               display: 'inline-flex',
@@ -494,42 +766,108 @@ function FactionHeader({
               padding: '1.5px 10px',
               borderRadius: '9999px',
               backgroundColor: hexToRgba(teamColor, 0.14),
-              border: `1px solid ${hexToRgba(teamColor, 0.4)}`,
+              border: `1px solid ${hexToRgba(teamColor, 0.42)}`,
               fontSize: `${fs - 0.3}px`,
               fontWeight: 700,
-              letterSpacing: '0.12em',
+              letterSpacing: ls,
               color: teamColor,
+              whiteSpace: 'nowrap',
             }}
           >
             {label}
           </span>
-          <div style={{ flex: 1, height: '1px', backgroundColor: hexToRgba(teamColor, 0.3) }} />
-          <span style={{ fontSize: '9px', color: teamColor, opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>
-            {count}
+          {showRightLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, thickness, 'right')} /> : null}
+          {countNode}
+        </>
+      ) : dividerStyle === 'banner-ribbon' ? (
+        <>
+          {showLeftLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, thickness, 'left')} /> : null}
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '2px 14px',
+              backgroundColor: hexToRgba(teamColor, 0.16),
+              borderTop: `1px solid ${hexToRgba(teamColor, 0.56)}`,
+              borderBottom: `1px solid ${hexToRgba(teamColor, 0.56)}`,
+              clipPath: 'polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%)',
+              fontSize: `${fs - 0.2}px`,
+              fontWeight: 700,
+              letterSpacing: ls,
+              color: teamColor,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {label}
+            {showCount ? <span style={{ fontSize: '9px', opacity: 0.78, fontVariantNumeric: 'tabular-nums' }}>· {count}</span> : null}
           </span>
+          {showRightLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, thickness, 'right')} /> : null}
+        </>
+      ) : dividerStyle === 'bracket' ? (
+        <>
+          {showLeftLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, thickness, 'left')} /> : null}
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '1px 9px',
+              borderLeft: `2px solid ${hexToRgba(teamColor, 0.72)}`,
+              borderRight: `2px solid ${hexToRgba(teamColor, 0.72)}`,
+              fontSize: `${fs}px`,
+              fontWeight: 700,
+              letterSpacing: ls,
+              color: teamColor,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {label}
+          </span>
+          {showRightLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, thickness, 'right')} /> : null}
+          {countNode}
+        </>
+      ) : dividerStyle === 'minimal' ? (
+        <>
+          {showLeftLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, Math.min(1, thickness), 'left')} /> : null}
+          <span
+            style={{
+              fontSize: `${fs}px`,
+              fontWeight: 700,
+              letterSpacing: ls,
+              color: teamColor,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {label}
+          </span>
+          {countNode}
+          {showRightLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, Math.min(1, thickness), 'right')} /> : null}
         </>
       ) : dividerStyle === 'double-rule' ? (
         <>
-          <div style={{ flex: 1, borderTop: `1px solid ${hexToRgba(teamColor, 0.52)}`, borderBottom: `1px solid ${hexToRgba(teamColor, 0.24)}`, height: '3px' }} />
+          {showLeftLine && lineStyle !== 'none' ? (
+            <div style={{ flex: 1, borderTop: `${thickness}px ${lineStyle === 'dashed' ? 'dashed' : 'solid'} ${hexToRgba(teamColor, 0.54)}`, borderBottom: `1px solid ${hexToRgba(teamColor, 0.24)}`, height: '3px' }} />
+          ) : null}
           <span
             style={{
               fontSize: `${fs}px`,
               fontWeight: 700,
-              letterSpacing: '0.16em',
+              letterSpacing: ls,
               color: teamColor,
               whiteSpace: 'nowrap',
             }}
           >
             {label}
           </span>
-          <span style={{ fontSize: '9px', color: teamColor, opacity: 0.72, fontVariantNumeric: 'tabular-nums' }}>
-            {count}
-          </span>
-          <div style={{ flex: 1, borderTop: `1px solid ${hexToRgba(teamColor, 0.52)}`, borderBottom: `1px solid ${hexToRgba(teamColor, 0.24)}`, height: '3px' }} />
+          {countNode}
+          {showRightLine && lineStyle !== 'none' ? (
+            <div style={{ flex: 1, borderTop: `${thickness}px ${lineStyle === 'dashed' ? 'dashed' : 'solid'} ${hexToRgba(teamColor, 0.54)}`, borderBottom: `1px solid ${hexToRgba(teamColor, 0.24)}`, height: '3px' }} />
+          ) : null}
         </>
       ) : dividerStyle === 'crest' ? (
         <>
-          <div style={{ flex: 1, height: '1px', background: `linear-gradient(90deg, transparent, ${hexToRgba(teamColor, 0.55)})` }} />
+          {showLeftLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle === 'solid' ? 'gradient' : lineStyle, teamColor, thickness, 'left')} /> : null}
           <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true" style={{ flexShrink: 0 }}>
             <polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill="none" stroke={teamColor} strokeWidth="1" />
           </svg>
@@ -537,20 +875,22 @@ function FactionHeader({
             style={{
               fontSize: `${fs}px`,
               fontWeight: 700,
-              letterSpacing: '0.18em',
+              letterSpacing: ls,
               color: teamColor,
               whiteSpace: 'nowrap',
             }}
           >
             {label}
           </span>
+          {countNode}
           <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true" style={{ flexShrink: 0 }}>
             <polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill="none" stroke={teamColor} strokeWidth="1" />
           </svg>
-          <div style={{ flex: 1, height: '1px', background: `linear-gradient(270deg, transparent, ${hexToRgba(teamColor, 0.55)})` }} />
+          {showRightLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle === 'solid' ? 'gradient' : lineStyle, teamColor, thickness, 'right')} /> : null}
         </>
       ) : (
         <>
+          {showLeftLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, thickness, 'left')} /> : null}
           <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" style={{ flexShrink: 0 }}>
             <polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill={teamColor} fillOpacity="0.82" />
           </svg>
@@ -558,23 +898,15 @@ function FactionHeader({
             style={{
               fontSize: `${fs}px`,
               fontWeight: 700,
-              letterSpacing: '0.14em',
+              letterSpacing: ls,
               color: teamColor,
+              whiteSpace: 'nowrap',
             }}
           >
             {label}
           </span>
-          <div style={{ flex: 1, height: '1px', backgroundColor: hexToRgba(teamColor, 0.34) }} />
-          <span
-            style={{
-              fontSize: '9px',
-              color: teamColor,
-              opacity: 0.72,
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {count}
-          </span>
+          {showRightLine && lineStyle !== 'none' ? <div style={buildDividerLineStyle(lineStyle, teamColor, thickness, 'right')} /> : null}
+          {countNode}
         </>
       )}
     </div>
@@ -678,13 +1010,58 @@ export function ScriptSheetFrontPage({
   const teamLabels = locale === 'en' ? TEAM_LABELS_EN : TEAM_LABELS_ZH
   const promotedRoles = draft.roles.filter((r) => r.movedToTopNotice)
 
+  const getEffectiveTeamColor = (team: MakerRoleTeam) =>
+    roleStyle.factionColorOverrides?.[team] || theme.factionColors[team] || theme.inkColor
+
+  const getEffectiveDividerColor = (team: MakerRoleTeam) => {
+    if (roleStyle.dividerColorMode === 'accent') return theme.accentColor
+    if (roleStyle.dividerColorMode === 'ink') return theme.inkColor
+    if (roleStyle.dividerColorMode === 'custom') {
+      return roleStyle.dividerCustomColor || theme.accentColor
+    }
+    return getEffectiveTeamColor(team)
+  }
+
+  const getEffectiveDividerLabel = (team: MakerRoleTeam) => {
+    if (roleStyle.dividerLabelPreset === 'custom' && roleStyle.dividerCustomLabels?.[team]?.trim()) {
+      return roleStyle.dividerCustomLabels[team]!.trim()
+    }
+    if (roleStyle.dividerLabelPreset === 'short') return TEAM_LABELS_SHORT_ZH[team]
+    if (roleStyle.dividerLabelPreset === 'en') return TEAM_LABELS_EN[team]
+    return teamLabels[team]
+  }
+
+  const nightCfg = design.nightOrder
+  const showLeftStrip = design.components.showNightStrips && nightCfg.showFirstNightStrip !== false
+  const showRightStrip = design.components.showNightStrips && nightCfg.showOtherNightStrip !== false
+  const isSolidStrip = nightCfg.stripStyle === 'solid'
+  const stripW = Math.max(36, Math.min(72, nightCfg.stripWidth ?? 50))
+  const isDarkStripComputed =
+    Boolean(theme.isDark) ||
+    stripBg.toLowerCase().startsWith('#1') ||
+    stripBg.toLowerCase().startsWith('#2') ||
+    stripBg.toLowerCase().startsWith('#3') ||
+    stripBg.toLowerCase().startsWith('#4') ||
+    stripBg.toLowerCase().startsWith('#5') ||
+    stripBg.toLowerCase().startsWith('#0')
+
+  const defaultOrnament = resolveThemeDefaultOrnament(theme, Boolean(frontBgSrc))
+  const resolvedCornerId =
+    design.ornament.cornerId === 'auto' ? defaultOrnament.cornerId : design.ornament.cornerId
+  const resolvedBorderLine =
+    design.ornament.borderLine === 'auto' ? defaultOrnament.borderLine : design.ornament.borderLine
+  const resolvedOrnOpacity =
+    design.ornament.cornerId === 'auto' && design.ornament.borderLine === 'auto' && design.ornament.opacity === 72
+      ? defaultOrnament.defaultOpacity / 100
+      : design.ornament.opacity / 100
+
   const logoReserve =
     draft.logoUrl && (elements.logo.position === 'left' || elements.logo.position === 'right')
       ? elements.logo.size + 18
       : 12
   const titleMaxWidth = Math.max(
     240,
-    dims.widthPx - (design.components.showNightStrips ? 100 : 0) - inset.left - inset.right - logoReserve,
+    dims.widthPx - (showLeftStrip ? stripW : 0) - (showRightStrip ? stripW : 0) - inset.left - inset.right - logoReserve,
   )
 
   const hasMetaBadge =
@@ -834,7 +1211,7 @@ export function ScriptSheetFrontPage({
   }
 
   const renderRoleCard = (role: MakerRoleItem, centered = false) => {
-    const color = theme.factionColors[role.team] || theme.inkColor
+    const color = getEffectiveTeamColor(role.team)
     const isSelected = interactive && selection?.kind === 'role' && selection.roleId === role.id
     return (
       <div
@@ -844,8 +1221,8 @@ export function ScriptSheetFrontPage({
         style={{
           position: 'relative',
           display: 'flex',
-          alignItems: 'flex-start',
-          gap: '7px',
+          alignItems: roleStyle.iconAlign === 'center' ? 'center' : 'flex-start',
+          gap: `${Math.max(2, Math.min(18, roleStyle.iconGap ?? 7))}px`,
           cursor: interactive ? 'pointer' : 'default',
           maxWidth: centered ? '440px' : '100%',
           margin: centered ? '0 auto' : undefined,
@@ -854,12 +1231,20 @@ export function ScriptSheetFrontPage({
         className={interactive ? 'group' : undefined}
       >
         <SelectionHalo active={isSelected} radius={4} />
-        <RoleMiniAvatar
-          role={role}
-          size={metrics.iconSize}
-          color={color}
-          blendWhite={design.layout.iconWhiteBlend && !theme.isDark}
-        />
+        {roleStyle.showIcons !== false ? (
+          <RoleMiniAvatar
+            role={role}
+            size={metrics.iconSize}
+            color={color}
+            blendWhite={design.layout.iconWhiteBlend && !theme.isDark}
+            iconFrame={roleStyle.iconFrame}
+            iconBgColor={roleStyle.iconBgColor}
+            iconBorderColor={roleStyle.iconBorderColor}
+            iconShadow={roleStyle.iconShadow}
+            iconFilter={roleStyle.iconFilter}
+            isDark={Boolean(theme.isDark)}
+          />
+        ) : null}
         <div style={{ minWidth: 0, flex: 1 }}>
           <div
             style={{
@@ -1097,15 +1482,24 @@ export function ScriptSheetFrontPage({
         />
       ) : null}
 
-      {/* Left First-Night Strip */}
-      {design.components.showNightStrips ? (
+      {/* Left First-Night Strip (Solid outer column) */}
+      {showLeftStrip && isSolidStrip ? (
         <div style={{ position: 'relative', zIndex: 2, display: 'flex' }}>
           <NightStripColumn
-            title={locale === 'en' ? 'FIRST NIGHT' : '首个 · 夜晚'}
+            side="left"
+            title={nightCfg.firstNightTitle || (locale === 'en' ? 'FIRST NIGHT' : '首个 · 夜晚')}
+            showHeader={nightCfg.showHeader !== false}
             entries={strips.firstNight}
             bgColor={stripBg}
             textColor={stripText}
-            isDarkStrip={Boolean(theme.isDark) || stripBg.toLowerCase().startsWith('#1') || stripBg.toLowerCase().startsWith('#2') || stripBg.toLowerCase().startsWith('#3') || stripBg.toLowerCase().startsWith('#4') || stripBg.toLowerCase().startsWith('#5') || stripBg.toLowerCase().startsWith('#0')}
+            stripStyle={nightCfg.stripStyle}
+            stripWidth={stripW}
+            stripOpacity={nightCfg.stripOpacity}
+            iconSize={nightCfg.iconSize}
+            iconGap={nightCfg.iconGap}
+            iconShape={nightCfg.iconShape}
+            showOrderNumbers={nightCfg.showOrderNumbers}
+            isDarkStrip={isDarkStripComputed}
             selected={interactive && selection?.kind === 'night-strips'}
             onSelect={interactive ? () => onSelect?.({ kind: 'night-strips' }) : undefined}
           />
@@ -1175,13 +1569,81 @@ export function ScriptSheetFrontPage({
           />
         ) : null}
 
-        {!frontBgSrc ? (
-          <SheetFrameOverlay
-            frame={theme.frame}
-            color={theme.borderColor}
-            isDark={Boolean(theme.isDark)}
-            inset={10}
-          />
+        <SheetFrameOverlay
+          cornerId={resolvedCornerId}
+          borderLine={resolvedBorderLine}
+          cornerSize={design.ornament.size}
+          opacity={resolvedOrnOpacity}
+          color={design.ornament.color || theme.borderColor}
+          isDark={Boolean(theme.isDark)}
+          inset={design.ornament.inset}
+          selected={interactive && selection?.kind === 'ornament'}
+          zIndex={3}
+        />
+
+        {/* Overlaid Night-Order Strips when translucent / floating / minimal */}
+        {showLeftStrip && !isSolidStrip ? (
+          <div
+            style={{
+              position: 'absolute',
+              top: nightCfg.stripStyle === 'floating' ? '14px' : 0,
+              bottom: nightCfg.stripStyle === 'floating' ? '14px' : 0,
+              left: nightCfg.stripStyle === 'floating' ? '8px' : 0,
+              zIndex: 4,
+              display: 'flex',
+            }}
+          >
+            <NightStripColumn
+              side="left"
+              title={nightCfg.firstNightTitle || (locale === 'en' ? 'FIRST NIGHT' : '首个 · 夜晚')}
+              showHeader={nightCfg.showHeader !== false}
+              entries={strips.firstNight}
+              bgColor={stripBg}
+              textColor={stripText}
+              stripStyle={nightCfg.stripStyle}
+              stripWidth={stripW}
+              stripOpacity={nightCfg.stripOpacity}
+              iconSize={nightCfg.iconSize}
+              iconGap={nightCfg.iconGap}
+              iconShape={nightCfg.iconShape}
+              showOrderNumbers={nightCfg.showOrderNumbers}
+              isDarkStrip={isDarkStripComputed}
+              selected={interactive && selection?.kind === 'night-strips'}
+              onSelect={interactive ? ( ) => onSelect?.({ kind: 'night-strips' }) : undefined}
+            />
+          </div>
+        ) : null}
+
+        {showRightStrip && !isSolidStrip ? (
+          <div
+            style={{
+              position: 'absolute',
+              top: nightCfg.stripStyle === 'floating' ? '14px' : 0,
+              bottom: nightCfg.stripStyle === 'floating' ? '14px' : 0,
+              right: nightCfg.stripStyle === 'floating' ? '8px' : 0,
+              zIndex: 4,
+              display: 'flex',
+            }}
+          >
+            <NightStripColumn
+              side="right"
+              title={nightCfg.otherNightTitle || (locale === 'en' ? 'OTHER NIGHTS' : '其他 · 夜晚')}
+              showHeader={nightCfg.showHeader !== false}
+              entries={strips.otherNight}
+              bgColor={stripBg}
+              textColor={stripText}
+              stripStyle={nightCfg.stripStyle}
+              stripWidth={stripW}
+              stripOpacity={nightCfg.stripOpacity}
+              iconSize={nightCfg.iconSize}
+              iconGap={nightCfg.iconGap}
+              iconShape={nightCfg.iconShape}
+              showOrderNumbers={nightCfg.showOrderNumbers}
+              isDarkStrip={isDarkStripComputed}
+              selected={interactive && selection?.kind === 'night-strips'}
+              onSelect={interactive ? () => onSelect?.({ kind: 'night-strips' }) : undefined}
+            />
+          </div>
         ) : null}
 
         <div
@@ -1192,7 +1654,10 @@ export function ScriptSheetFrontPage({
             minHeight: 0,
             display: 'flex',
             flexDirection: 'column',
-            padding: `${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px`,
+            paddingTop: `${inset.top}px`,
+            paddingRight: `${inset.right + (showRightStrip && !isSolidStrip ? stripW : 0)}px`,
+            paddingBottom: `${inset.bottom}px`,
+            paddingLeft: `${inset.left + (showLeftStrip && !isSolidStrip ? stripW : 0)}px`,
           }}
         >
           {/* Floating Corner Elements */}
@@ -1240,7 +1705,7 @@ export function ScriptSheetFrontPage({
             {teamGroups.map((team) => {
               const groupRoles = draft.roles.filter((r) => r.team === team && !r.movedToTopNotice)
               if (groupRoles.length === 0) return null
-              const teamColor = theme.factionColors[team] || theme.inkColor
+              const dividerColor = getEffectiveDividerColor(team)
               const centerSingle =
                 design.layout.centerSingleSpecial &&
                 (team === 'fabled' || team === 'loric') &&
@@ -1254,14 +1719,20 @@ export function ScriptSheetFrontPage({
               return (
                 <section key={team}>
                   <FactionHeader
-                    label={teamLabels[team]}
+                    label={getEffectiveDividerLabel(team)}
                     count={groupRoles.length}
-                    teamColor={teamColor}
-                    fontSize={metrics.fontSize}
+                    teamColor={dividerColor}
+                    fontSize={roleStyle.dividerFontSize ?? metrics.fontSize}
+                    letterSpacing={roleStyle.dividerLetterSpacing ?? 2}
                     dividerStyle={roleStyle.dividerStyle}
-                    selected={interactive && selection?.kind === 'role-list'}
+                    dividerAlign={roleStyle.dividerAlign}
+                    lineStyle={roleStyle.dividerLineStyle}
+                    thickness={roleStyle.dividerThickness}
+                    showCount={roleStyle.dividerShowCount !== false}
+                    bottomGap={roleStyle.dividerBottomGap ?? 5}
+                    selected={interactive && selection?.kind === 'divider'}
                     interactive={interactive}
-                    onSelect={() => onSelect?.({ kind: 'role-list' })}
+                    onSelect={() => onSelect?.({ kind: 'divider' })}
                   />
 
                   {centerSingle ? (
@@ -1420,15 +1891,24 @@ export function ScriptSheetFrontPage({
         </div>
       </div>
 
-      {/* Right Other-Night Strip */}
-      {design.components.showNightStrips ? (
+      {/* Right Other-Night Strip (Solid outer column) */}
+      {showRightStrip && isSolidStrip ? (
         <div style={{ position: 'relative', zIndex: 2, display: 'flex' }}>
           <NightStripColumn
-            title={locale === 'en' ? 'OTHER NIGHTS' : '其他 · 夜晚'}
+            side="right"
+            title={nightCfg.otherNightTitle || (locale === 'en' ? 'OTHER NIGHTS' : '其他 · 夜晚')}
+            showHeader={nightCfg.showHeader !== false}
             entries={strips.otherNight}
             bgColor={stripBg}
             textColor={stripText}
-            isDarkStrip={Boolean(theme.isDark) || stripBg.toLowerCase().startsWith('#1') || stripBg.toLowerCase().startsWith('#2') || stripBg.toLowerCase().startsWith('#3') || stripBg.toLowerCase().startsWith('#4') || stripBg.toLowerCase().startsWith('#5') || stripBg.toLowerCase().startsWith('#0')}
+            stripStyle={nightCfg.stripStyle}
+            stripWidth={stripW}
+            stripOpacity={nightCfg.stripOpacity}
+            iconSize={nightCfg.iconSize}
+            iconGap={nightCfg.iconGap}
+            iconShape={nightCfg.iconShape}
+            showOrderNumbers={nightCfg.showOrderNumbers}
+            isDarkStrip={isDarkStripComputed}
             selected={interactive && selection?.kind === 'night-strips'}
             onSelect={interactive ? () => onSelect?.({ kind: 'night-strips' }) : undefined}
           />

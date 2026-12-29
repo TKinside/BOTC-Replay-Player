@@ -28,11 +28,13 @@ function estimateRoleHeight(
   fontSize: number,
   lineHeight: number,
   iconSize: number,
+  iconGap: number,
   colWidth: number,
   rowGap: number,
   cardPadY: number,
 ): number {
-  const textWidth = Math.max(120, colWidth - iconSize - 14)
+  const iconSpace = iconSize > 0 ? iconSize + iconGap + 7 : 7
+  const textWidth = Math.max(120, colWidth - iconSpace)
   const charsPerLine = Math.max(10, Math.floor(textWidth / (fontSize * 0.96)))
   const abilityLines = Math.max(1, Math.ceil((role.ability?.length || 12) / charsPerLine))
   const jinxLines = (role.jinxes ?? []).reduce(
@@ -107,8 +109,15 @@ export function computeAutoFitMetrics(
   const cardPadY = Math.max(1, Math.min(8, roleStyle.cardPadY))
   const nameDelta = Math.max(-1, Math.min(5, roleStyle.nameSizeDelta))
   const abilityDelta = Math.max(-2.5, Math.min(4.5, roleStyle.abilitySizeDelta))
+  const showIcons = roleStyle.showIcons !== false
+  const iconGap = Math.max(2, Math.min(18, roleStyle.iconGap ?? 7))
+  const secGapDelta = Math.max(-6, Math.min(16, roleStyle.sectionGapDelta ?? 0))
+  const divBottomExtra = Math.max(0, Math.min(16, roleStyle.dividerBottomGap ?? 5))
 
-  const sideStripWidth = design.components.showNightStrips ? 50 * 2 : 0
+  const stripW = Math.max(36, Math.min(72, design.nightOrder.stripWidth ?? 50))
+  const leftStripW = design.components.showNightStrips && design.nightOrder.showFirstNightStrip !== false ? stripW : 0
+  const rightStripW = design.components.showNightStrips && design.nightOrder.showOtherNightStrip !== false ? stripW : 0
+  const sideStripWidth = leftStripW + rightStripW
   const contentWidth = Math.max(260, dims.widthPx - sideStripWidth - contentInset.left - contentInset.right)
   const colGap = singleColumn ? 0 : Math.max(10, Math.min(32, design.layout.colGap))
   const colWidth = singleColumn ? contentWidth : (contentWidth - colGap) / 2
@@ -126,7 +135,8 @@ export function computeAutoFitMetrics(
   const availHeight = Math.max(240, dims.heightPx - headerReserve - footerReserve)
 
   const teamSet = new Set(visibleRoles.map((r) => r.team))
-  const sectionOverhead = Math.max(1, teamSet.size) * (singleColumn ? 30 : 28)
+  const dividerExtra = Math.max(0, divBottomExtra - 5)
+  const sectionOverhead = Math.max(1, teamSet.size) * ((singleColumn ? 30 : 28) + dividerExtra + Math.max(0, secGapDelta))
   const cardExtraPad = roleStyle.cardStyle === 'framed-card' || roleStyle.cardStyle === 'ribbon' ? cardPadY + 2 : cardPadY
 
   const measureTotalHeight = (
@@ -136,13 +146,14 @@ export function computeAutoFitMetrics(
     icSize: number,
     rGap: number,
   ): number => {
+    const effIc = showIcons ? icSize : 0
     let total = 0
     for (const team of ['townsfolk', 'outsider', 'minion', 'demon', 'traveler', 'fabled', 'loric'] as const) {
       const group = visibleRoles.filter((r) => r.team === team)
       if (group.length === 0) continue
       const [left, right] = splitRolesIntoColumns(group, design.layout.columnBalance, singleColumn)
-      const leftH = left.reduce((s, r) => s + estimateRoleHeight(r, nameFs, bodyFs, lh, icSize, colWidth, rGap, cardExtraPad), 0)
-      const rightH = right.reduce((s, r) => s + estimateRoleHeight(r, nameFs, bodyFs, lh, icSize, colWidth, rGap, cardExtraPad), 0)
+      const leftH = left.reduce((s, r) => s + estimateRoleHeight(r, nameFs, bodyFs, lh, effIc, iconGap, colWidth, rGap, cardExtraPad), 0)
+      const rightH = right.reduce((s, r) => s + estimateRoleHeight(r, nameFs, bodyFs, lh, effIc, iconGap, colWidth, rGap, cardExtraPad), 0)
       total += Math.max(leftH, rightH)
     }
     return total + sectionOverhead
@@ -151,7 +162,9 @@ export function computeAutoFitMetrics(
   if (!design.layout.autoFit) {
     const fs = Math.max(7.5, Math.min(18, design.layout.fontSize))
     const nameFs = Math.max(8.5, Math.min(22, Math.round((fs + nameDelta) * 10) / 10))
-    const icSize = Math.round(fs * 2.85 * Math.max(0.6, Math.min(1.5, design.layout.iconScale)))
+    const icSize = showIcons
+      ? Math.round(fs * 2.85 * Math.max(0.6, Math.min(1.5, design.layout.iconScale)))
+      : 0
     const lh = design.layout.lineHeight
     const rGap = design.layout.rowGap
     const estH = measureTotalHeight(nameFs, fs, lh, icSize, rGap)
@@ -164,7 +177,7 @@ export function computeAutoFitMetrics(
       colGap,
       headerPadTop: contentInset.top,
       contentInset,
-      sectionGap: 10,
+      sectionGap: Math.max(2, 10 + secGapDelta),
       singleColumn,
       estimatedOverflow: estH > availHeight,
     }
@@ -179,7 +192,9 @@ export function computeAutoFitMetrics(
   for (const fs of candidates) {
     const lineHeight = fs >= 12 ? 1.38 : fs >= 10.5 ? 1.32 : 1.26
     const rowGap = fs >= 12 ? 6 : fs >= 10 ? 4 : 2.5
-    const iconSize = Math.round(fs * 2.8 * Math.max(0.7, Math.min(1.4, design.layout.iconScale)))
+    const iconSize = showIcons
+      ? Math.round(fs * 2.8 * Math.max(0.7, Math.min(1.4, design.layout.iconScale)))
+      : 0
     const nameFs = Math.max(8.5, Math.min(22, Math.round((fs + nameDelta) * 10) / 10))
     if (measureTotalHeight(nameFs, fs, lineHeight, iconSize, rowGap) <= availHeight) {
       chosenBase = fs
@@ -192,9 +207,9 @@ export function computeAutoFitMetrics(
 
   const effectiveFs = Math.max(7.5, Math.min(18, Math.round((chosenBase + abilityDelta) * 10) / 10))
   const effectiveNameFs = Math.max(8.5, Math.min(22, Math.round((effectiveFs + nameDelta) * 10) / 10))
-  const effectiveIconSize = Math.round(
-    effectiveFs * 2.8 * Math.max(0.65, Math.min(1.45, design.layout.iconScale)),
-  )
+  const effectiveIconSize = showIcons
+    ? Math.round(effectiveFs * 2.8 * Math.max(0.65, Math.min(1.45, design.layout.iconScale)))
+    : 0
   const finalEstimatedHeight = measureTotalHeight(
     effectiveNameFs,
     effectiveFs,
@@ -212,7 +227,7 @@ export function computeAutoFitMetrics(
     colGap,
     headerPadTop: contentInset.top,
     contentInset,
-    sectionGap: foundFit && effectiveFs >= 11 ? 9 : 6,
+    sectionGap: Math.max(2, (foundFit && effectiveFs >= 11 ? 9 : 6) + secGapDelta),
     singleColumn,
     estimatedOverflow: finalEstimatedHeight > availHeight,
   }

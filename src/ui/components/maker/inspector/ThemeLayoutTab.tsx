@@ -1,5 +1,10 @@
-import { useState } from 'react'
-import { MAKER_FONTS } from '@/lib/maker/fontRegistry'
+import { useEffect, useState } from 'react'
+import {
+  MAKER_FONTS,
+  ensureMakerFontLoaded,
+  resolveFontFamilyCss,
+  type MakerFontCategory,
+} from '@/lib/maker/fontRegistry'
 import {
   MAKER_THEME_CATEGORIES,
   MAKER_THEMES,
@@ -13,6 +18,7 @@ import {
   hydrateMakerDesign,
   type ColumnBalanceMode,
   type MakerCanvasFormatId,
+  type MakerCornerOrnamentId,
   type MakerCustomFontAsset,
   type MakerDesignConfig,
   type MakerDividerStyle,
@@ -138,12 +144,21 @@ export function ThemeLayoutTab({
     resolveEffectiveFrontVeilOpacity(activeTheme, design.veilOpacity) * 100,
   )
   const [localSubTab, setLocalSubTab] = useState<ThemeSubTab>('themes')
+  const [fontCat, setFontCat] = useState<'all' | MakerFontCategory | 'custom'>('all')
   const subTab = activeSubTab ?? localSubTab
   const setSubTab = (next: ThemeSubTab) => {
     setLocalSubTab(next)
     onSubTabChange?.(next)
   }
   const [cat, setCat] = useState<MakerThemeCategoryId>('all')
+
+  // Preload lightweight Latin decorative fonts (<100KB) when opening Title tab
+  useEffect(() => {
+    if (subTab !== 'title') return
+    for (const id of ['unifraktur-maguntia', 'cinzel-decorative', 'pirata-one', 'almendra-display']) {
+      void ensureMakerFontLoaded(id).catch(() => {})
+    }
+  }, [subTab])
 
   const filteredThemes = MAKER_THEMES.filter((t) => cat === 'all' || t.category === cat)
 
@@ -241,6 +256,12 @@ export function ThemeLayoutTab({
                       nightStripTextColor: theme.nightStripTextColor,
                       illustrationOpacity: theme.frontIllustrationOpacity,
                       veilOpacity: null,
+                      ornament: {
+                        ...prev.ornament,
+                        cornerId: 'auto',
+                        borderLine: 'auto',
+                        color: '',
+                      },
                       titleArt: {
                         ...prev.titleArt,
                         colorMode: 'gradient',
@@ -332,6 +353,48 @@ export function ThemeLayoutTab({
                 className="w-full accent-[var(--accent)]"
               />
             </label>
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-[var(--ink)]">
+                {locale === 'en' ? 'Corner Ornaments' : '四角装饰预设'}
+              </span>
+              <span className="text-[10px] text-[var(--ink-muted)]">
+                {design.ornament.cornerId === 'auto' ? '随主题' : design.ornament.cornerId}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                ['auto', '随主题'],
+                ['none', '无'],
+                ['filigree', '卷草'],
+                ['brass-gear', '齿轮'],
+                ['gothic-arch', '哥特'],
+                ['chinese-cloud', '祥云'],
+                ['botanical', '枝叶'],
+                ['astral-compass', '星盘'],
+                ['art-deco', '折角'],
+              ] as readonly [MakerCornerOrnamentId, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateDesign((prev) => ({
+                      ...prev,
+                      ornament: { ...prev.ornament, cornerId: id },
+                    }))
+                  }
+                  className={`h-7 rounded border text-[11px] transition-colors ${
+                    design.ornament.cornerId === id
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                      : 'border-[var(--line)] bg-[var(--bg-panel)]/70 text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <MakerAccordion title={locale === 'en' ? 'Colors & Custom Images' : '配色与自定义底图'}>
@@ -503,9 +566,9 @@ export function ThemeLayoutTab({
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Font' : '标题字体'}</span>
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Decorative Fonts (18 Offline OFL)' : '标题花字（18款本地开源）'}</span>
               <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[var(--accent)] hover:underline">
                 <IconUpload size={12} />
                 <span>{locale === 'en' ? 'Upload' : '上传字体'}</span>
@@ -517,41 +580,99 @@ export function ThemeLayoutTab({
                 />
               </label>
             </div>
-            <select
-              data-testid="maker-font-select"
-              value={design.titleArt.fontId}
-              onChange={(e) =>
-                onUpdateDesign((prev) => ({
-                  ...prev,
-                  titleArt: { ...prev.titleArt, fontId: e.target.value },
-                }))
-              }
-              className="input-field h-9 w-full rounded-lg text-[12px]"
-            >
-              <optgroup label={locale === 'en' ? 'Self-hosted Fonts' : '内置开源字体'}>
-                {MAKER_FONTS.filter((f) => f.kind === 'self-hosted').map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {locale === 'en' ? f.labelEn : f.labelZh}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={locale === 'en' ? 'System Fonts' : '经典系统字体'}>
-                {MAKER_FONTS.filter((f) => f.kind === 'system').map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {locale === 'en' ? f.labelEn : f.labelZh}
-                  </option>
-                ))}
-              </optgroup>
-              {customFonts.length > 0 ? (
-                <optgroup label={locale === 'en' ? 'Custom Uploaded' : '我上传的字体'}>
-                  {customFonts.map((f) => (
-                    <option key={f.id} value={`custom:${f.id}`}>
-                      {f.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-            </select>
+
+            <div className="flex flex-wrap gap-1">
+              {([
+                ['all', '全部'],
+                ['calligraphy', '书法'],
+                ['ornamental', '花饰古籍'],
+                ['poster', '潮流像素'],
+                ['gothic-latin', '西文哥特'],
+                ['system', '系统'],
+                ...(customFonts.length > 0 ? [['custom', '自定义'] as const] : []),
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFontCat(id)}
+                  className={`rounded-md px-2 py-0.5 text-[11px] transition-colors ${
+                    fontCat === id
+                      ? 'bg-[var(--bg-elevated)] font-medium text-[var(--accent)] ring-1 ring-[var(--accent)]/40'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid max-h-60 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+              {fontCat !== 'custom'
+                ? MAKER_FONTS.filter((f) => fontCat === 'all' || f.category === fontCat).map((f) => {
+                    const active = design.titleArt.fontId === f.id
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        data-testid={`maker-font-card-${f.id}`}
+                        onClick={() => {
+                          void ensureMakerFontLoaded(f.id).catch(() => {})
+                          onUpdateDesign((prev) => ({
+                            ...prev,
+                            titleArt: { ...prev.titleArt, fontId: f.id },
+                          }))
+                        }}
+                        className={`flex flex-col items-start rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/8 text-[var(--accent)]'
+                            : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
+                        }`}
+                      >
+                        <span
+                          className="w-full truncate text-[12px] font-medium"
+                          style={{
+                            fontFamily:
+                              f.category === 'gothic-latin'
+                                ? resolveFontFamilyCss(f.id)
+                                : undefined,
+                          }}
+                        >
+                          {locale === 'en' ? f.labelEn : f.labelZh}
+                        </span>
+                        <span className="text-[10px] text-[var(--ink-muted)]">
+                          {locale === 'en' ? f.tagEn : f.tagZh}
+                        </span>
+                      </button>
+                    )
+                  })
+                : null}
+              {(fontCat === 'all' || fontCat === 'custom')
+                ? customFonts.map((f) => {
+                    const fid = `custom:${f.id}`
+                    const active = design.titleArt.fontId === fid
+                    return (
+                      <button
+                        key={fid}
+                        type="button"
+                        onClick={() =>
+                          onUpdateDesign((prev) => ({
+                            ...prev,
+                            titleArt: { ...prev.titleArt, fontId: fid, customFontName: f.name },
+                          }))
+                        }
+                        className={`flex flex-col items-start rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/8 text-[var(--accent)]'
+                            : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
+                        }`}
+                      >
+                        <span className="w-full truncate text-[12px] font-medium">{f.name}</span>
+                        <span className="text-[10px] text-[var(--ink-muted)]">自定义上传</span>
+                      </button>
+                    )
+                  })
+                : null}
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -631,6 +752,113 @@ export function ThemeLayoutTab({
                   <option value="right">右对齐</option>
                 </select>
               </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Color & Outline' : '填充色与描边'}</span>
+              <div className="grid grid-cols-2 gap-1 rounded-md border border-[var(--line)] bg-[var(--bg-desk)]/45 p-0.5">
+                {([
+                  ['solid', '纯色'],
+                  ['gradient', '渐变'],
+                ] as const).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        titleArt: { ...prev.titleArt, colorMode: m },
+                      }))
+                    }
+                    className={`h-7 rounded text-[11px] transition-colors ${
+                      design.titleArt.colorMode === m
+                        ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs'
+                        : 'text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {design.titleArt.colorMode === 'solid' ? (
+                <input
+                  type="color"
+                  value={design.titleArt.color || activeTheme.inkColor}
+                  onChange={(e) =>
+                    onUpdateDesign((prev) => ({
+                      ...prev,
+                      titleArt: { ...prev.titleArt, color: e.target.value, textureId: 'none' },
+                    }))
+                  }
+                  className="h-7 w-full cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+                />
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="color"
+                    title="渐变起色"
+                    value={design.titleArt.gradientStart}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        titleArt: { ...prev.titleArt, gradientStart: e.target.value, textureId: 'none' },
+                      }))
+                    }
+                    className="h-7 w-full cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+                  />
+                  <input
+                    type="color"
+                    title="渐变止色"
+                    value={design.titleArt.gradientEnd}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        titleArt: { ...prev.titleArt, gradientEnd: e.target.value, textureId: 'none' },
+                      }))
+                    }
+                    className="h-7 w-full cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+                  />
+                </div>
+              )}
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="color"
+                  title="描边颜色"
+                  value={design.titleArt.strokeColor || '#C9A24E'}
+                  onChange={(e) =>
+                    onUpdateDesign((prev) => ({
+                      ...prev,
+                      titleArt: {
+                        ...prev.titleArt,
+                        strokeColor: e.target.value,
+                        strokeWidth: prev.titleArt.strokeWidth > 0 ? prev.titleArt.strokeWidth : 1.4,
+                      },
+                    }))
+                  }
+                  className="h-7 w-8 shrink-0 cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+                />
+                <label className="flex-1 space-y-0.5">
+                  <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Stroke Width' : '描边粗细'}</span>
+                    <span>{(design.titleArt.strokeWidth || 0).toFixed(1)}px</span>
+                  </div>
+                  <input
+                    data-testid="maker-title-stroke-slider"
+                    type="range"
+                    min={0}
+                    max={5}
+                    step={0.2}
+                    value={design.titleArt.strokeWidth || 0}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        titleArt: { ...prev.titleArt, strokeWidth: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -827,6 +1055,9 @@ export function ThemeLayoutTab({
                   ['double-rule', '双线'],
                   ['pill', '色带'],
                   ['crest', '花饰'],
+                  ['banner-ribbon', '燕尾幅'],
+                  ['bracket', '雕版括'],
+                  ['minimal', '极简'],
                 ] as readonly [MakerDividerStyle, string][]).map(([id, label]) => (
                   <button
                     key={id}

@@ -11,10 +11,16 @@ export interface ComponentsTabProps {
   publishedSlug?: string
   mechanicsMode?: MakerMechanicsMode
   frontQrEnabled?: boolean
+  showFirstNightStrip?: boolean
+  showOtherNightStrip?: boolean
+  ornamentEnabled?: boolean
   locale: 'zh-CN' | 'en'
   onChange: (patch: Partial<MakerComponentsConfig>) => void
   onChangeMechanicsMode?: (mode: MakerMechanicsMode) => void
   onToggleFrontQr?: (enabled: boolean) => void
+  onToggleFirstNightStrip?: (enabled: boolean) => void
+  onToggleOtherNightStrip?: (enabled: boolean) => void
+  onToggleOrnament?: (enabled: boolean) => void
 }
 
 export function ComponentsTab({
@@ -22,10 +28,16 @@ export function ComponentsTab({
   publishedSlug,
   mechanicsMode = 'tags',
   frontQrEnabled = false,
+  showFirstNightStrip = true,
+  showOtherNightStrip = true,
+  ornamentEnabled = true,
   locale,
   onChange,
   onChangeMechanicsMode,
   onToggleFrontQr,
+  onToggleFirstNightStrip,
+  onToggleOtherNightStrip,
+  onToggleOrnament,
 }: ComponentsTabProps) {
   const hintChoices = ['可能', '中毒·醉酒', '疯狂', '处决', '* 首个夜晚']
 
@@ -62,6 +74,45 @@ export function ComponentsTab({
           checked={components.showNightStrips}
           onChange={(v) => onChange({ showNightStrips: v })}
         />
+        {components.showNightStrips && (onToggleFirstNightStrip || onToggleOtherNightStrip) ? (
+          <div className="mx-2 grid grid-cols-2 gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-2">
+            {onToggleFirstNightStrip ? (
+              <button
+                type="button"
+                onClick={() => onToggleFirstNightStrip(!showFirstNightStrip)}
+                className={`h-7 rounded border text-[11px] transition-colors ${
+                  showFirstNightStrip
+                    ? 'border-[var(--accent)]/50 bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                    : 'border-[var(--line)] text-[var(--ink-muted)]'
+                }`}
+              >
+                {locale === 'en' ? 'Left: First' : '左侧首夜'}
+              </button>
+            ) : null}
+            {onToggleOtherNightStrip ? (
+              <button
+                type="button"
+                onClick={() => onToggleOtherNightStrip(!showOtherNightStrip)}
+                className={`h-7 rounded border text-[11px] transition-colors ${
+                  showOtherNightStrip
+                    ? 'border-[var(--accent)]/50 bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                    : 'border-[var(--line)] text-[var(--ink-muted)]'
+                }`}
+              >
+                {locale === 'en' ? 'Right: Other' : '右侧其他夜'}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {onToggleOrnament ? (
+          <MakerSwitch
+            testId="maker-toggle-ornament"
+            label={locale === 'en' ? 'Corner Ornaments' : '四角装饰'}
+            description={locale === 'en' ? 'Decorative SVG corner filigree' : '在四角绘制矢量花饰（点右侧角饰精调）'}
+            checked={ornamentEnabled}
+            onChange={onToggleOrnament}
+          />
+        ) : null}
         <MakerSwitch
           label={locale === 'en' ? 'Author & Player Badge' : '作者与人数徽章'}
           checked={components.showAuthorBadge}

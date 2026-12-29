@@ -33,6 +33,9 @@ export interface MakerRoleItem {
   isCustom?: boolean
   sourcePack?: string
   movedToTopNotice?: boolean
+  iconScale?: number
+  iconOffsetX?: number
+  iconOffsetY?: number
 }
 
 export type MakerCanvasFormatId =
@@ -119,7 +122,47 @@ export type MakerMechanicsMode = 'tags' | 'card'
 export type MakerMechanicsCardStyle = 'engraved' | 'tinted' | 'minimal'
 export type MakerFrontQrPosition = 'top-right' | 'top-left' | 'bottom-right'
 export type MakerRoleCardStyle = 'none' | 'soft-tint' | 'framed-card' | 'ribbon'
-export type MakerDividerStyle = 'diamond' | 'double-rule' | 'pill' | 'crest'
+export type MakerDividerStyle =
+  | 'diamond'
+  | 'double-rule'
+  | 'pill'
+  | 'crest'
+  | 'banner-ribbon'
+  | 'bracket'
+  | 'minimal'
+
+export type MakerCornerOrnamentId =
+  | 'auto'
+  | 'none'
+  | 'filigree'
+  | 'brass-gear'
+  | 'gothic-arch'
+  | 'chinese-cloud'
+  | 'botanical'
+  | 'astral-compass'
+  | 'art-deco'
+
+export type MakerBorderLineStyle = 'auto' | 'none' | 'single' | 'double'
+
+export interface MakerCornerOrnamentConfig {
+  cornerId: MakerCornerOrnamentId
+  borderLine: MakerBorderLineStyle
+  size: number
+  inset: number
+  opacity: number
+  color: string
+  applyToBack: boolean
+}
+
+export type MakerRoleIconFrame = 'none' | 'circle-disc' | 'ring' | 'diamond' | 'square'
+export type MakerRoleIconFilter = 'none' | 'sepia' | 'ink'
+export type MakerDividerAlign = 'left' | 'center' | 'right'
+export type MakerDividerLineStyle = 'solid' | 'dashed' | 'gradient' | 'none'
+export type MakerDividerColorMode = 'faction' | 'accent' | 'ink' | 'custom'
+export type MakerDividerLabelPreset = 'full' | 'short' | 'en' | 'custom'
+
+export type MakerNightStripStyle = 'solid' | 'translucent' | 'floating' | 'minimal'
+export type MakerNightIconShape = 'circle' | 'rounded' | 'bare'
 
 export interface MakerElementOffset {
   offsetX: number
@@ -174,6 +217,29 @@ export interface MakerRoleStyleConfig {
   nameSizeDelta: number
   abilitySizeDelta: number
   cardPadY: number
+  // Role icon controls
+  showIcons: boolean
+  iconFrame: MakerRoleIconFrame
+  iconBgColor: string
+  iconBorderColor: string
+  iconGap: number
+  iconAlign: 'top' | 'center'
+  iconShadow: boolean
+  iconFilter: MakerRoleIconFilter
+  // Faction divider controls
+  dividerAlign: MakerDividerAlign
+  dividerLineStyle: MakerDividerLineStyle
+  dividerThickness: number
+  dividerFontSize: number | null
+  dividerLetterSpacing: number
+  dividerShowCount: boolean
+  dividerColorMode: MakerDividerColorMode
+  dividerCustomColor: string
+  dividerLabelPreset: MakerDividerLabelPreset
+  dividerCustomLabels: Partial<Record<MakerRoleTeam, string>>
+  factionColorOverrides: Partial<Record<MakerRoleTeam, string>>
+  sectionGapDelta: number
+  dividerBottomGap: number
 }
 
 export interface MechanicsGlossaryEntry {
@@ -250,6 +316,8 @@ export interface MakerTitleArtConfig {
   fontWeight: number
   italic: boolean
   letterSpacing: number
+  strokeColor: string
+  strokeWidth: number
 }
 
 export interface MakerCustomImagesConfig {
@@ -301,6 +369,24 @@ export interface MakerNightOrderConfig {
   demonInfoPos: number
   customFirstNightOrder: string[]
   customOtherNightOrder: string[]
+  showFirstNightStrip: boolean
+  showOtherNightStrip: boolean
+  stripStyle: MakerNightStripStyle
+  stripWidth: number
+  stripOpacity: number
+  iconSize: number
+  iconGap: number
+  iconShape: MakerNightIconShape
+  showHeader: boolean
+  firstNightTitle: string
+  otherNightTitle: string
+  showOrderNumbers: boolean
+  showDusk: boolean
+  showDawn: boolean
+  showMinionInfo: boolean
+  showDemonInfo: boolean
+  hiddenFirstNightIds: string[]
+  hiddenOtherNightIds: string[]
 }
 
 export interface MakerDesignConfig {
@@ -313,6 +399,7 @@ export interface MakerDesignConfig {
   veilOpacity: number | null
   /** Scales the front reading veil margin & safe content inset (0.6–1.3). */
   veilMarginScale: number
+  ornament: MakerCornerOrnamentConfig
   customImages: MakerCustomImagesConfig
   titleArt: MakerTitleArtConfig
   layout: MakerLayoutConfig
@@ -361,10 +448,13 @@ export interface MakerCustomFontAsset {
 
 export type MakerSelection =
   | { kind: 'script' }
+  | { kind: 'ornament' }
   | { kind: 'logo' }
   | { kind: 'title' }
   | { kind: 'author-badge' }
   | { kind: 'role-list' }
+  | { kind: 'role-icons' }
+  | { kind: 'divider' }
   | { kind: 'role'; roleId: string }
   | { kind: 'night-strips' }
   | { kind: 'top-notice' }
@@ -430,6 +520,15 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
   illustrationOpacity: 76,
   veilOpacity: null,
   veilMarginScale: 1,
+  ornament: {
+    cornerId: 'auto',
+    borderLine: 'auto',
+    size: 42,
+    inset: 10,
+    opacity: 72,
+    color: '',
+    applyToBack: true,
+  },
   customImages: {
     headerUrl: '',
     footerUrl: '',
@@ -456,6 +555,8 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
     fontWeight: 700,
     italic: false,
     letterSpacing: 6,
+    strokeColor: '',
+    strokeWidth: 0,
   },
   layout: {
     format: 'a4',
@@ -497,6 +598,24 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
     demonInfoPos: 2,
     customFirstNightOrder: [],
     customOtherNightOrder: [],
+    showFirstNightStrip: true,
+    showOtherNightStrip: true,
+    stripStyle: 'solid',
+    stripWidth: 50,
+    stripOpacity: 100,
+    iconSize: 28,
+    iconGap: 4,
+    iconShape: 'circle',
+    showHeader: true,
+    firstNightTitle: '',
+    otherNightTitle: '',
+    showOrderNumbers: false,
+    showDusk: true,
+    showDawn: true,
+    showMinionInfo: true,
+    showDemonInfo: true,
+    hiddenFirstNightIds: [],
+    hiddenOtherNightIds: [],
   },
   elements: {
     logo: {
@@ -548,6 +667,27 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
     nameSizeDelta: 1.4,
     abilitySizeDelta: 0,
     cardPadY: 3,
+    showIcons: true,
+    iconFrame: 'none',
+    iconBgColor: '',
+    iconBorderColor: '',
+    iconGap: 7,
+    iconAlign: 'top',
+    iconShadow: false,
+    iconFilter: 'none',
+    dividerAlign: 'left',
+    dividerLineStyle: 'solid',
+    dividerThickness: 1,
+    dividerFontSize: null,
+    dividerLetterSpacing: 2,
+    dividerShowCount: true,
+    dividerColorMode: 'faction',
+    dividerCustomColor: '',
+    dividerLabelPreset: 'full',
+    dividerCustomLabels: {},
+    factionColorOverrides: {},
+    sectionGapDelta: 0,
+    dividerBottomGap: 5,
   },
 }
 
@@ -558,6 +698,8 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
     return JSON.parse(JSON.stringify(base)) as MakerDesignConfig
   }
   const el = raw.elements
+  const rawRs = raw.roleStyle
+  const rawNo = raw.nightOrder
   return {
     ...base,
     ...raw,
@@ -569,6 +711,7 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
       typeof raw.veilMarginScale === 'number' && Number.isFinite(raw.veilMarginScale)
         ? Math.max(0.6, Math.min(1.3, raw.veilMarginScale))
         : base.veilMarginScale,
+    ornament: { ...base.ornament, ...(raw.ornament ?? {}) },
     customImages: { ...base.customImages, ...(raw.customImages ?? {}) },
     titleArt: { ...base.titleArt, ...(raw.titleArt ?? {}) },
     layout: { ...base.layout, ...(raw.layout ?? {}) },
@@ -584,12 +727,18 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
     },
     nightOrder: {
       ...base.nightOrder,
-      ...(raw.nightOrder ?? {}),
-      customFirstNightOrder: Array.isArray(raw.nightOrder?.customFirstNightOrder)
-        ? [...raw.nightOrder.customFirstNightOrder]
+      ...(rawNo ?? {}),
+      customFirstNightOrder: Array.isArray(rawNo?.customFirstNightOrder)
+        ? [...rawNo.customFirstNightOrder]
         : [],
-      customOtherNightOrder: Array.isArray(raw.nightOrder?.customOtherNightOrder)
-        ? [...raw.nightOrder.customOtherNightOrder]
+      customOtherNightOrder: Array.isArray(rawNo?.customOtherNightOrder)
+        ? [...rawNo.customOtherNightOrder]
+        : [],
+      hiddenFirstNightIds: Array.isArray(rawNo?.hiddenFirstNightIds)
+        ? [...rawNo.hiddenFirstNightIds]
+        : [],
+      hiddenOtherNightIds: Array.isArray(rawNo?.hiddenOtherNightIds)
+        ? [...rawNo.hiddenOtherNightIds]
         : [],
     },
     elements: {
@@ -600,7 +749,18 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
       mechanics: { ...base.elements.mechanics, ...(el?.mechanics ?? {}) },
       frontQr: { ...base.elements.frontQr, ...(el?.frontQr ?? {}) },
     },
-    roleStyle: { ...base.roleStyle, ...(raw.roleStyle ?? {}) },
+    roleStyle: {
+      ...base.roleStyle,
+      ...(rawRs ?? {}),
+      dividerCustomLabels:
+        rawRs?.dividerCustomLabels && typeof rawRs.dividerCustomLabels === 'object'
+          ? { ...rawRs.dividerCustomLabels }
+          : {},
+      factionColorOverrides:
+        rawRs?.factionColorOverrides && typeof rawRs.factionColorOverrides === 'object'
+          ? { ...rawRs.factionColorOverrides }
+          : {},
+    },
   }
 }
 
