@@ -3,6 +3,8 @@ import {
   MOBILE_CLIENT_HEADER_NAME,
   MOBILE_CLIENT_HEADER_VALUE,
   MobileSyncConflictError,
+  SYNC_BOOTSTRAP_TIMEOUT_MS,
+  SYNC_REQUEST_TIMEOUT_MS,
   fetchGlobalStats,
   fetchLatestAppRelease,
   fetchPublicAnnouncements,
@@ -212,5 +214,87 @@ describe('mobileApiClient Hermes query string safety', () => {
         err.serverUpdatedAt === '2026-04-01T12:00:00.000Z'
       );
     });
+  });
+
+  it('keeps AbortController timeout active through response JSON body read and throws 408 REQUEST_TIMEOUT', async () => {
+    let observedAbort = false;
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      init?.signal?.addEventListener('abort', () => {
+        observedAbort = true;
+      });
+      // Return HTTP 200 headers immediately, then stall forever while streaming JSON body.
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: () => new Promise<unknown>(() => {}),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    await expect(
+      fetchSyncBootstrap('https://botc-replayer.top', 'tok', undefined, {
+        fetchImpl: mockFetch,
+        timeoutMs: 40,
+      }),
+    ).rejects.toMatchObject({
+      status: 408,
+      code: 'REQUEST_TIMEOUT',
+    });
+    expect(observedAbort).toBe(true);
+  });
+
+  it('uses SYNC_BOOTSTRAP_TIMEOUT_MS (45s) for full bootstrap and SYNC_REQUEST_TIMEOUT_MS (25s) for incremental bootstrap', async () => {
+    expect(SYNC_BOOTSTRAP_TIMEOUT_MS).toBe(45_000);
+    expect(SYNC_REQUEST_TIMEOUT_MS).toBe(25_000);
+
+    vi.useFakeTimers();
+    try {
+      const hungFetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+      }) as unknown as typeof fetch;
+
+      // Incremental bootstrap aborts at 25_000ms.
+      const incPromise = fetchSyncBootstrap(
+        'https://botc-replayer.top',
+        'tok',
+        '2026-12-28T00:00:00.000Z',
+        { fetchImpl: hungFetch },
+      );
+      const incCheck = expect(incPromise).rejects.toMatchObject({
+        status: 408,
+        code: 'REQUEST_TIMEOUT',
+      });
+      await vi.advanceTimersByTimeAsync(25_000);
+      await incCheck;
+
+      // Full bootstrap stays alive past 25_000ms and aborts at 45_000ms.
+      let fullSettled = false;
+      const fullPromise = fetchSyncBootstrap(
+        'https://botc-replayer.top',
+        'tok',
+        undefined,
+        { fetchImpl: hungFetch },
+      );
+      fullPromise.catch(() => {
+        fullSettled = true;
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fullSettled).toBe(false);
+
+      const fullCheck = expect(fullPromise).rejects.toMatchObject({
+        status: 408,
+        code: 'REQUEST_TIMEOUT',
+      });
+      await vi.advanceTimersByTimeAsync(15_000);
+      await fullCheck;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

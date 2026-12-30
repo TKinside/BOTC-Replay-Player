@@ -5,9 +5,9 @@
  * Serves `mobile-app/dist` over a local 127.0.0.1 HTTP server, launches headless
  * msedge.exe / chrome.exe at 390x844 via raw Chrome DevTools Protocol (CDP),
  * intercepts API calls via `Fetch.enable` (zero test backdoors in app code),
- * executes all 12 real-user chaos scenarios, captures 6 key screenshots, and
- * exits non-zero on any assertion failure, console error, page error, or
- * horizontal overflow (`scrollWidth > clientWidth`).
+ * executes all 17 real-user chaos scenarios (12 core + 5 beta.9 UX/sync),
+ * captures 11 key screenshots, and exits non-zero on any assertion failure,
+ * console error, page error, or horizontal overflow (`scrollWidth > clientWidth`).
  *
  * CLI flags:
  *   --out-dir <dir>   Directory for PNG screenshots (default: mobile-app/.chaos-artifacts)
@@ -1120,6 +1120,59 @@ class ChaosDriver {
     });
   }
 
+  async dragTestIdByY(testId, deltaY, steps = 10) {
+    const box = await this.eval(`(() => {
+      const el = document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)});
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      const rect = el.getBoundingClientRect();
+      return {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+        w: rect.width,
+        h: rect.height,
+      };
+    })()`);
+    assert(box && box.w > 0 && box.h > 0, `Drag handle not visible: testID="${testId}"`);
+    const startX = Math.max(1, Math.min(VIEWPORT.width - 1, Math.round(box.x)));
+    const startY = Math.max(1, Math.min(VIEWPORT.height - 1, Math.round(box.y)));
+    const endY = Math.max(4, Math.min(VIEWPORT.height - 4, Math.round(startY + deltaY)));
+
+    await this.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: startX,
+      y: startY,
+    });
+    await this.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: startX,
+      y: startY,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+    });
+    await delay(20);
+    for (let i = 1; i <= steps; i += 1) {
+      const curY = Math.round(startY + ((endY - startY) * i) / steps);
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: startX,
+        y: curY,
+        button: 'left',
+        buttons: 1,
+      });
+      await delay(16);
+    }
+    await this.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: startX,
+      y: endY,
+      button: 'left',
+      buttons: 0,
+      clickCount: 1,
+    });
+  }
+
   async fillTestId(testId, value) {
     const ok = await this.eval(`(() => {
       const el = document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)});
@@ -1878,7 +1931,7 @@ async function scenario09Editor18pRapidTogglesDedupAndUndo(driver) {
 
   // Rapidly toggle dead + poisoned + drunk on seat-1 without waiting between toggles
   await driver.clickTestId('seat-node-seat-1');
-  await driver.waitForTestId('tarot-action-card', { timeoutMs: 4000 });
+  await driver.waitForTestId('player-record-modal', { timeoutMs: 4000 });
   await driver.clickTestId('status-toggle-dead', { useDomClick: true });
   await driver.clickTestId('status-toggle-poisoned', { useDomClick: true });
   await driver.clickTestId('status-toggle-drunk', { useDomClick: true });
@@ -1900,8 +1953,8 @@ async function scenario09Editor18pRapidTogglesDedupAndUndo(driver) {
     `Rapid status toggles clobbered each other: ${JSON.stringify(toggleStates)}`,
   );
 
-  await driver.clickTestId('tarot-card-close');
-  await driver.waitForTestIdGone('tarot-action-card', { timeoutMs: 2500 });
+  await driver.clickTestId('player-record-close');
+  await driver.waitForTestIdGone('player-record-modal', { timeoutMs: 2500 });
 
   await driver.saveScreenshot('05-editor-18p.png');
   await driver.assertHealthyViewport('S09-editor-18p');
@@ -1935,14 +1988,15 @@ async function scenario09Editor18pRapidTogglesDedupAndUndo(driver) {
     `Double-tap submit created duplicates: before=${logCountBefore}, after=${logCountAfterCommit}`,
   );
 
-  // Multi-undo: delete 2 log rows sequentially, then restore both rapidly
+  // Multi-undo: delete 2 log rows via log-edit-modal sequentially, then restore both rapidly
   const firstTwoIds = await driver.eval(`Array.from(document.querySelectorAll('[data-testid^="log-row-"]')).slice(0, 2).map((el) => el.getAttribute('data-testid').replace('log-row-', ''))`);
   assert(firstTwoIds.length === 2, `Need 2 log rows for multi-undo test, got ${firstTwoIds.length}`);
 
   for (const evId of firstTwoIds) {
     await driver.clickTestId(`log-row-${evId}`, { useDomClick: true });
-    await driver.waitForTestId(`log-delete-${evId}`, { timeoutMs: 2500 });
-    await driver.clickTestId(`log-delete-${evId}`, { useDomClick: true });
+    await driver.waitForTestId('log-edit-modal', { timeoutMs: 2500 });
+    await driver.clickTestId('log-edit-delete-btn', { useDomClick: true });
+    await driver.waitForTestIdGone('log-edit-modal', { timeoutMs: 2500 });
     await delay(80);
   }
 
@@ -2178,6 +2232,699 @@ async function scenario12DeepLinkShareInterruptedByTabSwitch(driver) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Beta.9 Permanent Regression Scenarios (13 - 17)                            */
+/* -------------------------------------------------------------------------- */
+
+async function scenario13ProfileSyncStuckRecoveryAndSettings(driver) {
+  const user = makeAuthUser({
+    id: 'user-beta9-sync',
+    handle: 'sync_keeper',
+    displayName: '同步设置压测员',
+  });
+  let bootstrapCalls = 0;
+
+  driver.setRouteHandler(({ url }) => {
+    if (url.includes('/api/capabilities')) {
+      return {
+        status: 200,
+        body: {
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user,
+        },
+      };
+    }
+    if (url.includes('/api/sync/bootstrap')) {
+      bootstrapCalls += 1;
+      if (bootstrapCalls === 1) {
+        // Simulate a stalled sync response that must be interrupted via cancel button
+        return {
+          status: 200,
+          delayMs: 8000,
+          body: {
+            incremental: false,
+            hasCloudData: false,
+            cursor: '2026-12-30T05:00:00.000Z',
+            serverTime: '2026-12-30T05:00:00.000Z',
+            trashCount: 0,
+            usage: { usedMatches: 0, quotaMatches: 500, usedScripts: 0, quotaScripts: 200, trashMatches: 0, trashScripts: 0 },
+            matches: [],
+            scripts: [],
+            preferences: null,
+          },
+        };
+      }
+      return {
+        status: 200,
+        body: {
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-12-30T05:05:00.000Z',
+          serverTime: '2026-12-30T05:05:00.000Z',
+          trashCount: 0,
+          usage: { usedMatches: 0, quotaMatches: 500, usedScripts: 0, quotaScripts: 200, trashMatches: 0, trashScripts: 0 },
+          matches: [],
+          scripts: [],
+          preferences: null,
+        },
+      };
+    }
+    return null;
+  });
+
+  await driver.resetOriginStorage({
+    [SESSION_TOKEN_KEY]: 'tok_beta9_sync_13',
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'authSync.cachedUser.v1': user,
+    },
+  });
+
+  await driver.navigate(driver.appUrl({ screen: 'profile' }));
+  await driver.waitForTestId('cloud-sync-now-btn', { timeoutMs: 8000 });
+  await driver.waitForTestId('settings-section', { timeoutMs: 8000 });
+
+  // First sync may already be running on cold start (autoSync) or started manually
+  if (!(await driver.hasTestId('profile-sync-cancel-btn'))) {
+    await driver.clickTestId('cloud-sync-now-btn');
+  }
+  await driver.waitForTestId('profile-sync-cancel-btn', { timeoutMs: 6000 });
+  const progressText = await driver.getTextByTestId('profile-sync-progress-text');
+  assert(
+    progressText && progressText.trim().length > 0,
+    `Expected non-empty sync progress text while syncing, got "${progressText}"`,
+  );
+
+  // Cancel stalled sync cleanly
+  await driver.clickTestId('profile-sync-cancel-btn');
+  await driver.waitForTestIdGone('profile-sync-cancel-btn', { timeoutMs: 3000 });
+
+  // Restart sync immediately and verify clean completion
+  await driver.clickTestId('cloud-sync-now-btn');
+  await driver.waitFor(
+    `(document.querySelector('[data-testid="cloud-sync-status-badge"]')?.innerText || '').includes('已同步')`,
+    { timeoutMs: 6000, label: 'cloud sync badge synced after cancel+restart' },
+  );
+
+  // Verify Settings section & default-OFF haptics
+  await driver.waitForTestId('setting-toggle-haptics', { timeoutMs: 4000 });
+  await driver.waitForTestId('setting-toggle-preload-stats', { timeoutMs: 4000 });
+  await driver.waitForTestId('setting-toggle-autosync', { timeoutMs: 4000 });
+  await driver.waitForTestId('setting-toggle-period', { timeoutMs: 4000 });
+  await driver.waitForTestId('setting-intro-mode', { timeoutMs: 4000 });
+
+  const isSwitchOn = async (testId) =>
+    driver.eval(`(() => {
+      const el = document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)});
+      if (!el) return null;
+      const aria = el.getAttribute('aria-checked');
+      if (aria === 'true') return true;
+      if (aria === 'false') return false;
+      const kids = Array.from(el.querySelectorAll('div'));
+      return kids.some((k) => window.getComputedStyle(k).backgroundColor === 'rgb(20, 52, 234)');
+    })()`);
+
+  const initialHapticsOn = await isSwitchOn('setting-toggle-haptics');
+  assert(
+    initialHapticsOn === false,
+    `Expected setting-toggle-haptics to default OFF, got ${JSON.stringify(initialHapticsOn)}`,
+  );
+
+  // Toggle haptics ON + switch intro mode to quick, scroll Settings card into view & capture screenshot
+  await driver.clickTestId('setting-toggle-haptics');
+  await driver.waitFor(
+    `(() => {
+      const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}preferences`)});
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed['mobileSettings.v1']?.hapticsEnabled === true;
+    })()`,
+    { timeoutMs: 3000, label: 'haptics toggled ON' },
+  );
+  assert(
+    (await isSwitchOn('setting-toggle-haptics')) === true,
+    'Expected setting-toggle-haptics visual track to switch ON (Klein blue)',
+  );
+  await driver.clickTestId('setting-intro-mode-quick');
+  await delay(150);
+
+  await driver.eval(`document.querySelector('[data-testid="settings-section"]')?.scrollIntoView({ block: 'center' })`);
+  await delay(150);
+  await driver.saveScreenshot('07-profile-settings.png');
+  await driver.assertHealthyViewport('S13-profile-settings');
+
+  // Reload page and confirm haptics ON + intro mode 'quick' persisted across reload
+  await driver.navigate(driver.appUrl({ screen: 'profile' }));
+  await driver.waitForTestId('setting-toggle-haptics', { timeoutMs: 8000 });
+  await driver.waitFor(
+    `(() => {
+      const el = document.querySelector('[data-testid="setting-toggle-haptics"]');
+      if (!el) return false;
+      return Array.from(el.querySelectorAll('div')).some((k) => window.getComputedStyle(k).backgroundColor === 'rgb(20, 52, 234)');
+    })()`,
+    { timeoutMs: 4000, label: 'haptics persisted ON across reload' },
+  );
+  const persistedPrefs = await driver.eval(`(() => {
+    const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}preferences`)});
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed['mobileSettings.v1'] || null;
+  })()`);
+  assert(
+    persistedPrefs && persistedPrefs.hapticsEnabled === true && persistedPrefs.introAnimationMode === 'quick',
+    `Expected persisted mobileSettings.v1 to survive reload, got ${JSON.stringify(persistedPrefs)}`,
+  );
+  await driver.assertHealthyViewport('S13-profile-settings-reload');
+}
+
+async function scenario14PlazaZeroRomanNumerals(driver) {
+  const user = makeAuthUser({
+    id: 'user-beta9-plaza',
+    handle: 'plaza_clean',
+    displayName: '广场视觉验收员',
+  });
+  const fiveStorytellers = {
+    items: [
+      { name: '星象说书人', handle: 'st_astro', folio: '星象钟楼卷宗', count: 24 },
+      { name: '灰袍说书人', handle: 'st_ash', folio: '灰袍夜话录', count: 18 },
+      { name: '青铜说书人', handle: 'st_bronze', folio: '青铜魔典集', count: 15 },
+      { name: '乌鸦说书人', handle: 'st_raven', folio: '渡鸦暗流记', count: 11 },
+      { name: '银月说书人', handle: 'st_lunar', folio: '银月复盘社', count: 9 },
+    ].map((s, idx) => ({
+      handle: s.handle,
+      displayName: s.name,
+      folioTitle: s.folio,
+      bio: `${s.folio}公开合集`,
+      avatarUrl: null,
+      groupBadge: null,
+      isBookmarked: false,
+      publicMatchCount: s.count,
+      matchingMatchCount: s.count,
+      goodWins: Math.ceil(s.count * 0.55),
+      evilWins: Math.floor(s.count * 0.45),
+      otherCount: 0,
+      latestUpdatedAt: new Date(Date.parse('2026-12-30T08:00:00.000Z') - idx * 3600_000).toISOString(),
+      topScripts: [{ scriptName: '暗流涌动', count: s.count }],
+      previewMatches: [
+        {
+          clientId: `m-${s.handle}-1`,
+          title: `${s.folio} · 精选对局`,
+          scriptName: '暗流涌动',
+          scriptVersion: null,
+          playerCount: 10,
+          eventCount: 22,
+          winner: idx % 2 === 0 ? 'good' : 'evil',
+          updatedAt: '2026-12-30T08:00:00.000Z',
+        },
+      ],
+    })),
+    totalStorytellers: 5,
+    totalMatchingMatches: 77,
+    availableScripts: [{ scriptName: '暗流涌动', count: 77 }],
+  };
+
+  driver.setRouteHandler(({ url }) => {
+    if (url.includes('/api/capabilities')) {
+      return {
+        status: 200,
+        body: {
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user,
+        },
+      };
+    }
+    if (url.includes('/api/social/public-storytellers')) {
+      return { status: 200, body: fiveStorytellers };
+    }
+    if (url.includes('/api/social/public-matches')) {
+      return { status: 200, body: { items: [], total: 0, page: 1, pageSize: 40, availableScripts: [] } };
+    }
+    return null;
+  });
+
+  await driver.resetOriginStorage({
+    [SESSION_TOKEN_KEY]: 'tok_beta9_plaza_14',
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'authSync.cachedUser.v1': user,
+    },
+  });
+
+  await driver.navigate(driver.appUrl({ screen: 'plaza' }));
+  await driver.waitFor(
+    `(document.body.innerText || '').includes('星象说书人') && (document.body.innerText || '').includes('银月说书人')`,
+    { timeoutMs: 8000, label: '5 plaza storytellers rendered' },
+  );
+
+  // Verify ZERO Roman numeral stamps (I, II, III, IV, V...) appear anywhere in Plaza storyteller cards
+  const romanCheck = await driver.eval(`(() => {
+    const root = document.querySelector('[data-testid="public-plaza-screen"]') || document.body;
+    const romanRe = /^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)$/;
+    const matches = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const txt = (node.nodeValue || '').trim();
+      if (romanRe.test(txt)) {
+        matches.push(txt);
+      }
+    }
+    return matches;
+  })()`);
+  assert(
+    romanCheck.length === 0,
+    `Found unexpected Roman numeral stamps on Plaza storyteller rows: ${JSON.stringify(romanCheck)}`,
+  );
+
+  await driver.saveScreenshot('08-plaza-no-numerals.png');
+  await driver.assertHealthyViewport('S14-plaza-no-numerals');
+}
+
+async function scenario15StatsBackgroundPreloadInstantOpen(driver) {
+  const user = makeAuthUser({
+    id: 'user-beta9-preload',
+    handle: 'preload_keeper',
+    displayName: '预加载大榜员',
+  });
+  const globalStatsUrls = [];
+
+  driver.setRouteHandler(({ url }) => {
+    if (url.includes('/api/capabilities')) {
+      return {
+        status: 200,
+        body: {
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user,
+        },
+      };
+    }
+    if (url.includes('/api/stats/global') && !url.includes('/api/stats/global/teaser')) {
+      globalStatsUrls.push(url);
+      return {
+        status: 200,
+        delayMs: 80,
+        body: makeGlobalStatsResponse('预热'),
+      };
+    }
+    return null;
+  });
+
+  // Seed 10 local matches so both cloud + local background prewarm execute
+  const summaries = {};
+  const seed = {
+    [SESSION_TOKEN_KEY]: 'tok_beta9_preload_15',
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'authSync.cachedUser.v1': user,
+    },
+  };
+  const baseMs = Date.parse('2026-12-30T06:00:00.000Z');
+  for (let i = 0; i < 10; i += 1) {
+    const ts = new Date(baseMs - i * 3600_000).toISOString();
+    const { match, summary } = buildMatchAndSummary({
+      id: `preload-m-${i + 1}`,
+      title: `预热本地局 #${i + 1}`,
+      playerCount: 6,
+      winner: i < 6 ? 'good' : 'evil',
+      createdAt: ts,
+      updatedAt: ts,
+      eventCount: 2,
+    });
+    summaries[match.id] = summary;
+    seed[`${STORAGE_PREFIX}match:${match.id}`] = match;
+  }
+  seed[`${STORAGE_PREFIX}matchSummaries`] = summaries;
+
+  await driver.resetOriginStorage(seed);
+  // Clear any in-flight requests that fired from the previous scenario before navigating to /__chaos_seed
+  globalStatsUrls.length = 0;
+  await driver.navigate(driver.appUrl({ screen: 'home' }));
+  await driver.dismissIntroIfPresent();
+  await driver.waitForTestId('home-featured-match', { timeoutMs: 8000 });
+
+  // Wait for background prewarm (180ms idle delay + 80ms response) to fetch /api/stats/global
+  const prewarmDeadline = Date.now() + 4000;
+  while (Date.now() < prewarmDeadline && globalStatsUrls.length === 0) {
+    await delay(40);
+  }
+  assert(
+    globalStatsUrls.length >= 1,
+    'Expected background prewarm to fetch /api/stats/global after idle delay',
+  );
+  await delay(260);
+
+  // Open 大榜 tab -> must render immediately from prewarmed cache without prolonged spinner
+  const t0 = performance.now();
+  await driver.clickTestId('tab-leaderboard', { useDomClick: true });
+  await driver.waitForTestId('stats-list-scripts', { timeoutMs: 1500, pollMs: 10 });
+  const elapsedGlobalMs = performance.now() - t0;
+  assert(
+    elapsedGlobalMs < 250,
+    `Opening 大榜 after background preload took ${elapsedGlobalMs.toFixed(1)}ms (>= 250ms)`,
+  );
+  assert(
+    globalStatsUrls.length === 1,
+    `Expected exactly 1 deduplicated /api/stats/global request, got ${globalStatsUrls.length}: ${JSON.stringify(globalStatsUrls)}`,
+  );
+
+  // Switch to 我的统计 -> prewarmed local stats must also render immediately
+  const tLocal0 = performance.now();
+  await driver.clickTestId('stats-tab-mine', { useDomClick: true });
+  await driver.waitForTestId('stats-mine-content', { timeoutMs: 1500, pollMs: 10 });
+  const elapsedLocalMs = performance.now() - tLocal0;
+  assert(
+    elapsedLocalMs < 250,
+    `Opening 我的统计 after background preload took ${elapsedLocalMs.toFixed(1)}ms (>= 250ms)`,
+  );
+  await driver.assertHealthyViewport('S15-stats-preload');
+}
+
+async function scenario16LinearTimelineBackfillEditAndDrag(driver) {
+  driver.setRouteHandler(null);
+  const { match: baseMatch, summary } = buildMatchAndSummary({
+    id: 'chaos-linear-match',
+    title: '线性时间轴拖拽压测局',
+    playerCount: 8,
+    winner: null,
+    eventCount: 4,
+    singlePhaseEventCount: 2,
+  });
+  // Add a 3rd empty phase so we test multi-phase linear rendering + empty phase band
+  const linearMatch = {
+    ...baseMatch,
+    phases: [
+      ...baseMatch.phases,
+      { id: 'phase-n2', kind: 'night', index: 2, label: '第 2 夜' },
+    ],
+  };
+  const linearSummary = {
+    ...summary,
+    phaseCount: linearMatch.phases.length,
+    currentPhaseLabel: '第 2 夜',
+  };
+
+  await driver.resetOriginStorage({
+    [`${STORAGE_PREFIX}matchSummaries`]: { [linearMatch.id]: linearSummary },
+    [`${STORAGE_PREFIX}match:${linearMatch.id}`]: linearMatch,
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'mobile.activeMatchId.v1': linearMatch.id,
+    },
+  });
+
+  await driver.navigate(driver.appUrl({ screen: 'home' }));
+  await driver.dismissIntroIfPresent();
+  await driver.waitForTestId('home-continue-match', { timeoutMs: 8000 });
+  await driver.clickTestId('home-continue-match');
+  await driver.waitForTestId('grimoire-round-table', { timeoutMs: 6000 });
+
+  await driver.clickTestId('drawer-snap-expanded');
+  await driver.waitForTestId('linear-log-drag-list', { timeoutMs: 4000 });
+
+  // 1) Assert horizontal phase-pill filter strip is completely gone
+  const phaseChipCount = await driver.eval(
+    `document.querySelectorAll('[data-testid^="phase-chip-"]').length`,
+  );
+  assert(
+    phaseChipCount === 0,
+    `Horizontal phase-pill strip must be removed, found ${phaseChipCount} phase-chip-* nodes`,
+  );
+
+  // 2) Assert ALL phases render linearly
+  await driver.waitForTestId('linear-phase-header-phase-n1', { timeoutMs: 3000 });
+  await driver.waitForTestId('linear-phase-header-phase-d1', { timeoutMs: 3000 });
+  await driver.waitForTestId('linear-phase-header-phase-n2', { timeoutMs: 3000 });
+  await driver.waitForTestId('linear-phase-empty-phase-n2', { timeoutMs: 3000 });
+
+  // 3) Per-phase historical `+ 补录` on phase-n1 inserts directly into phase-n1
+  await driver.clickTestId('phase-backfill-btn-phase-n1', { useDomClick: true });
+  await driver.waitForTestId('quick-log-modal', { timeoutMs: 4000 });
+  await driver.fillTestId('quick-log-custom-input', '首夜历史补录条目');
+  await driver.clickTestId('quick-log-commit');
+  await driver.waitForTestIdGone('quick-log-modal', { timeoutMs: 3000 });
+  await delay(180);
+
+  const backfillEventId = await driver.eval(`(() => {
+    const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}match:chaos-linear-match`)});
+    const parsed = raw ? JSON.parse(raw) : null;
+    const found = (parsed?.events || []).find((e) => (e.text || '').includes('首夜历史补录条目'));
+    return found ? { id: found.id, phaseId: found.phaseId } : null;
+  })()`);
+  assert(
+    backfillEventId && backfillEventId.phaseId === 'phase-n1',
+    `Expected backfilled event in phase-n1, got ${JSON.stringify(backfillEventId)}`,
+  );
+
+  // 4) Tapping log opens log-edit-modal -> edit text & save cleanly
+  await driver.clickTestId(`log-row-${backfillEventId.id}`, { useDomClick: true });
+  await driver.waitForTestId('log-edit-modal', { timeoutMs: 3000 });
+  await driver.waitForTestId('log-edit-save-btn', { timeoutMs: 2000 });
+  await driver.waitForTestId('log-edit-delete-btn', { timeoutMs: 2000 });
+  await driver.fillTestId('log-edit-input', '已编辑的首夜补录条目。');
+  await driver.clickTestId('log-edit-save-btn');
+  await driver.waitForTestIdGone('log-edit-modal', { timeoutMs: 3000 });
+  await delay(150);
+
+  const editedTextVisible = await driver.eval(
+    `(document.querySelector('[data-testid="linear-log-drag-list"]')?.innerText || '').includes('已编辑的首夜补录条目')`,
+  );
+  assert(editedTextVisible, 'Edited event text did not appear in linear timeline after save');
+
+  // 5) Drag first event in phase-n1 down via log-drag-handle-* and verify order changes cleanly
+  const phaseN1Before = await driver.eval(`(() => {
+    const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}match:chaos-linear-match`)});
+    const parsed = raw ? JSON.parse(raw) : null;
+    return (parsed?.events || []).filter((e) => e.phaseId === 'phase-n1').map((e) => e.id);
+  })()`);
+  assert(phaseN1Before.length >= 3, `Expected >= 3 events in phase-n1 before drag, got ${phaseN1Before.length}`);
+  const draggedId = phaseN1Before[0];
+
+  await driver.dragTestIdByY(`log-drag-handle-${draggedId}`, 130, 12);
+  await delay(250);
+
+  const phaseN1After = await driver.eval(`(() => {
+    const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}match:chaos-linear-match`)});
+    const parsed = raw ? JSON.parse(raw) : null;
+    return (parsed?.events || []).filter((e) => e.phaseId === 'phase-n1').map((e) => e.id);
+  })()`);
+  assert(
+    phaseN1After[0] !== draggedId,
+    `Expected dragging log-drag-handle-${draggedId} down to reorder event: before=${JSON.stringify(phaseN1Before)}, after=${JSON.stringify(phaseN1After)}`,
+  );
+
+  await driver.saveScreenshot('09-editor-linear-timeline.png');
+  await driver.assertHealthyViewport('S16-linear-timeline');
+}
+
+async function scenario17WebParityQuickLogAndPlayerRecordModals(driver) {
+  driver.setRouteHandler(null);
+  const { match, summary } = buildMatchAndSummary({
+    id: 'chaos-composer-match',
+    title: 'Web对齐记录弹窗压测局',
+    playerCount: 8,
+    winner: null,
+    eventCount: 2,
+    singlePhaseEventCount: 1,
+  });
+
+  await driver.resetOriginStorage({
+    [`${STORAGE_PREFIX}matchSummaries`]: { [match.id]: summary },
+    [`${STORAGE_PREFIX}match:${match.id}`]: match,
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'mobile.activeMatchId.v1': match.id,
+    },
+  });
+
+  await driver.navigate(driver.appUrl({ screen: 'home' }));
+  await driver.dismissIntroIfPresent();
+  await driver.waitForTestId('home-continue-match', { timeoutMs: 8000 });
+  await driver.clickTestId('home-continue-match');
+  await driver.waitForTestId('grimoire-round-table', { timeoutMs: 6000 });
+
+  // Part 1: `+ 记一笔` -> QuickLogModal Web Screenshot 4 parity
+  await driver.clickTestId('thumb-add-note-btn');
+  await driver.waitForTestId('quick-log-modal', { timeoutMs: 4000 });
+
+  // Wait for modal open animation (fade/slide) to reach full opacity & stable geometry
+  await driver.waitFor(
+    `(() => {
+      const el = document.querySelector('[data-testid="quick-log-modal"]');
+      if (!el) return false;
+      let node = el;
+      while (node && node !== document.body) {
+        const op = parseFloat(window.getComputedStyle(node).opacity);
+        if (Number.isFinite(op) && op < 0.99) return false;
+        node = node.parentElement;
+      }
+      return true;
+    })()`,
+    { timeoutMs: 3000, pollMs: 30, label: 'quick-log-modal full opacity' },
+  );
+  await delay(380);
+
+  const requiredQuickLogIds = [
+    'quick-log-custom-input',
+    'quick-log-period-toggle',
+    'quick-log-commit',
+    'quick-log-section-global-actions',
+    'quick-log-multi-player-btn',
+    'quick-log-group-all-players',
+    'quick-log-group-townsfolk',
+    'quick-log-group-minions',
+    'quick-log-group-outsiders',
+    'quick-log-group-demons',
+    'quick-log-group-good-players',
+    'quick-log-group-evil-players',
+    'quick-log-group-storyteller',
+    'quick-log-global-announce-winner',
+    'quick-log-global-field-stats-report',
+    'quick-log-global-global-announcement',
+  ];
+  for (const tid of requiredQuickLogIds) {
+    assert(
+      await driver.hasTestId(tid),
+      `QuickLogModal missing Web-parity section/control testID="${tid}"`,
+    );
+  }
+
+  // Assert 2-column grid layout sits side-by-side on 390px viewport (never collapses to 1 column)
+  const quickLogTwoCol = await driver.eval(`(() => {
+    const a = document.querySelector('[data-testid="quick-log-group-all-players"]')?.getBoundingClientRect();
+    const b = document.querySelector('[data-testid="quick-log-group-townsfolk"]')?.getBoundingClientRect();
+    if (!a || !b) return null;
+    return { aTop: a.top, bTop: b.top, aLeft: a.left, bLeft: b.left, topDiff: Math.abs(a.top - b.top) };
+  })()`);
+  assert(
+    quickLogTwoCol && quickLogTwoCol.topDiff < 4 && quickLogTwoCol.bLeft > quickLogTwoCol.aLeft + 20,
+    `QuickLogModal 2-column group grid collapsed: ${JSON.stringify(quickLogTwoCol)}`,
+  );
+
+  await driver.saveScreenshot('10-quick-log-global.png');
+  await driver.assertHealthyViewport('S17-quick-log-modal');
+
+  // Insert a real field stats report (alive-count) and verify it lands in match events
+  await driver.clickTestId('quick-log-global-field-stats-report', { useDomClick: true });
+  await driver.waitForTestId('field-stats-option-alive-count', { timeoutMs: 3000 });
+  await driver.clickTestId('field-stats-option-alive-count', { useDomClick: true });
+  await driver.waitForTestIdGone('quick-log-modal', { timeoutMs: 3000 });
+  await delay(180);
+
+  const statsEventInserted = await driver.eval(`(() => {
+    const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}match:chaos-composer-match`)});
+    const parsed = raw ? JSON.parse(raw) : null;
+    return (parsed?.events || []).some((e) => (e.text || '').includes('存活'));
+  })()`);
+  assert(statsEventInserted, 'Inserting field stats report did not persist a stats report event');
+
+  // Part 2: Tap a seat -> PlayerRecordModal Web Screenshot 5 parity
+  await driver.clickTestId('drawer-snap-collapsed', { useDomClick: true });
+  await delay(220);
+  await driver.clickTestId('seat-node-seat-1', { useDomClick: true });
+  await driver.waitForTestId('player-record-modal', { timeoutMs: 4000 });
+
+  await driver.waitForTestId('player-tab-abilities', { timeoutMs: 3000 });
+  await driver.waitForTestId('player-tab-free', { timeoutMs: 3000 });
+  await driver.waitForTestId('player-open-seat-manage-btn', { timeoutMs: 3000 });
+
+  // Switch to `自由记录` tab and verify all 9 actions + switch-to-global button
+  await driver.clickTestId('player-tab-free');
+  await driver.waitForTestId('player-record-input', { timeoutMs: 3000 });
+
+  // Wait for modal open animation (fade/slide) to reach full opacity & stable geometry
+  await driver.waitFor(
+    `(() => {
+      const el = document.querySelector('[data-testid="player-record-modal"]');
+      if (!el) return false;
+      let node = el;
+      while (node && node !== document.body) {
+        const op = parseFloat(window.getComputedStyle(node).opacity);
+        if (Number.isFinite(op) && op < 0.99) return false;
+        node = node.parentElement;
+      }
+      return true;
+    })()`,
+    { timeoutMs: 3000, pollMs: 30, label: 'player-record-modal full opacity' },
+  );
+  await delay(380);
+
+  const requiredFreeActionIds = [
+    'player-record-commit',
+    'player-action-choose',
+    'player-action-learn',
+    'player-action-nomination',
+    'player-action-status',
+    'player-action-death',
+    'player-action-role-change',
+    'player-action-claim-role',
+    'player-action-ability-change',
+    'player-action-custom',
+    'player-switch-to-global-btn',
+  ];
+  for (const tid of requiredFreeActionIds) {
+    assert(
+      await driver.hasTestId(tid),
+      `PlayerRecordModal free tab missing Web-parity testID="${tid}"`,
+    );
+  }
+
+  // Assert 2-column 9-action grid sits side-by-side on 390px viewport
+  const playerTwoCol = await driver.eval(`(() => {
+    const a = document.querySelector('[data-testid="player-action-choose"]')?.getBoundingClientRect();
+    const b = document.querySelector('[data-testid="player-action-learn"]')?.getBoundingClientRect();
+    if (!a || !b) return null;
+    return { aTop: a.top, bTop: b.top, aLeft: a.left, bLeft: b.left, topDiff: Math.abs(a.top - b.top) };
+  })()`);
+  assert(
+    playerTwoCol && playerTwoCol.topDiff < 4 && playerTwoCol.bLeft > playerTwoCol.aLeft + 20,
+    `PlayerRecordModal 2-column action grid collapsed: ${JSON.stringify(playerTwoCol)}`,
+  );
+
+  await driver.saveScreenshot('11-player-record-free.png');
+  await driver.assertHealthyViewport('S17-player-record-free');
+
+  // Verify switching from PlayerRecordModal -> QuickLogModal works seamlessly
+  await driver.clickTestId('player-switch-to-global-btn', { useDomClick: true });
+  await driver.waitForTestIdGone('player-record-modal', { timeoutMs: 3000 });
+  await driver.waitForTestId('quick-log-modal', { timeoutMs: 3000 });
+  await driver.clickTestId('quick-log-close');
+  await driver.waitForTestIdGone('quick-log-modal', { timeoutMs: 3000 });
+  await driver.assertHealthyViewport('S17-switch-to-global');
+}
+
+/* -------------------------------------------------------------------------- */
 /* Main Runner                                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -2203,6 +2950,11 @@ async function main() {
     ['10 120-event replay rapid stepping & windowed log rendering', scenario10Replay120eRapidSteppingAndWindowing],
     ['11 100-match backup export non-freeze check', scenario11Backup100MatchesNonFreeze],
     ['12 Deep-link share open interrupted by tab switch', scenario12DeepLinkShareInterruptedByTabSwitch],
+    ['13 Profile sync stuck recovery + Settings persistence (beta.9 A)', scenario13ProfileSyncStuckRecoveryAndSettings],
+    ['14 Public Plaza storyteller rows have zero Roman numerals (beta.9 B)', scenario14PlazaZeroRomanNumerals],
+    ['15 Background stats preload renders 大榜 immediately (beta.9 C)', scenario15StatsBackgroundPreloadInstantOpen],
+    ['16 Linear timeline + historical +补录 + edit modal + drag reorder (beta.9 D)', scenario16LinearTimelineBackfillEditAndDrag],
+    ['17 Web-parity QuickLogModal + PlayerRecordModal free actions (beta.9 E)', scenario17WebParityQuickLogAndPlayerRecordModals],
   ];
 
   const results = [];

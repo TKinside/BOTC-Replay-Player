@@ -2,6 +2,7 @@ import {
   AWARD_GRANT_EVENT_PAYLOAD_KEY,
   DEMON_BLUFFS_META_KEY,
   PLAYER_AWARDS_META_KEY,
+  PLAYER_STATUS_OVERRIDES_META_KEY,
   addPlayer,
   addPlayers,
   advancePhase,
@@ -36,13 +37,19 @@ import {
   updateEvent,
   updateMatchPlayerAwardNote,
   updatePlayer,
+  updatePlayerStatusOverrides,
   upsertMatchPlayerAward,
   type AwardGrantEventPayload,
   type AwardIconId,
   type AwardToneId,
   type CustomAwardDef,
+  type CustomQuickActionStatusEffect,
+  type CustomQuickActionStep,
+  type CustomQuickActionTiming,
+  type CustomRoleQuickAction,
   type FactionId,
   type GameEvent,
+  type ManualPlayerStatusOverrides,
   type Match,
   type MatchOutcomeKind,
   type MatchPlayerAwardEntry,
@@ -54,6 +61,7 @@ import {
   type RichMatchView,
   type RoleDef,
   type SavedCustomScript,
+  type ScriptCustomRoleActionsMap,
   type ScriptSnapshot,
   type ScriptSwitchAnalysis,
   type ScriptSwitchConflictSeat,
@@ -78,6 +86,7 @@ import {
   type AppLocale,
 } from '@/i18n';
 import {
+  buildCustomEffectSnippet,
   inferAbilitySuggestionReport,
   inferAbilitySuggestions,
   inferPlayerAbilitySuggestionReport,
@@ -169,8 +178,22 @@ import {
   type TableNightOrderResult,
 } from '@/lib/nightOrder';
 import {
+  CUSTOM_STATUS_PREFIX,
+  DEAD_STATUS_KEY,
+  NO_ABILITY_STATUS_KEY,
+  NO_ABILITY_STATUS_LABEL,
+  addPlayerCustomStatusOverride,
+  customStatusKey,
   deriveLivePlayerStatuses,
   formatPlayerStatusLabels,
+  isOnceUsedStatusKey,
+  onceUsedStatusKey,
+  parseCustomStatusKey,
+  readManualPlayerStatusOverrides,
+  readOnceAbilityOverride,
+  removePlayerStatusOverride,
+  resetPlayerStatusOverrides,
+  toggleOnceAbilityOverride,
   togglePlayerStatusOverride,
   type BuiltinConditionId,
   type PlayerLiveStatus,
@@ -178,9 +201,69 @@ import {
 } from '@/lib/playerStatusSync';
 import {
   derivePlayerTimeline,
+  extractPlayerStateChanges,
+  gainedAbilityKey,
+  resolveGainedAbilityTags,
+  type ClaimedRole,
   type EffectivePlayer,
+  type GainedAbilityDisplayTag,
+  type PlayerStateChange,
   type PlayerTimeline,
 } from '@/lib/playerTimeline';
+import {
+  ANY_PLAYER_GROUP_QUICK_ACTION_KEY,
+  CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY,
+  CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
+  GROUP_QUICK_ACTION_KEY_PREFIX,
+  META_QUICK_ACTIONS_KEY,
+  SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+  STORYTELLER_QUICK_ACTION_KEY,
+  buildCustomQuickActionStatusPatches,
+  extractCustomQuickActionTargetIds,
+  extractMetaQuickActions,
+  getCustomQuickActionPresets,
+  groupQuickActionKey,
+  isCustomQuickActionComplete,
+  isCustomQuickActionStatic,
+  isGroupQuickActionKey,
+  parseCustomQuickActionTemplate,
+  parseGroupQuickActionKey,
+  renderCustomQuickActionPipeline,
+  renderCustomQuickActionTemplate,
+  sanitizeCustomQuickAction,
+  sanitizeScriptCustomRoleActionsMap,
+  setRoleQuickActionsInMap,
+  type CustomQuickActionPreset,
+  type CustomTemplateInteractiveKind,
+  type CustomTemplateSlot,
+  type CustomTemplateTokenKind,
+  type ParsedCustomQuickActionTemplate,
+} from '@/lib/customRoleQuickActions';
+import {
+  FIELD_STATS_REPORT_OPTIONS,
+  FIELD_STATS_REPORT_OPTIONS_EN,
+  allPlayerRefs,
+  buildAliveCountReport,
+  buildAlivePlayersListReport,
+  buildFieldStatsReport,
+  buildLastNightDeathReviveReport,
+  buildTodayVotesReport,
+  composeFieldStatsReportOption,
+  countPhaseDeaths,
+  demonRefs,
+  deriveAlivePlayerIds,
+  evilCampRefs,
+  extractPhaseVotedPlayerIds,
+  getFieldStatsReportOptions,
+  goodCampRefs,
+  minionRefs,
+  outsiderRefs,
+  townsfolkRefs,
+  type FieldStatsReportOption,
+  type FieldStatsReportOptionId,
+  type LifeStateChange,
+  type PhaseVoteRecord,
+} from '@/ui/lib/fieldStatsReport';
 import {
   REPLAY_SPEED_OPTIONS,
   buildReplayTimeline,
@@ -322,8 +405,22 @@ export {
   AWARD_GRANT_EVENT_PAYLOAD_KEY,
   DEMON_BLUFFS_META_KEY,
   PLAYER_AWARDS_META_KEY,
+  PLAYER_STATUS_OVERRIDES_META_KEY,
   PLAYER_MENTION_PREFIX,
   SAMPLE_MATCH_META_KEY,
+  DEAD_STATUS_KEY,
+  CUSTOM_STATUS_PREFIX,
+  NO_ABILITY_STATUS_LABEL,
+  NO_ABILITY_STATUS_KEY,
+  META_QUICK_ACTIONS_KEY,
+  SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+  GROUP_QUICK_ACTION_KEY_PREFIX,
+  STORYTELLER_QUICK_ACTION_KEY,
+  ANY_PLAYER_GROUP_QUICK_ACTION_KEY,
+  CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
+  CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY,
+  FIELD_STATS_REPORT_OPTIONS,
+  FIELD_STATS_REPORT_OPTIONS_EN,
   ASTROLABE_ARC_HEX,
   AWARD_ICON_IDS,
   AWARD_ICON_PATHS,
@@ -355,6 +452,7 @@ export {
   addPlayers,
   parsePlayerNames,
   updatePlayer,
+  updatePlayerStatusOverrides,
   removePlayer,
   swapPlayerSeats,
   movePlayerSeat,
@@ -377,6 +475,7 @@ export {
   setMatchOutcome,
   syncMatchOutcome,
   resolveMatchOutcome,
+  buildCustomEffectSnippet,
   inferPlayerAbilitySuggestionReport,
   inferAbilitySuggestionReport,
   inferAbilitySuggestions,
@@ -397,9 +496,54 @@ export {
   isCognitiveOverrideRole,
   readRoleAbilityText,
   derivePlayerTimeline,
+  extractPlayerStateChanges,
+  gainedAbilityKey,
+  resolveGainedAbilityTags,
   deriveLivePlayerStatuses,
   formatPlayerStatusLabels,
+  customStatusKey,
+  parseCustomStatusKey,
+  onceUsedStatusKey,
+  isOnceUsedStatusKey,
+  readManualPlayerStatusOverrides,
+  addPlayerCustomStatusOverride,
+  removePlayerStatusOverride,
+  resetPlayerStatusOverrides,
+  readOnceAbilityOverride,
+  toggleOnceAbilityOverride,
   togglePlayerStatusOverride,
+  groupQuickActionKey,
+  isGroupQuickActionKey,
+  parseGroupQuickActionKey,
+  parseCustomQuickActionTemplate,
+  isCustomQuickActionComplete,
+  isCustomQuickActionStatic,
+  renderCustomQuickActionTemplate,
+  renderCustomQuickActionPipeline,
+  extractMetaQuickActions,
+  setRoleQuickActionsInMap,
+  sanitizeCustomQuickAction,
+  sanitizeScriptCustomRoleActionsMap,
+  buildCustomQuickActionStatusPatches,
+  extractCustomQuickActionTargetIds,
+  getCustomQuickActionPresets,
+  getFieldStatsReportOptions,
+  buildFieldStatsReport,
+  buildLastNightDeathReviveReport,
+  buildAliveCountReport,
+  buildAlivePlayersListReport,
+  buildTodayVotesReport,
+  composeFieldStatsReportOption,
+  extractPhaseVotedPlayerIds,
+  deriveAlivePlayerIds,
+  countPhaseDeaths,
+  allPlayerRefs,
+  townsfolkRefs,
+  outsiderRefs,
+  minionRefs,
+  demonRefs,
+  goodCampRefs,
+  evilCampRefs,
   buildSampleMatch,
   findExistingSampleMatch,
   isSampleMatch,
@@ -470,6 +614,24 @@ export type {
   AwardToneId,
   AwardToneStyle,
   CustomAwardDef,
+  CustomQuickActionTiming,
+  CustomQuickActionStatusEffect,
+  CustomQuickActionStep,
+  CustomRoleQuickAction,
+  CustomQuickActionPreset,
+  CustomTemplateTokenKind,
+  CustomTemplateInteractiveKind,
+  CustomTemplateSlot,
+  ParsedCustomQuickActionTemplate,
+  ScriptCustomRoleActionsMap,
+  ManualPlayerStatusOverrides,
+  FieldStatsReportOption,
+  FieldStatsReportOptionId,
+  LifeStateChange,
+  PhaseVoteRecord,
+  ClaimedRole,
+  GainedAbilityDisplayTag,
+  PlayerStateChange,
   FactionId,
   GameEvent,
   Match,
@@ -786,4 +948,303 @@ export function buildNightOrderPlan(
     otherNight: getOrderedNightActors(players, tableRanks, 'other'),
     tableRanks,
   };
+}
+
+/** Finalize a record draft with optional period terminator (matches Web `formatRecordFinalText`). */
+export function formatRecordFinalText(
+  raw: string,
+  endWithPeriod: boolean,
+  locale: AppLocale = 'zh-CN',
+): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (
+    endWithPeriod &&
+    !/[。.!！？?…]$/.test(stripTextColorMarkup(trimmed).trim())
+  ) {
+    return locale === 'en' ? `${trimmed}.` : `${trimmed}。`;
+  }
+  return trimmed;
+}
+
+/** Append a snippet onto an existing record draft with smart comma insertion. */
+export function appendRecordSnippet(
+  current: string,
+  snippet: string,
+  locale: AppLocale = 'zh-CN',
+): string {
+  const trimmed = current.trim();
+  const next = snippet.trim();
+  if (!trimmed) return next;
+  if (!next) return trimmed;
+  if (
+    /[，,。；;：:！!？?、\s]$/.test(trimmed) ||
+    /^[，,。；;：:！!？?、）)]/.test(next)
+  ) {
+    return `${trimmed}${next}`;
+  }
+  return locale === 'en' ? `${trimmed}, ${next}` : `${trimmed}，${next}`;
+}
+
+export type MultiPlayerSharedActionKind =
+  | 'choose'
+  | 'learn'
+  | 'status'
+  | 'death'
+  | 'custom';
+
+/** Compose a multi-player shared-action log snippet (`多选玩家共同记录`). */
+export function composeMultiPlayerSharedActionText(input: {
+  actorTokens: readonly string[];
+  actionKind: MultiPlayerSharedActionKind;
+  targetTokens?: readonly string[];
+  detail?: string;
+  statusKind?: 'poisoned' | 'drunk' | 'mad' | 'protected' | 'custom';
+  deathKind?: 'died' | 'executed' | 'no-death' | 'revived';
+}): string {
+  const actors = input.actorTokens.map((t) => t.trim()).filter(Boolean);
+  if (actors.length === 0) return '';
+  const actorStr = actors.join('、');
+  const targets = (input.targetTokens ?? []).map((t) => t.trim()).filter(Boolean);
+  const targetStr = targets.join('、');
+  const detail = input.detail?.trim() ?? '';
+
+  switch (input.actionKind) {
+    case 'choose': {
+      if (targetStr && detail) return `${actorStr}共同选择了${targetStr}（${detail}）`;
+      if (targetStr) return `${actorStr}共同选择了${targetStr}`;
+      return detail ? `${actorStr}共同选择了${detail}` : `${actorStr}共同进行了选择`;
+    }
+    case 'learn': {
+      if (targetStr && detail) return `${actorStr}共同得知了：${targetStr}（${detail}）`;
+      if (targetStr) return `${actorStr}共同得知了：${targetStr}`;
+      return detail ? `${actorStr}共同得知了：${detail}` : `${actorStr}共同得知了信息`;
+    }
+    case 'status': {
+      switch (input.statusKind) {
+        case 'poisoned':
+          return `${actorStr}中毒了`;
+        case 'drunk':
+          return `${actorStr}醉酒了`;
+        case 'mad':
+          return detail ? `${actorStr}疯狂了：${detail}` : `${actorStr}疯狂了`;
+        case 'protected':
+          return `${actorStr}获得状态：【受保护】`;
+        case 'custom':
+        default:
+          return detail
+            ? `${actorStr}获得状态：【${detail}】`
+            : `${actorStr}状态异常`;
+      }
+    }
+    case 'death': {
+      switch (input.deathKind) {
+        case 'executed':
+          return `${actorStr}死于处决`;
+        case 'no-death':
+          return `${actorStr}不会死亡`;
+        case 'revived':
+          return `${actorStr}复活了`;
+        case 'died':
+        default:
+          return `${actorStr}死亡了`;
+      }
+    }
+    case 'custom':
+    default:
+      return detail ? `${actorStr}${detail}` : actorStr;
+  }
+}
+
+/** Compose a role / alignment change log snippet (parsable by `derivePlayerTimeline`, including cognitive override). */
+export function composeRoleChangeLogText(input: {
+  actorToken: string;
+  mode: 'role-only' | 'alignment-only' | 'role-and-alignment';
+  roleMention?: string;
+  /** Optional cognitive-override actual role (e.g. `@drunk` or `@酒鬼`), while `roleMention` is the perceived role. */
+  overrideRoleMention?: string;
+  alignment?: 'good' | 'evil' | 'custom';
+  customAlignment?: string;
+  storytellerPrefix?: boolean;
+}): string {
+  const actor = input.actorToken.trim();
+  const lead = input.storytellerPrefix ? `说书人使${actor}` : actor;
+  const rolePart = (() => {
+    const role = input.roleMention?.trim() || '?';
+    const override = input.overrideRoleMention?.trim();
+    if (override && override !== role) {
+      return `${override}（以为自己是${role}）`;
+    }
+    return role;
+  })();
+
+  const alignLabel = (() => {
+    if (input.alignment === 'good') return '善良阵营';
+    if (input.alignment === 'evil') return '邪恶阵营';
+    const custom = input.customAlignment?.trim() ?? '';
+    if (!custom) return '?';
+    return custom.endsWith('阵营') ? custom : `${custom}阵营`;
+  })();
+
+  switch (input.mode) {
+    case 'role-only':
+      return `${lead}现在是${rolePart}`;
+    case 'alignment-only':
+      return `${lead}现在是${alignLabel}`;
+    case 'role-and-alignment':
+      return `${lead}现在是${alignLabel}的${rolePart}`;
+  }
+}
+
+export type AbilityChangeMode =
+  | 'gain-role'
+  | 'gain-custom'
+  | 'lose-role'
+  | 'lose-custom'
+  | 'lose-all'
+  | 'lose-own'
+  | 'restore-own';
+
+/** Compose a gain/lose ability log snippet (parsable by `derivePlayerTimeline` & `deriveLivePlayerStatuses`). */
+export function composeAbilityChangeLogText(input: {
+  actorToken: string;
+  mode: AbilityChangeMode;
+  roleMention?: string;
+  customAbility?: string;
+}): string {
+  const actor = input.actorToken.trim();
+  const role = input.roleMention?.trim() || '?';
+  const custom = input.customAbility?.trim() ?? '';
+  switch (input.mode) {
+    case 'gain-role':
+      return `${actor}获得了${role}的能力`;
+    case 'gain-custom':
+      if (!custom) return `${actor}获得了能力`;
+      return custom.endsWith('能力')
+        ? `${actor}获得了${custom}`
+        : `${actor}获得了${custom}的能力`;
+    case 'lose-role':
+      return `${actor}失去了${role}的能力`;
+    case 'lose-custom':
+      if (!custom) return `${actor}失去了自定义能力`;
+      return custom.endsWith('能力')
+        ? `${actor}失去了${custom}`
+        : `${actor}失去了${custom}的能力`;
+    case 'lose-all':
+      return `${actor}失去了所有额外能力`;
+    case 'lose-own':
+      return `${actor}失去了自身能力`;
+    case 'restore-own':
+      return `${actor}恢复了自身能力`;
+  }
+}
+
+/** Read script-global (`__script__`) custom quick actions stored on `match.script.meta`. */
+export function readMatchScriptGlobalQuickActions(
+  match: Match,
+): CustomRoleQuickAction[] {
+  const map = extractMetaQuickActions(match.script.meta);
+  if (!map) return [];
+  return [...(map[SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID] ?? [])];
+}
+
+/** Upsert a script-global (`__script__`) custom quick action on `match.script.meta`. */
+export function upsertMatchScriptGlobalQuickAction(
+  match: Match,
+  action: CustomRoleQuickAction,
+): Match {
+  const cleaned = sanitizeCustomQuickAction(action);
+  if (!cleaned) return match;
+  const existingMap = extractMetaQuickActions(match.script.meta);
+  const currentList = existingMap?.[SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID] ?? [];
+  const existsIdx = currentList.findIndex((item) => item.id === cleaned.id);
+  const nextList =
+    existsIdx >= 0
+      ? currentList.map((item, i) => (i === existsIdx ? cleaned : item))
+      : [...currentList, cleaned];
+  const nextMap = setRoleQuickActionsInMap(
+    existingMap,
+    SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+    nextList,
+  );
+  const nextScriptMeta = { ...(match.script.meta ?? {}) };
+  if (nextMap) {
+    nextScriptMeta[META_QUICK_ACTIONS_KEY] = nextMap;
+  } else {
+    delete nextScriptMeta[META_QUICK_ACTIONS_KEY];
+  }
+  return touchMatch({
+    ...match,
+    script: {
+      ...match.script,
+      meta: nextScriptMeta,
+    },
+  });
+}
+
+/** Remove a script-global (`__script__`) custom quick action from `match.script.meta`. */
+export function removeMatchScriptGlobalQuickAction(
+  match: Match,
+  actionId: string,
+): Match {
+  const existingMap = extractMetaQuickActions(match.script.meta);
+  const currentList = existingMap?.[SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID] ?? [];
+  const nextList = currentList.filter((item) => item.id !== actionId);
+  if (nextList.length === currentList.length) return match;
+  const nextMap = setRoleQuickActionsInMap(
+    existingMap,
+    SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+    nextList,
+  );
+  const nextScriptMeta = { ...(match.script.meta ?? {}) };
+  if (nextMap) {
+    nextScriptMeta[META_QUICK_ACTIONS_KEY] = nextMap;
+  } else {
+    delete nextScriptMeta[META_QUICK_ACTIONS_KEY];
+  }
+  return touchMatch({
+    ...match,
+    script: {
+      ...match.script,
+      meta: nextScriptMeta,
+    },
+  });
+}
+
+/** Sync a player's role / cognitive override role onto the match seat (adding missing official roles to script). */
+export function applyPlayerRoleChangeToMatch(
+  match: Match,
+  playerId: string,
+  opts: {
+    roleId?: string;
+    cognitiveOverrideRoleId?: string | null;
+    ensureRoles?: readonly RoleDef[];
+  },
+): Match {
+  let next = match;
+  if (opts.ensureRoles && opts.ensureRoles.length > 0) {
+    const missing = opts.ensureRoles.filter(
+      (role) => !next.script.roles.some((r) => r.id === role.id),
+    );
+    if (missing.length > 0) {
+      next = {
+        ...next,
+        script: {
+          ...next.script,
+          roles: [...next.script.roles, ...missing],
+        },
+      };
+    }
+  }
+  if (opts.roleId !== undefined) {
+    next = assignRole(next, playerId, opts.roleId);
+  }
+  if (opts.cognitiveOverrideRoleId !== undefined) {
+    next = assignCognitiveOverrideRole(
+      next,
+      playerId,
+      opts.cognitiveOverrideRoleId ?? undefined,
+    );
+  }
+  return next;
 }

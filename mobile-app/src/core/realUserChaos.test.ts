@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AuthUser } from '../api/mobileApiClient';
+import {
+  MobileApiError,
+  fetchSyncBootstrap,
+  type AuthUser,
+  type GlobalStatsResponse,
+} from '../api/mobileApiClient';
+import { isHapticsEnabled, setHapticsEnabled } from '../motion/haptics';
 import {
   CACHED_USER_PREF_KEY,
   SESSION_TOKEN_SECRET_KEY,
+  SYNC_CURSOR_PREF_KEY,
   createAuthSyncStore,
 } from '../storage/authSyncStore';
 import { createMobileMatchStore } from '../storage/matchStore';
@@ -17,6 +24,11 @@ import {
   type StorageLike,
 } from '../storage/mobileDatabase.web';
 import { createMemorySecureStore } from '../storage/mobileSecureStore';
+import {
+  DEFAULT_MOBILE_SETTINGS,
+  MOBILE_SETTINGS_PREF_KEY,
+  createMobileSettingsStore,
+} from '../storage/mobileSettingsStore';
 import { aggregateLocalMatchStatsAsync } from './mobileLocalStats';
 import {
   assignRole,
@@ -28,6 +40,17 @@ import {
   type Match,
   type SavedCustomScript,
 } from './sharedEngine';
+import {
+  buildGlobalStatsCacheKey,
+  buildLocalStatsCacheKey,
+  buildNonSampleIdsUpdatedAt,
+  clearAllStatsCaches,
+  getOrAggregateLocalStats,
+  getOrFetchGlobalStats,
+  peekGlobalStats,
+  peekLocalStats,
+  prewarmStatsInBackground,
+} from './statsPreloadCache';
 
 function createMemoryStorage(): StorageLike {
   const backing = new Map<string, string>();
@@ -972,5 +995,444 @@ describe('realUserChaos: 100-match async backup export/parse roundtrip', () => {
     expect('apiKey' in ((parsed.matches[0]?.meta as Record<string, unknown>) ?? {})).toBe(
       false,
     );
+  });
+});
+
+describe('realUserChaos (beta.9): 152-match incremental sync, stalled-body timeout, forceRestart & cancelSync', () => {
+  it('uses ?since= cursor across 152 local matches and skips reading untouched SQLite rows', async () => {
+    const baseDb = createWebMobileDatabase(createMemoryStorage());
+    const readIds: string[] = [];
+    const trackedDb: MobileDatabaseAdapter = {
+      ...baseDb,
+      async getMatch(id: string) {
+        readIds.push(id);
+        return baseDb.getMatch(id);
+      },
+    };
+    const secureStore = createMemorySecureStore();
+    const user = makeAuthUser({ id: 'u-152', handle: 'inc_152_keeper' });
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_inc_152');
+    await trackedDb.setPreference(CACHED_USER_PREF_KEY, user);
+
+    const matchStore = createMobileMatchStore({ adapter: trackedDb, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    const baseMs = Date.parse('2026-12-29T12:00:00.000Z');
+    const versionMatches: Record<string, number> = {};
+    for (let i = 0; i < 152; i += 1) {
+      const id = `m152-${String(i + 1).padStart(3, '0')}`;
+      const ts = new Date(baseMs - i * 60_000).toISOString();
+      const m = makeMatch({
+        id,
+        title: `增量压测局 #${i + 1}`,
+        updatedAt: ts,
+        createdAt: ts,
+        winner: i % 2 === 0 ? 'good' : 'evil',
+      });
+      await matchStore.saveMatch(m);
+      versionMatches[id] = 1;
+    }
+
+    const cursorTs = '2026-12-29T12:30:00.000Z';
+    await trackedDb.setPreference('authSync.versionMap.v1', {
+      matches: versionMatches,
+      scripts: {},
+    });
+    await trackedDb.setPreference(SYNC_CURSOR_PREF_KEY, cursorTs);
+
+    let capturedBootstrapUrl = '';
+    const pushedIds: string[] = [];
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse(makeCapabilitiesPayload(user, true));
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        capturedBootstrapUrl = url;
+        return jsonResponse({
+          incremental: true,
+          hasCloudData: true,
+          cursor: '2026-12-29T12:35:00.000Z',
+          serverTime: '2026-12-29T12:35:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [
+            {
+              clientId: 'm152-001',
+              version: 2,
+              serverUpdatedAt: '2026-12-29T12:34:00.000Z',
+              deletedAt: null,
+              match: makeMatch({
+                id: 'm152-001',
+                title: '云端更新的第 1 局',
+                updatedAt: '2026-12-29T12:34:00.000Z',
+              }),
+            },
+          ],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      if (url.includes('/api/sync/matches/') && method === 'PUT') {
+        const body = JSON.parse(String(init?.body)) as { match: Match };
+        pushedIds.push(body.match.id);
+        return jsonResponse({
+          ok: true,
+          clientId: body.match.id,
+          version: 2,
+          serverUpdatedAt: '2026-12-29T12:36:00.000Z',
+          created: false,
+          deduped: false,
+          usage: EMPTY_USAGE,
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const store = createAuthSyncStore({
+      database: trackedDb,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store.initialize();
+
+    // Mutate only 1 local match (m152-002) after init so it is dirty
+    const dirtyCopy = await baseDb.getMatch('m152-002');
+    expect(dirtyCopy).not.toBeNull();
+    await matchStore.saveMatch({
+      ...dirtyCopy!,
+      title: '本地仅修改的第 2 局',
+      updatedAt: '2026-12-29T12:33:00.000Z',
+    });
+
+    // Clear read counter right before incremental sync
+    readIds.length = 0;
+
+    const summary = await store.syncNow(matchStore);
+    expect(summary).not.toBeNull();
+    expect(capturedBootstrapUrl).toContain('since=');
+    expect(decodeURIComponent(capturedBootstrapUrl)).toContain(cursorTs);
+    expect(pushedIds).toEqual(['m152-002']);
+
+    // Out of 152 matches, only the returned cloud delta (m152-001) and dirty local match (m152-002)
+    // should be read from SQLite — the other 150 untouched matches MUST be skipped!
+    const uniqueReads = new Set(readIds);
+    expect(uniqueReads.size).toBeLessThanOrEqual(2);
+    expect(uniqueReads.has('m152-003')).toBe(false);
+    expect(uniqueReads.has('m152-152')).toBe(false);
+    expect(store.getSnapshot().syncState).toBe('synced');
+    expect(await trackedDb.getPreference<string>(SYNC_CURSOR_PREF_KEY)).toBe(
+      '2026-12-29T12:35:00.000Z',
+    );
+    store.dispose();
+  });
+
+  it('recovers from a stalled response body via active timeout timer without hanging', async () => {
+    const stalledFetch: typeof fetch = vi.fn(async (_input, init) => {
+      const signal = init?.signal;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json; charset=utf-8' }),
+        json: () =>
+          new Promise((_resolve, reject) => {
+            if (signal?.aborted) {
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+              return;
+            }
+            signal?.addEventListener(
+              'abort',
+              () => {
+                const err = new Error('Aborted');
+                err.name = 'AbortError';
+                reject(err);
+              },
+              { once: true },
+            );
+          }),
+      } as unknown as Response;
+    });
+
+    await expect(
+      fetchSyncBootstrap('https://botc-replayer.top', 'tok_stalled_body', undefined, {
+        fetchImpl: stalledFetch,
+        timeoutMs: 40,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof MobileApiError && err.status === 408,
+    );
+  });
+
+  it('recovers a hung sync via cancelSync() and forceRestart: true', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    const user = makeAuthUser({ id: 'u-hung', handle: 'hung_recover_user' });
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_hung_recover');
+    await db.setPreference(CACHED_USER_PREF_KEY, user);
+
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    let bootstrapAttempt = 0;
+    const abortedSignals: boolean[] = [];
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse(makeCapabilitiesPayload(user, true));
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        bootstrapAttempt += 1;
+        const attempt = bootstrapAttempt;
+        if (attempt <= 2) {
+          // Hang until aborted by cancelSync() or forceRestart: true
+          return new Promise<Response>((_resolve, reject) => {
+            const sig = init?.signal;
+            const onAbort = () => {
+              abortedSignals.push(true);
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            };
+            if (sig?.aborted) {
+              onAbort();
+              return;
+            }
+            sig?.addEventListener('abort', onAbort, { once: true });
+          });
+        }
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-12-30T01:00:00.000Z',
+          serverTime: '2026-12-30T01:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store.initialize();
+
+    // 1) Hung sync #1 -> recover cleanly via cancelSync()
+    const hung1 = store.syncNow(matchStore);
+    await vi.waitFor(() => expect(bootstrapAttempt).toBe(1));
+    expect(store.getSnapshot().syncState).toBe('syncing');
+    expect(store.getSnapshot().syncProgressText).toBeTruthy();
+
+    store.cancelSync();
+    await hung1;
+    expect(abortedSignals).toHaveLength(1);
+    expect(store.getSnapshot().syncState).not.toBe('syncing');
+    expect(store.getSnapshot().syncProgressText).toBeNull();
+
+    // 2) Hung sync #2 -> recover cleanly via syncNow(matchStore, { forceRestart: true })
+    const hung2 = store.syncNow(matchStore);
+    await vi.waitFor(() => expect(bootstrapAttempt).toBe(2));
+    expect(store.getSnapshot().syncState).toBe('syncing');
+
+    const restarted = await store.syncNow(matchStore, { forceRestart: true });
+    await hung2;
+
+    expect(abortedSignals).toHaveLength(2);
+    expect(bootstrapAttempt).toBe(3);
+    expect(restarted).not.toBeNull();
+    expect(store.getSnapshot().syncState).toBe('synced');
+    expect(store.getSnapshot().syncProgressText).toBeNull();
+    store.dispose();
+  });
+});
+
+describe('realUserChaos (beta.9): mobileSettingsStore defaults, persistence & haptics gate', () => {
+  it('defaults hapticsEnabled to false and persists settings across re-hydration', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const store1 = createMobileSettingsStore({ database: db, syncGlobalHaptics: true });
+
+    // Before hydration: defaults must keep haptics OFF
+    expect(store1.getSnapshot().hapticsEnabled).toBe(false);
+    expect(store1.getSnapshot().preloadStatsInBackground).toBe(true);
+    expect(store1.getSnapshot().defaultPeriodEnding).toBe(true);
+    expect(store1.getSnapshot().introAnimationMode).toBe('auto');
+    expect(store1.getSnapshot().autoSyncEnabled).toBe(true);
+    expect(isHapticsEnabled()).toBe(false);
+
+    await store1.initialize();
+    expect(store1.getSnapshot()).toMatchObject({
+      ...DEFAULT_MOBILE_SETTINGS,
+      initialized: true,
+    });
+
+    await store1.update({
+      hapticsEnabled: true,
+      preloadStatsInBackground: false,
+      introAnimationMode: 'quick',
+      defaultPeriodEnding: false,
+      autoSyncEnabled: false,
+    });
+    expect(isHapticsEnabled()).toBe(true);
+
+    const persisted = await db.getPreference(MOBILE_SETTINGS_PREF_KEY);
+    expect(persisted).toEqual({
+      hapticsEnabled: true,
+      preloadStatsInBackground: false,
+      defaultPeriodEnding: false,
+      introAnimationMode: 'quick',
+      autoSyncEnabled: false,
+    });
+
+    // Fresh store instance re-hydrates persisted values from the same DB
+    setHapticsEnabled(false);
+    const store2 = createMobileSettingsStore({ database: db, syncGlobalHaptics: true });
+    await store2.initialize();
+    expect(store2.getSnapshot().hapticsEnabled).toBe(true);
+    expect(store2.getSnapshot().preloadStatsInBackground).toBe(false);
+    expect(store2.getSnapshot().introAnimationMode).toBe('quick');
+    expect(store2.getSnapshot().defaultPeriodEnding).toBe(false);
+    expect(store2.getSnapshot().autoSyncEnabled).toBe(false);
+    expect(isHapticsEnabled()).toBe(true);
+
+    // Restore global haptic gate default for subsequent tests
+    setHapticsEnabled(false);
+  });
+});
+
+describe('realUserChaos (beta.9): statsPreloadCache background prewarm deduplication', () => {
+  it('deduplicates concurrent background prewarm + foreground screen open for both cloud & local stats', async () => {
+    clearAllStatsCaches();
+    const nowMs = Date.parse('2026-12-30T10:00:00.000Z');
+    const serverBaseUrl = 'https://botc-replayer.top';
+    const userId = 'u-prewarm-1';
+    const token = 'tok_prewarm_1';
+
+    const cloudDeferred = createDeferred<GlobalStatsResponse>();
+    const cloudFetchSpy = vi.fn(() => cloudDeferred.promise);
+
+    const sampleMatch = makeMatch({
+      id: 'prewarm-local-1',
+      title: '预热本地统计局 #1',
+      updatedAt: '2026-12-29T10:00:00.000Z',
+      winner: 'good',
+    });
+    const localLoadGate = createDeferred<void>();
+    const loadMatchSpy = vi.fn(async (id: string) => {
+      await localLoadGate.promise;
+      return id === sampleMatch.id ? sampleMatch : null;
+    });
+
+    const nonSampleFingerprint = buildNonSampleIdsUpdatedAt([
+      { id: sampleMatch.id, updatedAt: sampleMatch.updatedAt, isSample: false },
+    ]);
+    const localCacheKey = buildLocalStatsCacheKey(
+      userId,
+      0,
+      nonSampleFingerprint,
+      'all',
+    );
+    const globalCacheKey = buildGlobalStatsCacheKey(serverBaseUrl, userId, 'all');
+
+    // 1) Kick off background prewarm
+    const handle = prewarmStatsInBackground({
+      serverBaseUrl,
+      userId,
+      token,
+      timeRange: 'all',
+      nowMs,
+      fetchGlobalStatsImpl: cloudFetchSpy as unknown as Parameters<
+        typeof prewarmStatsInBackground
+      >[0]['fetchGlobalStatsImpl'],
+      local: {
+        authScopeKey: userId,
+        localReloadNonce: 0,
+        nonSampleIdsUpdatedAt: nonSampleFingerprint,
+        summaryIds: [sampleMatch.id],
+        loadMatch: loadMatchSpy,
+        yieldFn: async () => {},
+        nowMs,
+      },
+    });
+
+    // 2) Immediately open Stats screen in foreground -> MUST attach to existing inflight promises
+    const fgCloudPromise = getOrFetchGlobalStats({
+      serverBaseUrl,
+      userId,
+      token,
+      timeRange: 'all',
+      nowMs,
+      fetchImpl: cloudFetchSpy as unknown as Parameters<
+        typeof getOrFetchGlobalStats
+      >[0]['fetchImpl'],
+    });
+    const fgLocalPromise = getOrAggregateLocalStats({
+      cacheKey: localCacheKey,
+      summaryIds: [sampleMatch.id],
+      loadMatch: loadMatchSpy,
+      timeRange: 'all',
+      nowMs,
+      yieldFn: async () => {},
+    });
+
+    // Resolve underlying deferreds
+    const fakeGlobal: GlobalStatsResponse = {
+      cachedAt: '2026-12-30T10:00:00.000Z',
+      cacheTtlSeconds: 60,
+      overview: {
+        eligibleMatches: 12,
+        storytellerCount: 3,
+        goodWins: 7,
+        evilWins: 5,
+        goodRate: 7 / 12,
+        evilRate: 5 / 12,
+        avgPlayers: 9.5,
+        qualifiedScriptsCount: 1,
+        playerBuckets: [],
+        monthlyTrend: [],
+      },
+      scripts: [],
+      roles: [],
+      contributors: [],
+      availableScripts: [],
+    };
+    cloudDeferred.resolve(fakeGlobal);
+    localLoadGate.resolve();
+
+    const [bgCloud, fgCloud, bgLocal, fgLocal] = await Promise.all([
+      handle.cloudPromise,
+      fgCloudPromise,
+      handle.localPromise,
+      fgLocalPromise,
+    ]);
+
+    expect(cloudFetchSpy).toHaveBeenCalledTimes(1);
+    expect(loadMatchSpy).toHaveBeenCalledTimes(1);
+    expect(bgCloud).toEqual(fakeGlobal);
+    expect(fgCloud).toEqual(fakeGlobal);
+    expect(bgLocal?.totalMatches).toBe(1);
+    expect(fgLocal?.totalMatches).toBe(1);
+
+    // 3) Subsequent peek hits immediately in 0ms
+    expect(peekGlobalStats(globalCacheKey, nowMs)).toEqual(fakeGlobal);
+    expect(peekLocalStats(localCacheKey)?.totalMatches).toBe(1);
+
+    clearAllStatsCaches();
+    expect(peekGlobalStats(globalCacheKey, nowMs)).toBeNull();
+    expect(peekLocalStats(localCacheKey)).toBeUndefined();
   });
 });

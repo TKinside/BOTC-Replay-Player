@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -18,19 +19,14 @@ import {
   ArrowUp,
   BookOpen,
   ChevronLeft,
-  ChevronRight,
   Download,
-  Edit3,
   Eye,
   EyeOff,
   FastForward,
-  Moon,
   Play,
   Plus,
   RotateCcw,
   ScrollText,
-  Skull,
-  Sun,
   Trash2,
   X,
 } from 'lucide-react-native';
@@ -38,17 +34,16 @@ import {
   advancePhase,
   appendEvent,
   buildNightOrderPlan,
-  computeRoleTruthHint,
+  canMoveEvent,
   deriveLivePlayerStatuses,
   derivePlayerTimeline,
-  inferPlayerAbilitySuggestionReport,
   localizeRoleName,
   localizeScriptName,
-  parseLogText,
+  moveEvent,
   removeEvent,
   reorderEvents,
   resolveSeatRoles,
-  togglePlayerStatusOverride,
+  setMatchOutcome,
   updateEvent,
   type AbilitySuggestion,
   type EffectivePlayer,
@@ -58,20 +53,23 @@ import {
   type RoleDef,
   type StatusPatch,
 } from '../core/sharedEngine';
+import { LogDragList } from '../components/LogDragList';
 import { LunarPhaseStrip, RoleMedallion } from '../components/TarotPrimitives';
 import {
   AbilityActionSheet,
   type AbilityActionCommitMeta,
 } from '../components/AbilityActionSheet';
 import { SeatManageSheet } from '../components/SeatManageSheet';
-import { StorytellerActionSheet } from '../components/StorytellerActionSheet';
-import { QuickLogModal } from '../components/QuickLogModal';
+import {
+  QuickLogModal,
+  type QuickLogInitialSection,
+} from '../components/QuickLogModal';
+import { PlayerRecordModal } from '../components/PlayerRecordModal';
 import { triggerHaptic } from '../motion/haptics';
 import {
   HOROLOGY_DURATION,
   HOROLOGY_EASE_OUT,
   HOROLOGY_SPRINGS,
-  HorologySheetMotion,
   USE_NATIVE_DRIVER,
   useReducedMotionPref,
 } from '../motion/horologyMotion';
@@ -82,7 +80,6 @@ import {
   SPACING,
   TYPOGRAPHY,
   getFactionColor,
-  getFactionLabel,
 } from '../theme/gothicTarot';
 
 export type DrawerSnap = 'collapsed' | 'half' | 'expanded';
@@ -98,52 +95,18 @@ export interface MatchGrimoireScreenProps {
   testID?: string;
 }
 
-const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides';
-const WORD_JOINER = '\u2060';
-const LEADING_GLUE_PUNCT_RE = /^[ \t]*([。，；：！？、））」』,.!?;:]+)/;
-
-const STATUS_TOGGLES: readonly {
-  key: 'dead' | 'poisoned' | 'drunk' | 'mad';
-  label: string;
-  activeColor: string;
-  activeBg: string;
-  activeBorder: string;
-}[] = [
-  {
-    key: 'dead',
-    label: '死亡',
-    activeColor: COLORS.crimson,
-    activeBg: COLORS.crimsonTint,
-    activeBorder: 'rgba(200, 29, 43, 0.42)',
-  },
-  {
-    key: 'poisoned',
-    label: '中毒',
-    activeColor: COLORS.poisoned,
-    activeBg: 'rgba(30, 122, 70, 0.10)',
-    activeBorder: 'rgba(30, 122, 70, 0.42)',
-  },
-  {
-    key: 'drunk',
-    label: '醉酒',
-    activeColor: COLORS.drunk,
-    activeBg: 'rgba(138, 99, 29, 0.11)',
-    activeBorder: 'rgba(138, 99, 29, 0.42)',
-  },
-  {
-    key: 'mad',
-    label: '疯狂',
-    activeColor: COLORS.loric,
-    activeBg: 'rgba(91, 56, 166, 0.10)',
-    activeBorder: 'rgba(91, 56, 166, 0.42)',
-  },
-];
-
 interface PendingAbilityContext {
   actor: EffectivePlayer | null;
   actorLabel?: string;
   role: RoleDef | null;
   suggestion: AbilitySuggestion;
+  phaseId: string;
+}
+
+interface QuickLogSheetState {
+  open: boolean;
+  initialSection: QuickLogInitialSection;
+  initialPhaseId?: string;
 }
 
 interface UndoDeleteSnapshot {
@@ -158,129 +121,13 @@ const UNDO_WINDOW_MS = 6000;
 const HIT_SLOP_SM = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 const HIT_SLOP_MD = { top: 8, bottom: 8, left: 8, right: 8 } as const;
 
-function shortPhaseChipLabel(phase: Phase): string {
-  if (phase.kind === 'setup') return '准备';
-  if (phase.kind === 'night') return `第${phase.index}夜`;
-  if (phase.kind === 'day') return `第${phase.index}天`;
-  return phase.label ?? '终局';
-}
-
-function formatEventClock(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '--:--';
-  const h = String(d.getHours()).padStart(2, '0');
-  const m = String(d.getMinutes()).padStart(2, '0');
-  return `${h}:${m}`;
-}
-
-function isDirectStaticSuggestion(suggestion: AbilitySuggestion): boolean {
-  if (suggestion.action.kind === 'instant-snippet') return true;
-  if (
-    suggestion.action.kind === 'custom-quick-action' &&
-    suggestion.action.isStatic
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function phaseDialAngleDeg(phases: readonly Phase[], activePhaseId: string): number {
-  const idx = phases.findIndex((p) => p.id === activePhaseId);
+function phaseDialAngleDeg(
+  phases: readonly Phase[],
+  latestPhaseId: string,
+): number {
+  const idx = phases.findIndex((p) => p.id === latestPhaseId);
   if (idx <= 0) return 0;
   return (idx * 30) % 360;
-}
-
-/**
- * Inline nested <Text> log renderer using `parseLogText` and `\u2060` Word Joiner
- * before trailing CJK punctuation so `。` / `，` / `；` / `：` / `）` never wrap
- * onto an orphan new line.
- */
-function FormattedLogText({
-  text,
-  players,
-  roles,
-  isBlind,
-}: {
-  text?: string;
-  players: readonly EffectivePlayer[];
-  roles: readonly RoleDef[];
-  isBlind: boolean;
-}) {
-  const safeText = text ?? '';
-
-  const runs = useMemo(() => {
-    const segments = parseLogText(safeText, { players, roles });
-    const out: { key: string; text: string; color?: string; bold?: boolean }[] =
-      [];
-
-    for (let i = 0; i < segments.length; i += 1) {
-      const seg = segments[i]!;
-      if (seg.kind === 'text') {
-        let value = seg.value;
-        const prev = out[out.length - 1];
-        if (prev && prev.bold && value.length > 0) {
-          const m = LEADING_GLUE_PUNCT_RE.exec(value);
-          if (m && m[1]) {
-            out.push({
-              key: `punct-${i}`,
-              text: `${WORD_JOINER}${m[1]}`,
-              color: seg.color,
-            });
-            value = value.slice(m[0].length);
-          }
-        }
-        if (value.length > 0) {
-          out.push({
-            key: `txt-${i}`,
-            text: value,
-            color: seg.color,
-          });
-        }
-        continue;
-      }
-
-      if (seg.kind === 'role') {
-        out.push({
-          key: `role-${i}-${seg.role.id}`,
-          text: isBlind ? '某角色' : localizeRoleName(seg.role, 'zh-CN'),
-          color: isBlind
-            ? COLORS.inkSecondary
-            : getFactionColor(seg.role.faction),
-          bold: true,
-        });
-        continue;
-      }
-
-      const trueRole = seg.overrideRole ?? seg.role;
-      out.push({
-        key: `player-${i}-${seg.player.id}`,
-        text: `${seg.player.seatIndex + 1}号·${seg.player.name}`,
-        color: isBlind
-          ? COLORS.silverBright
-          : trueRole
-            ? getFactionColor(trueRole.faction)
-            : COLORS.silverBright,
-        bold: true,
-      });
-    }
-    return out;
-  }, [safeText, players, roles, isBlind]);
-
-  return (
-    <Text style={styles.logBodyText}>
-      {runs.map((run) => (
-        <Text
-          key={run.key}
-          style={[
-            run.color ? { color: run.color } : null,
-            run.bold ? styles.logTokenBold : null,
-          ]}
-        >
-          {run.text}
-        </Text>
-      ))}
-    </Text>
-  );
 }
 
 export function MatchGrimoireScreen({
@@ -300,20 +147,12 @@ export function MatchGrimoireScreen({
   const [selectedSeatId, setSelectedSeatId] = useState<string | null>(
     initialSelectedSeatId,
   );
-  const [exitingSeatId, setExitingSeatId] = useState<string | null>(null);
+  const [playerRecordPhaseId, setPlayerRecordPhaseId] = useState<
+    string | undefined
+  >(undefined);
   const [isBlind, setIsBlind] = useState<boolean>(false);
-  const [activePhaseId, setActivePhaseId] = useState<string>(
-    () => match.phases[match.phases.length - 1]?.id ?? '',
-  );
   const [toastText, setToastText] = useState<string | null>(null);
-
-  const resolvedActivePhaseId = useMemo(
-    () =>
-      match.phases.some((p) => p.id === activePhaseId)
-        ? activePhaseId
-        : (match.phases[match.phases.length - 1]?.id ?? ''),
-    [match.phases, activePhaseId],
-  );
+  const [isDraggingLog, setIsDraggingLog] = useState<boolean>(false);
 
   // Interactive sheets & modals
   const [pendingAbility, setPendingAbility] =
@@ -321,14 +160,15 @@ export function MatchGrimoireScreen({
   const [seatManageTargetId, setSeatManageTargetId] = useState<string | null>(
     null,
   );
-  const [storytellerSheetOpen, setStorytellerSheetOpen] =
-    useState<boolean>(false);
-  const [quickLogOpen, setQuickLogOpen] = useState<boolean>(false);
+  const [quickLogState, setQuickLogState] = useState<QuickLogSheetState>({
+    open: false,
+    initialSection: 'main',
+  });
 
-  // Log item expand / inline edit / 6-second multi-item undo stack (up to 5)
-  const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
-  const [editingLogId, setEditingLogId] = useState<string | null>(null);
-  const [editingLogDraft, setEditingLogDraft] = useState<string>('');
+  // Log edit / delete modal & 6-second multi-item undo stack (up to 5)
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editingDraftText, setEditingDraftText] = useState<string>('');
+  const [editingPhaseId, setEditingPhaseId] = useState<string>('');
   const [undoStack, setUndoStack] = useState<UndoDeleteSnapshot[]>([]);
   const undoStackRef = useRef<UndoDeleteSnapshot[]>([]);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -357,16 +197,29 @@ export function MatchGrimoireScreen({
     [onChangeMatch],
   );
 
+  const handleUpdateMatch = useCallback(
+    (updater: (m: Match) => Match) => {
+      const current = matchRef.current;
+      const next = updater(current);
+      if (next !== current) {
+        commitMatch(next);
+      }
+    },
+    [commitMatch],
+  );
+
+  const latestPhase = useMemo(
+    () => match.phases[match.phases.length - 1]!,
+    [match.phases],
+  );
+
   // Mechanical damped hand angle for the center horological dial
   const [handAngleAnim] = useState(
-    () =>
-      new Animated.Value(
-        phaseDialAngleDeg(match.phases, resolvedActivePhaseId),
-      ),
+    () => new Animated.Value(phaseDialAngleDeg(match.phases, latestPhase.id)),
   );
   const handSpringRef = useRef<Animated.CompositeAnimation | null>(null);
 
-  // Pure-GPU drawer stream reveal on snap / phase switch
+  // Pure-GPU drawer stream reveal on snap switch
   const [drawerOpacity] = useState(() => new Animated.Value(1));
   const [drawerOffsetY] = useState(() => new Animated.Value(0));
   const drawerAnimRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -383,8 +236,8 @@ export function MatchGrimoireScreen({
   }, []);
 
   const targetHandDeg = useMemo(
-    () => phaseDialAngleDeg(match.phases, resolvedActivePhaseId),
-    [match.phases, resolvedActivePhaseId],
+    () => phaseDialAngleDeg(match.phases, latestPhase.id),
+    [match.phases, latestPhase.id],
   );
 
   useEffect(() => {
@@ -437,13 +290,7 @@ export function MatchGrimoireScreen({
     return () => {
       anim.stop();
     };
-  }, [
-    resolvedActivePhaseId,
-    drawerOffsetY,
-    drawerOpacity,
-    drawerSnap,
-    reducedMotion,
-  ]);
+  }, [drawerOffsetY, drawerOpacity, drawerSnap, reducedMotion]);
 
   const handRotate = handAngleAnim.interpolate({
     inputRange: [0, 360],
@@ -460,13 +307,6 @@ export function MatchGrimoireScreen({
     [match, timeline.latestPlayers],
   );
 
-  const activePhase = useMemo(() => {
-    return (
-      match.phases.find((p) => p.id === resolvedActivePhaseId) ??
-      match.phases[match.phases.length - 1]!
-    );
-  }, [match.phases, resolvedActivePhaseId]);
-
   const aliveStats = useMemo(() => {
     let alive = 0;
     for (const p of timeline.latestPlayers) {
@@ -480,14 +320,23 @@ export function MatchGrimoireScreen({
     [match.script],
   );
 
-  const phaseEvents = useMemo(
-    () => match.events.filter((ev) => ev.phaseId === activePhase.id),
-    [match.events, activePhase.id],
-  );
+  const eventsByPhase = useMemo(() => {
+    const grouped: Record<string, GameEvent[]> = {};
+    for (const phase of match.phases) {
+      grouped[phase.id] = [];
+    }
+    for (const ev of match.events) {
+      const list = grouped[ev.phaseId];
+      if (list) {
+        list.push(ev);
+      }
+    }
+    return grouped;
+  }, [match.phases, match.events]);
 
   const nightKind: 'first' | 'other' | null =
-    activePhase.kind === 'night'
-      ? activePhase.index <= 1
+    latestPhase.kind === 'night'
+      ? latestPhase.index <= 1
         ? 'first'
         : 'other'
       : null;
@@ -503,25 +352,31 @@ export function MatchGrimoireScreen({
     nightKind !== null &&
     nightOrderActors.length > 0;
 
-  const openSeatCard = (seatId: string) => {
+  const openSeatModal = useCallback((seatId: string, phaseId?: string) => {
     triggerHaptic('selection');
-    setExitingSeatId(null);
+    setPlayerRecordPhaseId(phaseId);
     setSelectedSeatId(seatId);
-  };
+  }, []);
 
-  const closeSeatCard = () => {
-    triggerHaptic('selection');
-    if (selectedSeatId) {
-      setExitingSeatId(selectedSeatId);
-    }
+  const closeSeatModal = useCallback(() => {
     setSelectedSeatId(null);
-  };
+    setPlayerRecordPhaseId(undefined);
+  }, []);
 
-  const renderedSeatId = selectedSeatId ?? exitingSeatId;
+  const openQuickLog = useCallback(
+    (initialSection: QuickLogInitialSection, phaseId?: string) => {
+      setQuickLogState({
+        open: true,
+        initialSection,
+        initialPhaseId: phaseId ?? latestPhase.id,
+      });
+    },
+    [latestPhase.id],
+  );
 
   const selectedPlayer = useMemo(
-    () => timeline.latestPlayers.find((p) => p.id === renderedSeatId) ?? null,
-    [timeline.latestPlayers, renderedSeatId],
+    () => timeline.latestPlayers.find((p) => p.id === selectedSeatId) ?? null,
+    [timeline.latestPlayers, selectedSeatId],
   );
 
   const seatManagePlayer = useMemo(
@@ -530,231 +385,179 @@ export function MatchGrimoireScreen({
     [timeline.latestPlayers, seatManageTargetId],
   );
 
-  const selectedResolved = useMemo(() => {
-    if (!selectedPlayer) return null;
-    return resolveSeatRoles(selectedPlayer, match.script.roles, 'zh-CN');
-  }, [selectedPlayer, match.script.roles]);
+  const editingEvent = useMemo(
+    () =>
+      editingEventId
+        ? (match.events.find((e) => e.id === editingEventId) ?? null)
+        : null,
+    [editingEventId, match.events],
+  );
 
-  const selectedLiveStatus = useMemo(() => {
-    if (!selectedPlayer) return undefined;
-    return liveStatusSync.byPlayerId.get(selectedPlayer.id);
-  }, [selectedPlayer, liveStatusSync]);
-
-  const selectedTruthHint = useMemo(() => {
-    if (!selectedPlayer || !selectedResolved) return null;
-    const roleForTruth = selectedResolved.mainRole ?? selectedResolved.trueRole;
-    if (!roleForTruth) return null;
-    return computeRoleTruthHint({
-      match,
-      phase: activePhase,
-      actorPlayer: selectedPlayer,
-      actorRole: roleForTruth,
-      allPlayers: timeline.latestPlayers,
-      liveStatusSync,
-      locale: 'zh-CN',
-    });
-  }, [
-    match,
-    activePhase,
-    selectedPlayer,
-    selectedResolved,
-    timeline.latestPlayers,
-    liveStatusSync,
-  ]);
-
-  const selectedSuggestionReport = useMemo(() => {
-    if (!selectedPlayer || !selectedResolved) return null;
-    const ctx = {
-      phaseKind: activePhase.kind,
-      phaseIndex: activePhase.index,
-      actorDead: selectedLiveStatus?.dead ?? false,
-      actorConditions: selectedLiveStatus?.conditions ?? [],
-      actorOverrideRoleName: selectedResolved.overrideRole?.name,
-      scriptRoles: match.script.roles,
-      locale: 'zh-CN' as const,
-    };
-    const report = inferPlayerAbilitySuggestionReport(
-      selectedResolved.trueRole,
-      [],
-      ctx,
-    );
-    if (
-      report.suggestions.length === 0 &&
-      selectedResolved.mainRole &&
-      selectedResolved.mainRole.id !== selectedResolved.trueRole?.id
-    ) {
-      return inferPlayerAbilitySuggestionReport(
-        selectedResolved.mainRole,
-        [],
-        ctx,
-      );
+  const quickLogTargetPhase = useMemo(() => {
+    const requested = quickLogState.initialPhaseId;
+    if (requested) {
+      const found = match.phases.find((p) => p.id === requested);
+      if (found) return found;
     }
-    return report;
-  }, [
-    selectedPlayer,
-    selectedResolved,
-    activePhase.kind,
-    activePhase.index,
-    selectedLiveStatus,
-    match.script.roles,
-  ]);
+    return latestPhase;
+  }, [quickLogState.initialPhaseId, match.phases, latestPhase]);
 
-  const handleToggleStatus = (
-    statusKey: 'dead' | 'poisoned' | 'drunk' | 'mad',
-  ) => {
-    if (!selectedPlayer) return;
-    triggerHaptic('light');
-    const currentMatch = matchRef.current;
-    const currentTimeline = derivePlayerTimeline(currentMatch);
-    const currentLiveSync = deriveLivePlayerStatuses(
-      currentMatch,
-      currentTimeline,
-    );
-    const nextOverrides = togglePlayerStatusOverride(
-      currentMatch,
-      currentLiveSync,
-      selectedPlayer.id,
-      statusKey,
-    );
-    const nextMeta = { ...(currentMatch.meta ?? {}) };
-    if (Object.keys(nextOverrides).length === 0) {
-      delete nextMeta[PLAYER_STATUS_OVERRIDES_META_KEY];
-    } else {
-      nextMeta[PLAYER_STATUS_OVERRIDES_META_KEY] = nextOverrides;
+  const pendingAbilityPhaseId = pendingAbility?.phaseId;
+  const pendingAbilityPhase = useMemo(() => {
+    if (pendingAbilityPhaseId) {
+      const found = match.phases.find((p) => p.id === pendingAbilityPhaseId);
+      if (found) return found;
     }
-    commitMatch({
-      ...currentMatch,
-      updatedAt: new Date().toISOString(),
-      meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
-    });
-  };
+    return latestPhase;
+  }, [pendingAbilityPhaseId, match.phases, latestPhase]);
 
-  const handleTriggerQuickAction = (suggestion: AbilitySuggestion) => {
-    if (!selectedPlayer || !selectedResolved) return;
-
-    if (isDirectStaticSuggestion(suggestion)) {
+  const handleCommitAbilityAction = useCallback(
+    (text: string, meta: AbilityActionCommitMeta) => {
       triggerHaptic('light');
-      const actorToken = `@#${selectedPlayer.id}`;
-      const snippet =
-        suggestion.action.kind === 'instant-snippet'
-          ? suggestion.action.buildSnippet(actorToken)
-          : suggestion.action.kind === 'custom-quick-action'
-            ? suggestion.action.template.replace(/\{actor\}/g, actorToken)
-            : `${actorToken} 执行了「${suggestion.label}」`;
-      const cleanText = snippet.replace(/[。.]$/, '') + '。';
+      const eventId = `ev-ab-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const statusApply: StatusPatch[] | undefined =
+        meta.statusApply && meta.statusApply.length > 0
+          ? meta.statusApply.map((patch) => ({
+              ...patch,
+              sourceEventId: patch.sourceEventId ?? eventId,
+            }))
+          : undefined;
+
+      const targetPhaseId = pendingAbility?.phaseId ?? latestPhase.id;
       const ev: GameEvent = {
-        id: `ev-quick-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        id: eventId,
         typeId: 'custom',
-        phaseId: activePhase.id,
+        phaseId: targetPhaseId,
         at: new Date().toISOString(),
-        actorPlayerIds: [selectedPlayer.id],
-        payload: { quickActionId: suggestion.id },
-        text: cleanText,
+        ...(meta.actorPlayerIds ? { actorPlayerIds: meta.actorPlayerIds } : {}),
+        ...(meta.targetPlayerIds
+          ? { targetPlayerIds: meta.targetPlayerIds }
+          : {}),
+        ...(statusApply ? { statusApply } : {}),
+        payload: meta.payload ?? {},
+        text,
       };
+
       commitMatch(appendEvent(matchRef.current, ev));
-      closeSeatCard();
-      setToastText(`已记入：${suggestion.label}`);
-      return;
-    }
+      setPendingAbility(null);
+      setToastText('已写入能力记录');
+    },
+    [commitMatch, latestPhase.id, pendingAbility?.phaseId],
+  );
 
-    triggerHaptic('selection');
-    setPendingAbility({
-      actor: selectedPlayer,
-      role: selectedResolved.trueRole ?? selectedResolved.mainRole ?? null,
-      suggestion,
-    });
-  };
+  const handleCommitStructuredEvent = useCallback(
+    (ev: GameEvent, nextMatchOverride?: Match) => {
+      triggerHaptic('light');
+      const base = nextMatchOverride ?? matchRef.current;
+      commitMatch(appendEvent(base, ev));
+      const phaseObj = base.phases.find((p) => p.id === ev.phaseId);
+      setToastText(phaseObj ? `已写入 ${phaseObj.label}` : '已写入日志');
+    },
+    [commitMatch],
+  );
 
-  const handleCommitAbilityAction = (
-    text: string,
-    meta: AbilityActionCommitMeta,
-  ) => {
-    triggerHaptic('light');
-    const eventId = `ev-ab-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    const statusApply: StatusPatch[] | undefined =
-      meta.statusApply && meta.statusApply.length > 0
-        ? meta.statusApply.map((patch) => ({
-            ...patch,
-            sourceEventId: patch.sourceEventId ?? eventId,
-          }))
-        : undefined;
+  const handleSetOutcome = useCallback(
+    (
+      winner: 'good' | 'evil' | 'draw' | 'custom',
+      note: string,
+      customLabel?: string,
+    ) => {
+      const current = matchRef.current;
+      const outcomeWinner: NonNullable<Match['outcome']>['winner'] =
+        winner === 'good' || winner === 'evil' ? winner : 'other';
+      const cleanNote = note.trim();
+      const cleanCustom = customLabel?.trim();
+      const resolvedNote =
+        cleanNote || cleanCustom || (winner === 'draw' ? '平局' : undefined);
+      const next = setMatchOutcome(
+        current,
+        {
+          winner: outcomeWinner,
+          ...(resolvedNote ? { note: resolvedNote } : {}),
+        },
+        'manual',
+      );
+      commitMatch(next);
+    },
+    [commitMatch],
+  );
 
-    const ev: GameEvent = {
-      id: eventId,
-      typeId: 'custom',
-      phaseId: activePhase.id,
-      at: new Date().toISOString(),
-      ...(meta.actorPlayerIds ? { actorPlayerIds: meta.actorPlayerIds } : {}),
-      ...(meta.targetPlayerIds ? { targetPlayerIds: meta.targetPlayerIds } : {}),
-      ...(statusApply ? { statusApply } : {}),
-      payload: meta.payload ?? {},
-      text,
-    };
-
-    commitMatch(appendEvent(matchRef.current, ev));
-    setPendingAbility(null);
-    closeSeatCard();
-    setToastText('已写入能力记录');
-  };
-
-  const handleCommitStructuredEvent = (
-    ev: GameEvent,
-    nextMatchOverride?: Match,
-  ) => {
-    triggerHaptic('light');
-    const base = nextMatchOverride ?? matchRef.current;
-    commitMatch(appendEvent(base, ev));
-    setToastText('已写入本阶段日志');
-  };
-
-  const handleAdvancePhase = () => {
+  const handleAdvancePhase = useCallback(() => {
     triggerHaptic('light');
     const next = advancePhase(matchRef.current);
     commitMatch(next);
     const latest = next.phases[next.phases.length - 1];
     if (latest) {
-      setActivePhaseId(latest.id);
       setToastText(`已进入 ${latest.label}`);
     }
-  };
+  }, [commitMatch]);
 
-  const handleStartEditLog = (ev: GameEvent) => {
+  const handleBackfillPhase = useCallback(
+    (phaseId: string) => {
+      openQuickLog('main', phaseId);
+    },
+    [openQuickLog],
+  );
+
+  const handleReorderEvent = useCallback(
+    (eventId: string, targetPhaseId: string, targetIndex: number) => {
+      const current = matchRef.current;
+      const next = reorderEvents(current, eventId, targetPhaseId, targetIndex);
+      if (next !== current) {
+        commitMatch(next);
+      }
+    },
+    [commitMatch],
+  );
+
+  const handleOpenLogEditModal = useCallback((ev: GameEvent) => {
+    setEditingEventId(ev.id);
+    setEditingDraftText(ev.text ?? '');
+    setEditingPhaseId(ev.phaseId);
+  }, []);
+
+  const handleCloseLogEditModal = useCallback(() => {
     triggerHaptic('selection');
-    setEditingLogId(ev.id);
-    setEditingLogDraft(ev.text ?? '');
-  };
+    setEditingEventId(null);
+    setEditingDraftText('');
+    setEditingPhaseId('');
+  }, []);
 
-  const handleSaveEditLog = (eventId: string) => {
-    const clean = editingLogDraft.trim();
+  const handleSaveEditModal = useCallback(() => {
+    if (!editingEvent) return;
+    const clean = editingDraftText.trim();
     if (!clean) return;
     triggerHaptic('light');
-    commitMatch(updateEvent(matchRef.current, eventId, { text: clean }));
-    setEditingLogId(null);
-    setEditingLogDraft('');
+    const targetPhaseId = editingPhaseId || editingEvent.phaseId;
+    commitMatch(
+      updateEvent(matchRef.current, editingEvent.id, {
+        text: clean,
+        phaseId: targetPhaseId,
+      }),
+    );
+    setEditingEventId(null);
+    setEditingDraftText('');
+    setEditingPhaseId('');
     setToastText('日志已更新');
-  };
+  }, [commitMatch, editingDraftText, editingEvent, editingPhaseId]);
 
-  const handleMoveLog = (
-    ev: GameEvent,
-    currentIndex: number,
-    dir: 'up' | 'down',
-  ) => {
-    const currentMatch = matchRef.current;
-    const currentPhaseEvents = currentMatch.events.filter(
-      (item) => item.phaseId === activePhase.id,
-    );
-    const latestIndex = currentPhaseEvents.findIndex(
-      (item) => item.id === ev.id,
-    );
-    const resolvedIndex = latestIndex >= 0 ? latestIndex : currentIndex;
-    if (dir === 'up' && resolvedIndex <= 0) return;
-    if (dir === 'down' && resolvedIndex >= currentPhaseEvents.length - 1) return;
-    triggerHaptic('selection');
-    const targetIndex = dir === 'up' ? resolvedIndex - 1 : resolvedIndex + 2;
-    commitMatch(reorderEvents(currentMatch, ev.id, activePhase.id, targetIndex));
-  };
+  const handleMoveEditingEvent = useCallback(
+    (dir: 'up' | 'down') => {
+      if (!editingEvent) return;
+      const current = matchRef.current;
+      if (!canMoveEvent(current, editingEvent.id, dir)) return;
+      triggerHaptic('selection');
+      const next = moveEvent(current, editingEvent.id, dir);
+      commitMatch(next);
+      const updated = next.events.find((e) => e.id === editingEvent.id);
+      if (updated) {
+        setEditingPhaseId(updated.phaseId);
+      }
+    },
+    [commitMatch, editingEvent],
+  );
 
-  const scheduleUndoClear = () => {
+  const scheduleUndoClear = useCallback(() => {
     if (undoTimerRef.current) {
       clearTimeout(undoTimerRef.current);
     }
@@ -763,10 +566,19 @@ export function MatchGrimoireScreen({
       setUndoStack([]);
       undoTimerRef.current = null;
     }, UNDO_WINDOW_MS);
-  };
+  }, []);
 
-  const handleDeleteLog = (ev: GameEvent, indexInPhase: number) => {
+  const handleDeleteEditingEvent = useCallback(() => {
+    if (!editingEvent) return;
     triggerHaptic('warning');
+    const currentMatch = matchRef.current;
+    const phaseEvents = currentMatch.events.filter(
+      (item) => item.phaseId === editingEvent.phaseId,
+    );
+    const indexInPhase = Math.max(
+      0,
+      phaseEvents.findIndex((item) => item.id === editingEvent.id),
+    );
     const now = Date.now();
     const fresh = undoStackRef.current.filter(
       (item) => now - item.deletedAt < UNDO_WINDOW_MS,
@@ -774,21 +586,22 @@ export function MatchGrimoireScreen({
     const nextStack = [
       ...fresh,
       {
-        event: ev,
-        phaseId: activePhase.id,
+        event: editingEvent,
+        phaseId: editingEvent.phaseId,
         indexInPhase,
         deletedAt: now,
       },
     ].slice(-MAX_UNDO_STACK);
     undoStackRef.current = nextStack;
     setUndoStack(nextStack);
-    setExpandedLogId(null);
-    setEditingLogId(null);
-    commitMatch(removeEvent(matchRef.current, ev.id));
+    setEditingEventId(null);
+    setEditingDraftText('');
+    setEditingPhaseId('');
+    commitMatch(removeEvent(currentMatch, editingEvent.id));
     scheduleUndoClear();
-  };
+  }, [commitMatch, editingEvent, scheduleUndoClear]);
 
-  const handleUndoDelete = () => {
+  const handleUndoDelete = useCallback(() => {
     const currentStack = undoStackRef.current;
     if (currentStack.length === 0) return;
     triggerHaptic('light');
@@ -817,7 +630,7 @@ export function MatchGrimoireScreen({
         ? `已恢复 1 条日志（剩余 ${remaining.length} 条可恢复）`
         : '已恢复删除的日志',
     );
-  };
+  }, [commitMatch, scheduleUndoClear]);
 
   // Dynamic viewport-width round table + 13-20 player adaptive non-overlapping layout
   const stageWidth = Math.min(Math.max(windowWidth, 340), 460);
@@ -893,7 +706,9 @@ export function MatchGrimoireScreen({
     }
 
     const cy = ry + staggerRy + medOuter / 2 + 8;
-    const height = Math.ceil(cy + ry + staggerRy + medOuter / 2 + labelBlockHeight + 8);
+    const height = Math.ceil(
+      cy + ry + staggerRy + medOuter / 2 + labelBlockHeight + 8,
+    );
 
     return {
       width: stageWidth,
@@ -938,20 +753,19 @@ export function MatchGrimoireScreen({
   }, [tableConfig.cx, tableConfig.cy, tableConfig.rx, tableConfig.ry]);
 
   const activeLunarIndex = useMemo(() => {
-    const idx = match.phases.findIndex((p) => p.id === activePhase.id);
+    const idx = match.phases.findIndex((p) => p.id === latestPhase.id);
     return Math.max(0, idx) % 5;
-  }, [match.phases, activePhase.id]);
+  }, [match.phases, latestPhase.id]);
 
   const crystalHalf = tableConfig.crystalSize / 2;
-  const seatCardVisible = Boolean(
-    selectedSeatId && selectedPlayer && selectedResolved,
-  );
-  const hasInterference = Boolean(
-    !isBlind &&
-      selectedTruthHint &&
-      selectedTruthHint.interferenceWarnings.length > 0,
-  );
   const oddStaggerSeam = 2 * Math.max(1, Math.round(playerCount / 8));
+  const editModalMaxWidth = Math.min(windowWidth - SPACING.lg * 2, 440);
+  const canEditMoveUp = editingEvent
+    ? canMoveEvent(match, editingEvent.id, 'up')
+    : false;
+  const canEditMoveDown = editingEvent
+    ? canMoveEvent(match, editingEvent.id, 'down')
+    : false;
 
   const renderRoundTableCanvas = () => (
     <View
@@ -997,7 +811,10 @@ export function MatchGrimoireScreen({
 
           {/* Ultra-fine Klein Blue horizontal calibration datum & meridian crosshair */}
           <Line
-            x1={Math.max(4, tableConfig.cx - tableConfig.rx - tableConfig.staggerRx - 16)}
+            x1={Math.max(
+              4,
+              tableConfig.cx - tableConfig.rx - tableConfig.staggerRx - 16,
+            )}
             y1={tableConfig.cy}
             x2={Math.min(
               tableConfig.width - 4,
@@ -1010,7 +827,10 @@ export function MatchGrimoireScreen({
           />
           <Line
             x1={tableConfig.cx}
-            y1={Math.max(4, tableConfig.cy - tableConfig.ry - tableConfig.staggerRy - 12)}
+            y1={Math.max(
+              4,
+              tableConfig.cy - tableConfig.ry - tableConfig.staggerRy - 12,
+            )}
             x2={tableConfig.cx}
             y2={Math.min(
               tableConfig.height - 4,
@@ -1173,10 +993,12 @@ export function MatchGrimoireScreen({
         }
         const seatX =
           tableConfig.cx +
-          Math.cos(angle) * (tableConfig.rx + radialSign * tableConfig.staggerRx);
+          Math.cos(angle) *
+            (tableConfig.rx + radialSign * tableConfig.staggerRx);
         const seatY =
           tableConfig.cy +
-          Math.sin(angle) * (tableConfig.ry + radialSign * tableConfig.staggerRy);
+          Math.sin(angle) *
+            (tableConfig.ry + radialSign * tableConfig.staggerRy);
         const resolved = resolveSeatRoles(player, match.script.roles, 'zh-CN');
         const live = liveStatusSync.byPlayerId.get(player.id);
         const isSelected = selectedSeatId === player.id;
@@ -1199,7 +1021,7 @@ export function MatchGrimoireScreen({
             accessibilityRole="button"
             accessibilityLabel={`${player.seatIndex + 1}号 ${player.name}`}
             hitSlop={HIT_SLOP_SM}
-            onPress={() => openSeatCard(player.id)}
+            onPress={() => openSeatModal(player.id)}
             style={({ pressed }) => [
               styles.seatNode,
               {
@@ -1330,7 +1152,7 @@ export function MatchGrimoireScreen({
             {scriptName}
           </Text>
           <Text style={styles.topBarMeta} numberOfLines={1}>
-            {activePhase.label} · 存活 {aliveStats.alive}/{aliveStats.total}
+            {latestPhase.label} · 存活 {aliveStats.alive}/{aliveStats.total}
           </Text>
         </View>
 
@@ -1407,7 +1229,7 @@ export function MatchGrimoireScreen({
                   testID={`night-order-chip-${actor.player.id}`}
                   accessibilityRole="button"
                   hitSlop={HIT_SLOP_SM}
-                  onPress={() => openSeatCard(actor.player.id)}
+                  onPress={() => openSeatModal(actor.player.id)}
                   style={({ pressed }) => [
                     styles.nightTrackItem,
                     isSelected ? styles.nightTrackItemSelected : null,
@@ -1474,7 +1296,7 @@ export function MatchGrimoireScreen({
                   key={player.id}
                   testID={`seat-node-${player.id}`}
                   hitSlop={HIT_SLOP_SM}
-                  onPress={() => openSeatCard(player.id)}
+                  onPress={() => openSeatModal(player.id)}
                   style={({ pressed }) => [
                     styles.ribbonSeatItem,
                     pressed ? styles.pressed : null,
@@ -1573,7 +1395,7 @@ export function MatchGrimoireScreen({
         </View>
       ) : null}
 
-      {/* Lower Half: 3-Snap Bottom Drawer */}
+      {/* Lower Half: 3-Snap Bottom Drawer with Linear Multi-Phase Timeline */}
       <View
         testID="grimoire-bottom-drawer"
         style={[
@@ -1628,61 +1450,11 @@ export function MatchGrimoireScreen({
 
             <View style={styles.eventCountWrap} testID="event-count-badge">
               <ScrollText size={14} strokeWidth={1.6} color={COLORS.silver} />
-              <Text style={styles.eventCountText}>共 {match.events.length} 条</Text>
+              <Text style={styles.eventCountText}>
+                共 {match.events.length} 条
+              </Text>
             </View>
           </View>
-
-          {/* Quiet Phase Quick-Switch Strip */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.phaseChipsRow}
-          >
-            {match.phases.map((phase) => {
-              const active = phase.id === activePhase.id;
-              return (
-                <Pressable
-                  key={phase.id}
-                  testID={`phase-chip-${phase.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  hitSlop={HIT_SLOP_SM}
-                  onPress={() => {
-                    triggerHaptic('selection');
-                    setActivePhaseId(phase.id);
-                  }}
-                  style={({ pressed }) => [
-                    styles.phaseChip,
-                    active ? styles.phaseChipActive : null,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  {phase.kind === 'night' ? (
-                    <Moon
-                      size={12}
-                      strokeWidth={1.6}
-                      color={active ? COLORS.klein : COLORS.inkSecondary}
-                    />
-                  ) : phase.kind === 'day' ? (
-                    <Sun
-                      size={12}
-                      strokeWidth={1.6}
-                      color={active ? COLORS.klein : COLORS.inkSecondary}
-                    />
-                  ) : null}
-                  <Text
-                    style={[
-                      styles.phaseChipText,
-                      active ? styles.phaseChipTextActive : null,
-                    ]}
-                  >
-                    {shortPhaseChipLabel(phase)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
 
           {/* One-Hand Thumb Action Bar */}
           <View style={styles.thumbActionBar}>
@@ -1691,7 +1463,7 @@ export function MatchGrimoireScreen({
               accessibilityRole="button"
               onPress={() => {
                 triggerHaptic('light');
-                setStorytellerSheetOpen(true);
+                openQuickLog('storyteller', latestPhase.id);
               }}
               style={({ pressed }) => [
                 styles.thumbBtn,
@@ -1707,7 +1479,7 @@ export function MatchGrimoireScreen({
               accessibilityRole="button"
               onPress={() => {
                 triggerHaptic('light');
-                setQuickLogOpen(true);
+                openQuickLog('main', latestPhase.id);
               }}
               style={({ pressed }) => [
                 styles.thumbBtn,
@@ -1734,7 +1506,7 @@ export function MatchGrimoireScreen({
           </View>
         </View>
 
-        {/* Open 1px Silver Hairline Log Stream (hidden when collapsed) */}
+        {/* Linear Chronological Multi-Phase Log Stream (hidden when collapsed) */}
         {drawerSnap !== 'collapsed' ? (
           <Animated.View
             style={[
@@ -1751,541 +1523,265 @@ export function MatchGrimoireScreen({
                 styles.logScrollContent,
                 { paddingBottom: bottomSafePad + SPACING.xl },
               ]}
+              scrollEnabled={!isDraggingLog}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-              {phaseEvents.length === 0 ? (
-                <View style={styles.emptyLogWrap}>
-                  <Text style={styles.emptyLogText}>
-                    {activePhase.label} 暂无日志记录
-                  </Text>
-                </View>
-              ) : (
-                phaseEvents.map((ev, idx) => {
-                  const isDeath =
-                    ev.statusApply?.some(
-                      (s) => s.statusId === 'dead' && s.op === 'add',
-                    ) ?? false;
-                  const isExpanded = expandedLogId === ev.id;
-                  const isEditing = editingLogId === ev.id;
-                  const isLast = idx === phaseEvents.length - 1;
-
-                  return (
-                    <View
-                      key={ev.id}
-                      style={[
-                        styles.logOpenRow,
-                        !isLast ? styles.logOpenRowBorder : null,
-                      ]}
-                    >
-                      <Pressable
-                        testID={`log-row-${ev.id}`}
-                        onPress={() => {
-                          if (isEditing) return;
-                          triggerHaptic('selection');
-                          setExpandedLogId((prev) =>
-                            prev === ev.id ? null : ev.id,
-                          );
-                        }}
-                        style={({ pressed }) => [
-                          styles.logTouchBox,
-                          pressed && !isEditing ? styles.pressed : null,
-                        ]}
-                      >
-                        <View style={styles.logMetaRow}>
-                          <Text style={styles.logSeq}>
-                            #{String(idx + 1).padStart(2, '0')}
-                          </Text>
-                          <Text style={styles.logTime}>
-                            {formatEventClock(ev.at)}
-                          </Text>
-                          {isDeath ? (
-                            <Skull
-                              size={12}
-                              strokeWidth={1.6}
-                              color={COLORS.crimson}
-                            />
-                          ) : null}
-                        </View>
-
-                        {isEditing ? (
-                          <View style={styles.inlineEditBox}>
-                            <TextInput
-                              testID={`log-edit-input-${ev.id}`}
-                              value={editingLogDraft}
-                              onChangeText={setEditingLogDraft}
-                              multiline
-                              style={styles.inlineEditInput}
-                            />
-                            <View style={styles.inlineEditBtns}>
-                              <Pressable
-                                testID={`log-edit-save-${ev.id}`}
-                                hitSlop={HIT_SLOP_SM}
-                                onPress={() => handleSaveEditLog(ev.id)}
-                                style={({ pressed }) => [
-                                  styles.inlineSaveBtn,
-                                  pressed ? styles.pressed : null,
-                                ]}
-                              >
-                                <Text style={styles.inlineSaveText}>保存</Text>
-                              </Pressable>
-                              <Pressable
-                                hitSlop={HIT_SLOP_SM}
-                                onPress={() => {
-                                  triggerHaptic('selection');
-                                  setEditingLogId(null);
-                                  setEditingLogDraft('');
-                                }}
-                                style={({ pressed }) => [
-                                  styles.inlineCancelBtn,
-                                  pressed ? styles.pressed : null,
-                                ]}
-                              >
-                                <Text style={styles.inlineCancelText}>取消</Text>
-                              </Pressable>
-                            </View>
-                          </View>
-                        ) : (
-                          <FormattedLogText
-                            text={ev.text ?? ''}
-                            players={timeline.latestPlayers}
-                            roles={match.script.roles}
-                            isBlind={isBlind}
-                          />
-                        )}
-                      </Pressable>
-
-                      {/* Compact Action Row when log item tapped */}
-                      {isExpanded && !isEditing ? (
-                        <View
-                          testID={`log-actions-${ev.id}`}
-                          style={styles.logActionRow}
-                        >
-                          <Pressable
-                            testID={`log-edit-${ev.id}`}
-                            hitSlop={HIT_SLOP_SM}
-                            onPress={() => handleStartEditLog(ev)}
-                            style={({ pressed }) => [
-                              styles.logActionPill,
-                              pressed ? styles.pressed : null,
-                            ]}
-                          >
-                            <Edit3
-                              size={12}
-                              strokeWidth={1.6}
-                              color={COLORS.silver}
-                            />
-                            <Text style={styles.logActionText}>编辑</Text>
-                          </Pressable>
-
-                          <Pressable
-                            testID={`log-move-up-${ev.id}`}
-                            disabled={idx === 0}
-                            hitSlop={HIT_SLOP_SM}
-                            onPress={() => handleMoveLog(ev, idx, 'up')}
-                            style={({ pressed }) => [
-                              styles.logActionPill,
-                              idx === 0 ? styles.logActionDisabled : null,
-                              pressed && idx !== 0 ? styles.pressed : null,
-                            ]}
-                          >
-                            <ArrowUp
-                              size={12}
-                              strokeWidth={1.6}
-                              color={COLORS.silver}
-                            />
-                            <Text style={styles.logActionText}>上移</Text>
-                          </Pressable>
-
-                          <Pressable
-                            testID={`log-move-down-${ev.id}`}
-                            disabled={idx === phaseEvents.length - 1}
-                            hitSlop={HIT_SLOP_SM}
-                            onPress={() => handleMoveLog(ev, idx, 'down')}
-                            style={({ pressed }) => [
-                              styles.logActionPill,
-                              idx === phaseEvents.length - 1
-                                ? styles.logActionDisabled
-                                : null,
-                              pressed && idx !== phaseEvents.length - 1
-                                ? styles.pressed
-                                : null,
-                            ]}
-                          >
-                            <ArrowDown
-                              size={12}
-                              strokeWidth={1.6}
-                              color={COLORS.silver}
-                            />
-                            <Text style={styles.logActionText}>下移</Text>
-                          </Pressable>
-
-                          <Pressable
-                            testID={`log-delete-${ev.id}`}
-                            hitSlop={HIT_SLOP_SM}
-                            onPress={() => handleDeleteLog(ev, idx)}
-                            style={({ pressed }) => [
-                              styles.logActionPill,
-                              styles.logDeletePill,
-                              pressed ? styles.pressed : null,
-                            ]}
-                          >
-                            <Trash2
-                              size={12}
-                              strokeWidth={1.6}
-                              color={COLORS.crimson}
-                            />
-                            <Text style={styles.logDeleteText}>删除</Text>
-                          </Pressable>
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })
-              )}
+              <LogDragList
+                phases={match.phases}
+                eventsByPhase={eventsByPhase}
+                players={timeline.latestPlayers}
+                roles={match.script.roles}
+                isBlind={isBlind}
+                latestPhaseId={latestPhase.id}
+                onPressEvent={handleOpenLogEditModal}
+                onBackfillPhase={handleBackfillPhase}
+                onReorderEvent={handleReorderEvent}
+                onDragStateChange={setIsDraggingLog}
+              />
             </ScrollView>
           </Animated.View>
         ) : null}
       </View>
 
-      {/* Role Action Sheet Overlay (HorologySheetMotion pure GPU) */}
-      <HorologySheetMotion
-        visible={seatCardVisible}
-        onExited={() => setExitingSeatId(null)}
-        style={styles.tarotOverlaySheet}
-      >
-        {selectedPlayer && selectedResolved ? (
-          <View testID="tarot-action-card" style={styles.tarotCardInner}>
-            {/* Clean Card Header */}
-            <View style={styles.tarotCardHead}>
-              <RoleMedallion
-                size={52}
-                seatNumber={selectedPlayer.seatIndex + 1}
-                roleName={
-                  isBlind ? '？' : (selectedResolved.mainRole?.name ?? '未知')
-                }
-                faction={
-                  isBlind ? undefined : selectedResolved.mainRole?.faction
-                }
-                imageUrl={
-                  isBlind ? undefined : selectedResolved.mainRole?.imageUrl
-                }
-                overrideRoleName={
-                  isBlind ? undefined : selectedResolved.overrideRole?.name
-                }
-                overrideImageUrl={
-                  isBlind ? undefined : selectedResolved.overrideRole?.imageUrl
-                }
-                overrideFaction={
-                  isBlind ? undefined : selectedResolved.overrideRole?.faction
-                }
-                onDarkDial={false}
-                selected
-                dead={Boolean(selectedLiveStatus?.dead)}
+      {/* Log Edit / Delete Modal */}
+      {editingEvent ? (
+        <Modal
+          visible
+          transparent
+          statusBarTranslucent
+          animationType="fade"
+          onRequestClose={handleCloseLogEditModal}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={
+              Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+            }
+            style={styles.editModalKeyboardWrap}
+          >
+            <View style={styles.editModalBackdrop}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={handleCloseLogEditModal}
               />
-
-              <View style={styles.tarotHeadInfo}>
-                <Text style={styles.tarotSeatTitle} numberOfLines={1}>
-                  {selectedPlayer.seatIndex + 1}号 · {selectedPlayer.name}
-                </Text>
-                <View style={styles.tarotRoleLine}>
-                  <Text
-                    style={[
-                      styles.tarotRoleText,
-                      {
-                        color: isBlind
-                          ? COLORS.inkSecondary
-                          : getFactionColor(selectedResolved.mainRole?.faction),
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {isBlind ? '盲视隐藏' : selectedResolved.seatRoleLabel}
-                  </Text>
-                  {!isBlind && selectedResolved.trueRole ? (
-                    <Text style={styles.tarotFactionMeta}>
-                      · {getFactionLabel(selectedResolved.trueRole.faction)}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-
-              <View style={styles.tarotHeadBtns}>
-                <Pressable
-                  testID="tarot-seat-manage-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="调整座位与角色"
-                  onPress={() => {
-                    triggerHaptic('selection');
-                    setSeatManageTargetId(selectedPlayer.id);
-                  }}
-                  style={({ pressed }) => [
-                    styles.tarotAdjustTextBtn,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <Text style={styles.tarotAdjustText}>调整</Text>
-                </Pressable>
-
-                <Pressable
-                  testID="tarot-card-close"
-                  accessibilityRole="button"
-                  accessibilityLabel="关闭角色行动卡"
-                  onPress={closeSeatCard}
-                  style={({ pressed }) => [
-                    styles.tarotCloseBtn,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <X size={18} strokeWidth={1.6} color={COLORS.silver} />
-                </Pressable>
-              </View>
-            </View>
-
-            <ScrollView
-              style={styles.tarotCardScroll}
-              contentContainerStyle={[
-                styles.tarotCardScrollContent,
-                { paddingBottom: bottomSafePad + SPACING.md },
-              ]}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              {/* Quiet Left-Hairline Grimoire Truth & Interference Block */}
               <View
-                testID="tarot-truth-hint"
+                testID="log-edit-modal"
                 style={[
-                  styles.truthRailBlock,
-                  hasInterference ? styles.truthRailBlockWarn : null,
+                  styles.editModalCard,
+                  {
+                    width: editModalMaxWidth,
+                    paddingBottom: Math.max(insets.bottom, SPACING.md),
+                  },
                 ]}
               >
-                <Text style={styles.truthRailLabel}>魔典真值</Text>
-                <Text style={styles.truthSummary}>
-                  {isBlind
-                    ? '盲视模式下已隐去真值提示'
-                    : (selectedTruthHint?.summary ??
-                      `${selectedResolved.seatRoleLabel}当前无自动真值结论，可直接记入行动。`)}
-                </Text>
-
-                {!isBlind && selectedTruthHint?.detail ? (
-                  <Text style={styles.truthDetail}>
-                    {selectedTruthHint.detail}
-                  </Text>
-                ) : null}
-
-                {hasInterference && selectedTruthHint ? (
-                  <Text style={styles.truthWarning}>
-                    干扰提醒：{selectedTruthHint.interferenceWarnings[0]}
-                  </Text>
-                ) : null}
-              </View>
-
-              {/* Compact Border-Light Status Toggles */}
-              <View style={styles.statusToggleRow}>
-                {STATUS_TOGGLES.map((item) => {
-                  const isActive =
-                    item.key === 'dead'
-                      ? Boolean(selectedLiveStatus?.dead)
-                      : Boolean(
-                          selectedLiveStatus?.conditions.includes(item.key),
-                        );
-                  return (
-                    <Pressable
-                      key={item.key}
-                      testID={`status-toggle-${item.key}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isActive }}
-                      onPress={() => handleToggleStatus(item.key)}
-                      style={({ pressed }) => [
-                        styles.statusTogglePill,
-                        isActive
-                          ? {
-                              backgroundColor: item.activeBg,
-                              borderColor: item.activeBorder,
-                            }
-                          : null,
-                        pressed ? styles.pressed : null,
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.statusToggleDot,
-                          {
-                            backgroundColor: isActive
-                              ? item.activeColor
-                              : COLORS.silverMuted,
-                          },
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.statusToggleText,
-                          isActive ? { color: item.activeColor } : null,
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {/* Active Reminder Tokens Strip (when attached) */}
-              {!isBlind &&
-              selectedLiveStatus &&
-              selectedLiveStatus.customStatuses.length > 0 ? (
-                <View style={styles.reminderStripRow}>
-                  {selectedLiveStatus.customStatuses.map((label) => (
-                    <Pressable
-                      key={label}
-                      onPress={() => {
-                        triggerHaptic('selection');
-                        setSeatManageTargetId(selectedPlayer.id);
-                      }}
-                      style={({ pressed }) => [
-                        styles.reminderBadgeChip,
-                        pressed ? styles.pressed : null,
-                      ]}
-                    >
-                      <Text style={styles.reminderBadgeText}>{label}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
-
-              {/* Open 1px Silver Hairline Quick Ability Actions */}
-              <View style={styles.quickSection}>
-                <View style={styles.quickSectionHead}>
-                  <Text style={TYPOGRAPHY.overline}>快捷能力</Text>
-                  <Text style={styles.quickSectionCount}>
-                    {selectedSuggestionReport?.suggestions.length ?? 0}
-                  </Text>
+                <View style={styles.editModalHeader}>
+                  <Text style={styles.editModalTitle}>编辑 / 删除日志</Text>
+                  <Pressable
+                    testID="log-edit-close"
+                    accessibilityRole="button"
+                    accessibilityLabel="关闭编辑弹窗"
+                    hitSlop={HIT_SLOP_SM}
+                    onPress={handleCloseLogEditModal}
+                    style={({ pressed }) => [
+                      styles.editModalCloseBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <X size={18} strokeWidth={1.6} color={COLORS.ink} />
+                  </Pressable>
                 </View>
 
-                {selectedSuggestionReport &&
-                selectedSuggestionReport.suggestions.length > 0 ? (
-                  <View style={styles.quickOpenList}>
-                    {selectedSuggestionReport.suggestions.map(
-                      (suggestion, index, arr) => {
-                        const isPrimary = index === 0;
-                        const isLast = index === arr.length - 1;
-                        return (
-                          <Pressable
-                            key={suggestion.id}
-                            testID={`quick-action-btn-${index}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={suggestion.label}
-                            onPress={() => handleTriggerQuickAction(suggestion)}
-                            style={({ pressed }) => [
-                              styles.quickActionRow,
-                              !isLast ? styles.quickActionRowBorder : null,
-                              isPrimary ? styles.quickActionRowPrimary : null,
-                              pressed ? styles.pressed : null,
+                <View style={styles.editModalBody}>
+                  <Text style={TYPOGRAPHY.overline}>日志内容</Text>
+                  <TextInput
+                    testID="log-edit-input"
+                    value={editingDraftText}
+                    onChangeText={setEditingDraftText}
+                    multiline
+                    placeholder="输入日志内容..."
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.editModalInput}
+                  />
+
+                  <Text style={TYPOGRAPHY.overline}>所属阶段</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={styles.editPhaseChipRow}
+                  >
+                    {match.phases.map((phase) => {
+                      const active = editingPhaseId === phase.id;
+                      return (
+                        <Pressable
+                          key={phase.id}
+                          testID={`log-edit-phase-${phase.id}`}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          hitSlop={HIT_SLOP_SM}
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setEditingPhaseId(phase.id);
+                          }}
+                          style={({ pressed }) => [
+                            styles.editPhaseChip,
+                            active ? styles.editPhaseChipActive : null,
+                            pressed ? styles.pressed : null,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.editPhaseChipText,
+                              active ? styles.editPhaseChipTextActive : null,
                             ]}
                           >
-                            <View
-                              style={[
-                                styles.quickActionRail,
-                                isPrimary ? styles.quickActionRailPrimary : null,
-                              ]}
-                            />
-                            <View style={styles.quickActionTexts}>
-                              <Text
-                                style={[
-                                  styles.quickActionLabel,
-                                  isPrimary
-                                    ? styles.quickActionLabelPrimary
-                                    : null,
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {suggestion.label}
-                              </Text>
-                              {suggestion.hint ? (
-                                <Text
-                                  style={styles.quickActionHint}
-                                  numberOfLines={1}
-                                >
-                                  {suggestion.hint}
-                                </Text>
-                              ) : null}
-                            </View>
-                            <ChevronRight
-                              size={15}
-                              strokeWidth={1.6}
-                              color={
-                                isPrimary ? COLORS.klein : COLORS.silverMuted
-                              }
-                            />
-                          </Pressable>
-                        );
-                      },
-                    )}
-                  </View>
-                ) : (
-                  <View style={styles.quickOpenList}>
-                    <Pressable
-                      testID="quick-action-btn-0"
-                      accessibilityRole="button"
-                      onPress={() =>
-                        handleTriggerQuickAction({
-                          id: 'generic-seat-note',
-                          label: `记入 ${selectedPlayer.name} 行动`,
-                          hint: `${activePhase.label}快速记录`,
-                          icon: 'custom',
-                          action: {
-                            kind: 'instant-snippet',
-                            buildSnippet: (actorToken) =>
-                              `${actorToken} 在 ${activePhase.label} 完成行动确认`,
-                          },
-                        })
-                      }
-                      style={[styles.quickActionRow, styles.quickActionRowPrimary]}
-                    >
-                      <View
-                        style={[
-                          styles.quickActionRail,
-                          styles.quickActionRailPrimary,
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.quickActionLabel,
-                          styles.quickActionLabelPrimary,
+                            {phase.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <View style={styles.editOrderRow}>
+                    <Text style={TYPOGRAPHY.overline}>快捷调序</Text>
+                    <View style={styles.editOrderBtns}>
+                      <Pressable
+                        testID="log-edit-move-up"
+                        accessibilityRole="button"
+                        disabled={!canEditMoveUp}
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => handleMoveEditingEvent('up')}
+                        style={({ pressed }) => [
+                          styles.editOrderBtn,
+                          !canEditMoveUp ? styles.editBtnDisabled : null,
+                          pressed && canEditMoveUp ? styles.pressed : null,
                         ]}
                       >
-                        记入 {selectedPlayer.name} 本阶段行动
-                      </Text>
-                      <ChevronRight
-                        size={15}
-                        strokeWidth={1.6}
-                        color={COLORS.klein}
-                      />
+                        <ArrowUp
+                          size={13}
+                          strokeWidth={1.7}
+                          color={COLORS.ink}
+                        />
+                        <Text style={styles.editOrderBtnText}>上移</Text>
+                      </Pressable>
+
+                      <Pressable
+                        testID="log-edit-move-down"
+                        accessibilityRole="button"
+                        disabled={!canEditMoveDown}
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => handleMoveEditingEvent('down')}
+                        style={({ pressed }) => [
+                          styles.editOrderBtn,
+                          !canEditMoveDown ? styles.editBtnDisabled : null,
+                          pressed && canEditMoveDown ? styles.pressed : null,
+                        ]}
+                      >
+                        <ArrowDown
+                          size={13}
+                          strokeWidth={1.7}
+                          color={COLORS.ink}
+                        />
+                        <Text style={styles.editOrderBtnText}>下移</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.editModalFooter}>
+                  <Pressable
+                    testID="log-edit-delete-btn"
+                    accessibilityRole="button"
+                    hitSlop={HIT_SLOP_SM}
+                    onPress={handleDeleteEditingEvent}
+                    style={({ pressed }) => [
+                      styles.editDeleteBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Trash2
+                      size={14}
+                      strokeWidth={1.6}
+                      color={COLORS.crimson}
+                    />
+                    <Text style={styles.editDeleteBtnText}>删除</Text>
+                  </Pressable>
+
+                  <View style={styles.editModalFooterRight}>
+                    <Pressable
+                      testID="log-edit-cancel-btn"
+                      accessibilityRole="button"
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={handleCloseLogEditModal}
+                      style={({ pressed }) => [
+                        styles.editCancelBtn,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Text style={styles.editCancelBtnText}>取消</Text>
+                    </Pressable>
+
+                    <Pressable
+                      testID="log-edit-save-btn"
+                      accessibilityRole="button"
+                      disabled={editingDraftText.trim().length === 0}
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={handleSaveEditModal}
+                      style={({ pressed }) => [
+                        styles.editSaveBtn,
+                        editingDraftText.trim().length === 0
+                          ? styles.editBtnDisabled
+                          : null,
+                        pressed && editingDraftText.trim().length > 0
+                          ? styles.pressed
+                          : null,
+                      ]}
+                    >
+                      <Text style={styles.editSaveBtnText}>保存</Text>
                     </Pressable>
                   </View>
-                )}
+                </View>
               </View>
-            </ScrollView>
-          </View>
-        ) : null}
-      </HorologySheetMotion>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+      ) : null}
 
-      {/* Multi-Step Ability Action Sheet */}
+      {/* Unified Player Record Modal (Quick Abilities + Free Record + Seat Manage + Global Switch) */}
+      <PlayerRecordModal
+        visible={Boolean(selectedPlayer)}
+        match={match}
+        phase={latestPhase}
+        player={selectedPlayer}
+        allPlayers={timeline.latestPlayers}
+        liveStatusSync={liveStatusSync}
+        initialPhaseId={playerRecordPhaseId ?? latestPhase.id}
+        isBlind={isBlind}
+        onClose={closeSeatModal}
+        onCommitEvent={handleCommitStructuredEvent}
+        onUpdateMatch={handleUpdateMatch}
+        onOpenSeatManage={(seatId) => {
+          closeSeatModal();
+          setSeatManageTargetId(seatId);
+        }}
+        onSwitchToGlobal={(phaseId) => {
+          closeSeatModal();
+          openQuickLog('main', phaseId);
+        }}
+      />
+
+      {/* Multi-Step Ability Action Sheet (invoked from Storyteller / QuickLog) */}
       <AbilityActionSheet
         visible={Boolean(pendingAbility)}
         match={match}
-        phase={activePhase}
+        phase={pendingAbilityPhase}
         actor={pendingAbility?.actor ?? null}
         actorLabel={pendingAbility?.actorLabel}
         role={pendingAbility?.role ?? null}
         suggestion={pendingAbility?.suggestion ?? null}
         allPlayers={timeline.latestPlayers}
         liveStatusSync={liveStatusSync}
-        truthHint={
-          pendingAbility?.actor?.id === selectedPlayer?.id
-            ? selectedTruthHint
-            : null
-        }
         onClose={() => setPendingAbility(null)}
         onCommit={handleCommitAbilityAction}
       />
@@ -2299,38 +1795,45 @@ export function MatchGrimoireScreen({
         liveStatusSync={liveStatusSync}
         onClose={() => setSeatManageTargetId(null)}
         onChangeMatch={commitMatch}
-        onSelectSeat={(pid) => openSeatCard(pid)}
+        onSelectSeat={(pid) => {
+          setSeatManageTargetId(null);
+          openSeatModal(pid);
+        }}
       />
 
-      {/* Storyteller Action Menu */}
-      <StorytellerActionSheet
-        visible={storytellerSheetOpen}
+      {/* Global / Storyteller / Backfill Quick Log Modal */}
+      <QuickLogModal
+        visible={quickLogState.open}
         match={match}
-        phase={activePhase}
+        phase={quickLogTargetPhase}
         allPlayers={timeline.latestPlayers}
         liveStatusSync={liveStatusSync}
-        onClose={() => setStorytellerSheetOpen(false)}
+        initialSection={quickLogState.initialSection}
+        initialPhaseId={quickLogState.initialPhaseId ?? latestPhase.id}
+        onClose={() =>
+          setQuickLogState((prev) => ({ ...prev, open: false }))
+        }
         onCommitEvent={handleCommitStructuredEvent}
-        onLaunchAbilityAction={({ role, suggestion }) =>
+        onUpdateMatch={handleUpdateMatch}
+        onSetOutcome={handleSetOutcome}
+        onOpenRoleAbility={(seatId, phaseId) => {
+          setQuickLogState((prev) => ({ ...prev, open: false }));
+          openSeatModal(seatId, phaseId);
+        }}
+        onLaunchAbilityAction={({ role, suggestion, phaseId }) => {
+          setQuickLogState((prev) => ({ ...prev, open: false }));
           setPendingAbility({
             actor: null,
             actorLabel: '说书人',
             role,
             suggestion,
-          })
-        }
-        onOpenSeatManage={(pid) => setSeatManageTargetId(pid)}
-      />
-
-      {/* Quick Log 5-Tab Modal */}
-      <QuickLogModal
-        visible={quickLogOpen}
-        match={match}
-        phase={activePhase}
-        allPlayers={timeline.latestPlayers}
-        liveStatusSync={liveStatusSync}
-        onClose={() => setQuickLogOpen(false)}
-        onCommitEvent={handleCommitStructuredEvent}
+            phaseId,
+          });
+        }}
+        onOpenSeatManage={(playerId) => {
+          setQuickLogState((prev) => ({ ...prev, open: false }));
+          setSeatManageTargetId(playerId);
+        }}
       />
     </KeyboardAvoidingView>
   );
@@ -2715,7 +2218,7 @@ const styles = StyleSheet.create({
   drawerHeader: {
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.sm,
-    paddingBottom: SPACING.md,
+    paddingBottom: SPACING.sm,
     gap: SPACING.sm,
     borderTopLeftRadius: RADII.sm,
     borderTopRightRadius: RADII.sm,
@@ -2748,7 +2251,7 @@ const styles = StyleSheet.create({
   },
   snapBtn: {
     paddingHorizontal: SPACING.md,
-    minHeight: 36,
+    minHeight: 34,
     minWidth: 44,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2779,36 +2282,6 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
     fontVariant: ['tabular-nums'],
   },
-  phaseChipsRow: {
-    gap: SPACING.sm,
-    paddingVertical: 2,
-  },
-  phaseChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.md,
-    minHeight: 40,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
-  },
-  phaseChipActive: {
-    backgroundColor: COLORS.kleinTint,
-    borderColor: COLORS.klein,
-  },
-  phaseChipText: {
-    fontFamily: FONTS.body,
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.inkSecondary,
-  },
-  phaseChipTextActive: {
-    color: COLORS.klein,
-    fontWeight: '600',
-  },
   thumbActionBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2816,7 +2289,7 @@ const styles = StyleSheet.create({
   },
   thumbBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2843,7 +2316,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  // Open 1px Hairline Log Stream
+  // Linear Log Stream
   logStreamWrap: {
     flex: 1,
     backgroundColor: COLORS.surface,
@@ -2852,379 +2325,193 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   logScrollContent: {
-    paddingHorizontal: SPACING.md,
     paddingBottom: SPACING.xxl,
   },
-  emptyLogWrap: {
-    paddingVertical: SPACING.xl,
+
+  // Log Edit / Delete Modal (Constructivist Geometry)
+  editModalKeyboardWrap: {
+    flex: 1,
+  },
+  editModalBackdrop: {
+    flex: 1,
+    backgroundColor: COLORS.scrim,
+    justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: SPACING.lg,
   },
-  emptyLogText: {
-    fontFamily: FONTS.body,
-    fontSize: 13,
-    color: COLORS.inkSecondary,
+  editModalCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.sm,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    overflow: 'hidden',
   },
-  logOpenRow: {
+  editModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    gap: SPACING.sm,
-  },
-  logOpenRowBorder: {
+    backgroundColor: COLORS.canvas,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
   },
-  logTouchBox: {
-    gap: SPACING.xs,
+  editModalTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.ink,
   },
-  logMetaRow: {
-    flexDirection: 'row',
+  editModalCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.sm,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editModalBody: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.md,
     gap: SPACING.sm,
   },
-  logSeq: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.klein,
-    fontVariant: ['tabular-nums'],
-  },
-  logTime: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    color: COLORS.inkSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  logBodyText: {
+  editModalInput: {
+    minHeight: 84,
+    maxHeight: 160,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    color: COLORS.ink,
     fontFamily: FONTS.body,
     fontSize: 13,
     lineHeight: 20,
-    color: COLORS.ink,
+    textAlignVertical: 'top',
   },
-  logTokenBold: {
-    fontWeight: '600',
-  },
-  logActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  editPhaseChipRow: {
     gap: SPACING.sm,
-    marginTop: SPACING.xs,
+    paddingVertical: 2,
   },
-  logActionPill: {
-    flexDirection: 'row',
+  editPhaseChip: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.md,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.md,
-    minHeight: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
     borderColor: COLORS.hairline,
   },
-  logActionDisabled: {
-    opacity: 0.42,
+  editPhaseChipActive: {
+    backgroundColor: COLORS.kleinTint,
+    borderColor: COLORS.klein,
   },
-  logActionText: {
+  editPhaseChipText: {
     fontFamily: FONTS.body,
     fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.inkSecondary,
+  },
+  editPhaseChipTextActive: {
+    color: COLORS.klein,
+    fontWeight: '600',
+  },
+  editOrderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: SPACING.xs,
+  },
+  editOrderBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  editOrderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 34,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+  },
+  editOrderBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
     color: COLORS.ink,
   },
-  logDeletePill: {
-    borderColor: 'rgba(200, 29, 43, 0.36)',
-    backgroundColor: COLORS.crimsonTint,
-    marginLeft: 'auto',
+  editModalFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+    gap: SPACING.sm,
   },
-  logDeleteText: {
+  editModalFooterRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  editDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    minHeight: 40,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimsonTint,
+    borderWidth: 1,
+    borderColor: 'rgba(200, 29, 43, 0.42)',
+  },
+  editDeleteBtnText: {
     fontFamily: FONTS.body,
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.crimson,
   },
-  inlineEditBox: {
-    gap: SPACING.sm,
-    marginTop: SPACING.xs,
-  },
-  inlineEditInput: {
-    minHeight: 60,
+  editCancelBtn: {
+    minHeight: 40,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.ink,
-    color: COLORS.ink,
+    borderColor: COLORS.hairline,
+  },
+  editCancelBtnText: {
     fontFamily: FONTS.body,
-    fontSize: 13,
-    textAlignVertical: 'top',
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.inkSecondary,
   },
-  inlineEditBtns: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  inlineSaveBtn: {
-    paddingHorizontal: SPACING.lg,
+  editSaveBtn: {
     minHeight: 40,
+    paddingHorizontal: SPACING.lg,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.klein,
   },
-  inlineSaveText: {
+  editSaveBtnText: {
     fontFamily: FONTS.body,
     fontSize: 12,
     fontWeight: '600',
     color: '#FFFFFF',
   },
-  inlineCancelBtn: {
-    paddingHorizontal: SPACING.lg,
-    minHeight: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.canvas,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
-  },
-  inlineCancelText: {
-    fontFamily: FONTS.body,
-    fontSize: 12,
-    color: COLORS.inkSecondary,
-  },
-
-  // Role Action Overlay Sheet (sharp 0-2px architectural marble slab, 1.5px #0B0C10 entablature beam, zero soft shadow)
-  tarotOverlaySheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 420,
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: RADII.sm,
-    borderTopRightRadius: RADII.sm,
-    borderTopWidth: 1.5,
-    borderColor: COLORS.ink,
-    overflow: 'hidden',
-    zIndex: 25,
-  },
-  tarotCardInner: {
-    flex: 1,
-    backgroundColor: COLORS.surface,
-  },
-  tarotCardHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.hairline,
-  },
-  tarotHeadInfo: {
-    flex: 1,
-    gap: SPACING.xs,
-  },
-  tarotSeatTitle: {
-    fontFamily: FONTS.display,
-    fontSize: 17,
-    fontWeight: '600',
-    color: COLORS.ink,
-    fontVariant: ['tabular-nums'],
-  },
-  tarotRoleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  tarotRoleText: {
-    fontFamily: FONTS.body,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  tarotFactionMeta: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    color: COLORS.inkSecondary,
-  },
-  tarotHeadBtns: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  tarotAdjustTextBtn: {
-    minHeight: 44,
-    minWidth: 44,
-    paddingHorizontal: SPACING.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: RADII.sm,
-  },
-  tarotAdjustText: {
-    fontFamily: FONTS.body,
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.klein,
-  },
-  tarotCloseBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: RADII.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tarotCardScroll: {
-    flex: 1,
-  },
-  tarotCardScrollContent: {
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.lg,
-    gap: SPACING.md,
-  },
-  truthRailBlock: {
-    backgroundColor: COLORS.canvas,
-    borderRadius: RADII.xs,
-    borderLeftWidth: 2,
-    borderLeftColor: COLORS.klein,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    gap: SPACING.xs,
-  },
-  truthRailBlockWarn: {
-    borderLeftColor: COLORS.drunk,
-  },
-  truthRailLabel: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.klein,
-  },
-  truthSummary: {
-    fontFamily: FONTS.body,
-    fontSize: 13,
-    lineHeight: 19,
-    fontWeight: '500',
-    color: COLORS.ink,
-  },
-  truthDetail: {
-    fontFamily: FONTS.body,
-    fontSize: 12,
-    lineHeight: 18,
-    color: COLORS.inkSecondary,
-  },
-  truthWarning: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    lineHeight: 17,
-    fontWeight: '500',
-    color: COLORS.drunk,
-  },
-  statusToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  statusTogglePill: {
-    flex: 1,
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.canvas,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
-  },
-  statusToggleDot: {
-    width: 6,
-    height: 6,
-    borderRadius: RADII.xs,
-  },
-  statusToggleText: {
-    fontFamily: FONTS.body,
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.inkSecondary,
-  },
-  reminderStripRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
-  },
-  reminderBadgeChip: {
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.kleinTint,
-    borderWidth: 1,
-    borderColor: COLORS.kleinHairline,
-  },
-  reminderBadgeText: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    fontWeight: '500',
-    color: COLORS.klein,
-  },
-  quickSection: {
-    gap: SPACING.sm,
-  },
-  quickSectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  quickSectionCount: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    color: COLORS.inkSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  quickOpenList: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.hairline,
-  },
-  quickActionRow: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.md,
-    paddingVertical: SPACING.md,
-    paddingRight: SPACING.xs,
-  },
-  quickActionRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.hairline,
-  },
-  quickActionRowPrimary: {
-    backgroundColor: COLORS.kleinTint,
-  },
-  quickActionRail: {
-    width: 2,
-    height: 20,
-    borderRadius: RADII.xs,
-    backgroundColor: 'transparent',
-  },
-  quickActionRailPrimary: {
-    backgroundColor: COLORS.klein,
-  },
-  quickActionTexts: {
-    flex: 1,
-    gap: 2,
-  },
-  quickActionLabel: {
-    fontFamily: FONTS.body,
-    fontSize: 14,
-    fontWeight: '500',
-    color: COLORS.ink,
-  },
-  quickActionLabelPrimary: {
-    color: COLORS.klein,
-    fontWeight: '600',
-  },
-  quickActionHint: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    color: COLORS.inkSecondary,
+  editBtnDisabled: {
+    opacity: 0.4,
   },
   pressed: {
     opacity: 0.72,

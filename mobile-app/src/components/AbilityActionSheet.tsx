@@ -13,8 +13,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, Search, X } from 'lucide-react-native';
-import { buildCustomEffectSnippet } from '@/lib/abilitySuggestions';
 import {
+  buildCustomEffectSnippet,
   computeRoleTruthHint,
   localizeRoleName,
   officialRoleLibrary,

@@ -30,6 +30,7 @@ import {
   ScrollText,
   ShieldAlert,
   Upload,
+  X,
 } from 'lucide-react-native';
 import type { GroupBadgeTone } from '@/lib/accountContent';
 import {
@@ -64,6 +65,10 @@ import {
   reloadOtaUpdate,
   type OtaUpdateCheckResult,
 } from '../storage/mobileOtaUpdater';
+import {
+  useMobileSettings,
+  type IntroAnimationMode,
+} from '../storage/mobileSettingsStore';
 import {
   COLORS,
   FONTS,
@@ -239,6 +244,66 @@ function pickBackupFileOnWeb(): Promise<string | null> {
   });
 }
 
+const INTRO_MODE_OPTIONS: ReadonlyArray<{
+  value: IntroAnimationMode;
+  label: string;
+}> = [
+  { value: 'auto', label: '自动' },
+  { value: 'quick', label: '极速' },
+  { value: 'off', label: '关闭' },
+];
+
+interface SettingToggleRowProps {
+  testID: string;
+  title: string;
+  description: string;
+  value: boolean;
+  onToggle: () => void;
+  bordered?: boolean;
+}
+
+function SettingToggleRow({
+  testID,
+  title,
+  description,
+  value,
+  onToggle,
+  bordered = true,
+}: SettingToggleRowProps) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="switch"
+      accessibilityLabel={title}
+      accessibilityState={{ checked: value }}
+      onPress={onToggle}
+      style={({ pressed }) => [
+        styles.settingRow,
+        bordered ? styles.actionRowBorder : null,
+        pressed ? styles.rowPressed : null,
+      ]}
+    >
+      <View style={styles.settingRowMain}>
+        <Text style={styles.actionRowTitle}>{title}</Text>
+        <Text style={styles.actionRowMeta}>{description}</Text>
+      </View>
+      <View
+        style={[
+          styles.switchTrack,
+          value ? styles.switchTrackOn : styles.switchTrackOff,
+        ]}
+      >
+        <View
+          style={[
+            styles.switchThumb,
+            value ? styles.switchThumbOn : styles.switchThumbOff,
+          ]}
+        />
+      </View>
+    </Pressable>
+  );
+}
+
 export function ProfileSettingsScreen({
   totalStoredMatches,
   customScriptCount,
@@ -251,6 +316,7 @@ export function ProfileSettingsScreen({
 }: ProfileSettingsScreenProps) {
   const canResumeEditor = hasActiveMatch ?? totalStoredMatches > 0;
   const authSync = useAuthSync(authSyncStore);
+  const settings = useMobileSettings();
 
   // Auth form state & keyboard focus refs
   const [authMode, setAuthMode] = useState<AuthFormMode>('login');
@@ -419,7 +485,7 @@ export function ProfileSettingsScreen({
     setSyncActionError(null);
     try {
       if (authSync.authenticated) {
-        await authSyncStore.syncNow(mobileMatchStore);
+        await authSyncStore.syncNow(mobileMatchStore, { forceRestart: true });
       } else {
         await authSync.initialize();
       }
@@ -433,6 +499,47 @@ export function ProfileSettingsScreen({
         setPullRefreshing(false);
       }
     }
+  };
+
+  const handleCancelSync = () => {
+    triggerHaptic('selection');
+    setSyncActionError(null);
+    authSync.cancelSync();
+  };
+
+  const handleToggleHaptics = () => {
+    const next = !settings.hapticsEnabled;
+    void settings.update({ hapticsEnabled: next });
+    if (next) {
+      triggerHaptic('selection');
+    }
+  };
+
+  const handleTogglePreloadStats = () => {
+    triggerHaptic('selection');
+    void settings.update({
+      preloadStatsInBackground: !settings.preloadStatsInBackground,
+    });
+  };
+
+  const handleToggleAutoSync = () => {
+    triggerHaptic('selection');
+    const next = !settings.autoSyncEnabled;
+    authSync.setAutoSyncEnabled(next);
+    void settings.update({ autoSyncEnabled: next });
+  };
+
+  const handleTogglePeriodEnding = () => {
+    triggerHaptic('selection');
+    void settings.update({
+      defaultPeriodEnding: !settings.defaultPeriodEnding,
+    });
+  };
+
+  const handleSelectIntroMode = (mode: IntroAnimationMode) => {
+    if (settings.introAnimationMode === mode) return;
+    triggerHaptic('selection');
+    void settings.update({ introAnimationMode: mode });
   };
 
   const handleRequestLogout = () => {
@@ -913,8 +1020,38 @@ export function ProfileSettingsScreen({
                   {authSync.syncState === 'offline' &&
                   authSync.pendingChangesCount > 0
                     ? `离线暂存 ${authSync.pendingChangesCount} 项改动，恢复联网后自动同步`
-                    : '已开启自动同步，登录与改动将与网页端双向同步'}
+                    : settings.autoSyncEnabled
+                      ? '已开启自动同步，登录与改动将与网页端双向同步'
+                      : '已关闭自动同步，下拉刷新或点击立即同步可手动同步'}
                 </Text>
+
+                {authSync.syncState === 'syncing' ? (
+                  <View
+                    testID="profile-sync-progress-box"
+                    style={styles.syncProgressBox}
+                  >
+                    <Text
+                      testID="profile-sync-progress-text"
+                      style={styles.syncProgressText}
+                      numberOfLines={2}
+                    >
+                      {authSync.syncProgressText || '正在同步云端数据…'}
+                    </Text>
+                    <Pressable
+                      testID="profile-sync-cancel-btn"
+                      accessibilityRole="button"
+                      accessibilityLabel="取消同步"
+                      onPress={handleCancelSync}
+                      style={({ pressed }) => [
+                        styles.syncCancelBtn,
+                        pressed ? styles.rowPressed : null,
+                      ]}
+                    >
+                      <X size={13} strokeWidth={1.8} color={COLORS.crimson} />
+                      <Text style={styles.syncCancelBtnText}>取消同步</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
 
                 {authSync.lastSyncSummary ? (
                   <View
@@ -1213,7 +1350,90 @@ export function ProfileSettingsScreen({
           )}
         </View>
 
-        {/* Section 2: Common Tools */}
+        {/* Section 2: Preferences & Settings */}
+        <View testID="settings-section" style={styles.section}>
+          <SectionHeader title="设置" meta="偏好配置" />
+
+          <View style={styles.actionList}>
+            <SettingToggleRow
+              testID="setting-toggle-haptics"
+              title="触感振动反馈"
+              description="按钮与记录操作时提供轻触振动反馈（默认关闭）"
+              value={settings.hapticsEnabled}
+              onToggle={handleToggleHaptics}
+            />
+
+            <SettingToggleRow
+              testID="setting-toggle-preload-stats"
+              title="启动时后台预加载大榜"
+              description="进入应用后在后台预热全站大榜与个人统计"
+              value={settings.preloadStatsInBackground}
+              onToggle={handleTogglePreloadStats}
+            />
+
+            <SettingToggleRow
+              testID="setting-toggle-autosync"
+              title="自动云端同步"
+              description="登录、编辑对局或恢复联网时自动双向同步"
+              value={settings.autoSyncEnabled}
+              onToggle={handleToggleAutoSync}
+            />
+
+            <SettingToggleRow
+              testID="setting-toggle-period"
+              title="记录默认句号结尾"
+              description="添加复盘记录时默认勾选自动补全中文句号"
+              value={settings.defaultPeriodEnding}
+              onToggle={handleTogglePeriodEnding}
+            />
+
+            <View style={styles.settingSegmentBlock}>
+              <View style={styles.settingRowMain}>
+                <Text style={styles.actionRowTitle}>开场动画模式</Text>
+                <Text style={styles.actionRowMeta}>
+                  控制启动月蚀过场动画的播放速度
+                </Text>
+              </View>
+              <View
+                testID="setting-intro-mode"
+                accessibilityRole="radiogroup"
+                accessibilityLabel="开场动画模式"
+                style={styles.segmentRow}
+              >
+                {INTRO_MODE_OPTIONS.map((option, index) => {
+                  const selected = settings.introAnimationMode === option.value;
+                  const isLast = index === INTRO_MODE_OPTIONS.length - 1;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      testID={`setting-intro-mode-${option.value}`}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`开场动画：${option.label}`}
+                      accessibilityState={{ selected }}
+                      onPress={() => handleSelectIntroMode(option.value)}
+                      style={[
+                        styles.segmentBtn,
+                        !isLast ? styles.segmentBtnDivider : null,
+                        selected ? styles.segmentBtnActive : null,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.segmentBtnText,
+                          selected ? styles.segmentBtnTextActive : null,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* Section 3: Common Tools */}
         <View style={styles.section}>
           <SectionHeader title="常用工具" />
 
@@ -1949,6 +2169,43 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     gap: SPACING.xs,
   },
+  syncProgressBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.klein,
+    backgroundColor: COLORS.elevated,
+    borderRadius: RADII.xs,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+  },
+  syncProgressText: {
+    flex: 1,
+    fontFamily: FONTS.mono,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  syncCancelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    height: 30,
+    borderWidth: 1,
+    borderColor: COLORS.crimson,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surface,
+  },
+  syncCancelBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.crimson,
+  },
   syncSummaryText: {
     fontFamily: FONTS.mono,
     fontSize: 12,
@@ -2129,6 +2386,87 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.md,
     minHeight: 56,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    minHeight: 58,
+  },
+  settingRowMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  switchTrack: {
+    width: 44,
+    height: 24,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    padding: 3,
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  switchTrackOn: {
+    backgroundColor: COLORS.klein,
+    borderColor: COLORS.klein,
+    alignItems: 'flex-end',
+  },
+  switchTrackOff: {
+    backgroundColor: COLORS.elevated,
+    borderColor: COLORS.hairline,
+    alignItems: 'flex-start',
+  },
+  switchThumb: {
+    width: 16,
+    height: 16,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.surface,
+  },
+  switchThumbOn: {
+    borderWidth: 0,
+  },
+  switchThumbOff: {
+    borderWidth: 1,
+    borderColor: COLORS.inkMuted,
+  },
+  settingSegmentBlock: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    gap: SPACING.sm,
+  },
+  segmentRow: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.xs,
+    overflow: 'hidden',
+  },
+  segmentBtn: {
+    flex: 1,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+  },
+  segmentBtnDivider: {
+    borderRightWidth: 1,
+    borderRightColor: COLORS.hairline,
+  },
+  segmentBtnActive: {
+    backgroundColor: COLORS.klein,
+  },
+  segmentBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  segmentBtnTextActive: {
+    color: '#FFFFFF',
   },
   actionRowBorder: {
     borderBottomWidth: 1,

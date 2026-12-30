@@ -22,8 +22,6 @@ import Svg, {
 } from 'react-native-svg';
 import { LogIn, RefreshCw, Search, X } from 'lucide-react-native';
 import {
-  fetchGlobalStats,
-  fetchGlobalStatsTeaser,
   type GlobalStatsResponse,
   type GlobalStatsTeaserResponse,
   type MobileGlobalStatsTimeRange,
@@ -33,10 +31,22 @@ import {
   RoleMedallion,
   SectionHeader,
 } from '../components/TarotPrimitives';
+import type { MobileLocalStatsModel } from '../core/mobileLocalStats';
 import {
-  aggregateLocalMatchStatsAsync,
-  type MobileLocalStatsModel,
-} from '../core/mobileLocalStats';
+  buildGlobalStatsCacheKey,
+  buildLocalStatsCacheKey,
+  buildNonSampleIdsUpdatedAt,
+  clearAllStatsCaches,
+  getOrAggregateLocalStats,
+  getOrFetchGlobalStats,
+  getOrFetchGlobalTeaser,
+  invalidateGlobalStatsCache,
+  invalidateGlobalTeaserCache,
+  invalidateLocalStatsCache,
+  peekGlobalStats,
+  peekGlobalTeaser,
+  peekLocalStats,
+} from '../core/statsPreloadCache';
 import {
   officialRoleLibrary,
   type FactionId,
@@ -117,59 +127,7 @@ const INITIAL_GLOBAL_FETCH_STATE: GlobalStatsFetchState = {
   error: null,
 };
 
-const GLOBAL_STATS_CACHE_TTL_MS = 60_000;
-const GLOBAL_STATS_CACHE_MAX_ENTRIES = 8;
-const LOCAL_STATS_CACHE_MAX_ENTRIES = 6;
 const STATS_PAGE_SIZE = 30;
-
-interface GlobalStatsCacheEntry {
-  data: GlobalStatsResponse;
-  fetchedAt: number;
-}
-
-const globalStatsCache = new Map<string, GlobalStatsCacheEntry>();
-
-function getFreshGlobalStatsCache(key: string): GlobalStatsResponse | null {
-  const entry = globalStatsCache.get(key);
-  if (!entry) return null;
-  if (Date.now() - entry.fetchedAt >= GLOBAL_STATS_CACHE_TTL_MS) {
-    globalStatsCache.delete(key);
-    return null;
-  }
-  return entry.data;
-}
-
-function setGlobalStatsCacheEntry(
-  key: string,
-  data: GlobalStatsResponse,
-): void {
-  if (globalStatsCache.has(key)) {
-    globalStatsCache.delete(key);
-  }
-  globalStatsCache.set(key, { data, fetchedAt: Date.now() });
-  while (globalStatsCache.size > GLOBAL_STATS_CACHE_MAX_ENTRIES) {
-    const oldest = globalStatsCache.keys().next().value;
-    if (oldest === undefined) break;
-    globalStatsCache.delete(oldest);
-  }
-}
-
-const localStatsCache = new Map<string, MobileLocalStatsModel | null>();
-
-function setLocalStatsCacheEntry(
-  key: string,
-  value: MobileLocalStatsModel | null,
-): void {
-  if (localStatsCache.has(key)) {
-    localStatsCache.delete(key);
-  }
-  localStatsCache.set(key, value);
-  while (localStatsCache.size > LOCAL_STATS_CACHE_MAX_ENTRIES) {
-    const oldest = localStatsCache.keys().next().value;
-    if (oldest === undefined) break;
-    localStatsCache.delete(oldest);
-  }
-}
 
 const EMPTY_GLOBAL_ROWS: {
   scripts: LeaderboardScriptRow[];
@@ -735,7 +693,7 @@ export function StatsLeaderboardScreen({
   const prevAuthScopeKeyRef = useRef<string>(authScopeKey);
   const cacheKey =
     isLoggedIn && auth.user
-      ? `${auth.serverBaseUrl}::${auth.user.id}::${timeRange}`
+      ? buildGlobalStatsCacheKey(auth.serverBaseUrl, auth.user.id, timeRange)
       : null;
   const activeGlobalRequestKey =
     isLoggedIn && auth.sessionToken && cacheKey
@@ -750,12 +708,16 @@ export function StatsLeaderboardScreen({
   const hasOnlySampleSummaries =
     localSummaries.length > 0 && nonSampleSummaries.length === 0;
 
-  const localSummaryFingerprint = useMemo(
-    () =>
-      `${localReloadNonce}::${nonSampleSummaries.map((s) => `${s.id}:${s.updatedAt}`).join('|')}`,
-    [localReloadNonce, nonSampleSummaries],
+  const nonSampleIdsUpdatedAt = useMemo(
+    () => buildNonSampleIdsUpdatedAt(nonSampleSummaries),
+    [nonSampleSummaries],
   );
-  const localCacheKey = `${authScopeKey}::${localSummaryFingerprint}::${timeRange}`;
+  const localCacheKey = buildLocalStatsCacheKey(
+    authScopeKey,
+    localReloadNonce,
+    nonSampleIdsUpdatedAt,
+    timeRange,
+  );
 
   // Clear caches and reset fetch state on logout or user switch.
   useEffect(() => {
@@ -763,23 +725,23 @@ export function StatsLeaderboardScreen({
       return;
     }
     prevAuthScopeKeyRef.current = authScopeKey;
-    globalStatsCache.clear();
-    localStatsCache.clear();
+    clearAllStatsCaches();
     consumedRefreshNonceRef.current = 0;
     setGlobalFetchState(INITIAL_GLOBAL_FETCH_STATE);
+    setTeaserState({ nonce: -1, data: null });
     setLocalStatsState({ key: '', model: null });
     setLocalProgress({ key: '', done: 0, total: 0 });
     setGlobalPullRefreshNonce(0);
     setMinePullRefreshNonce(0);
   }, [authScopeKey]);
 
-  // Aggregate "我的统计" incrementally in time-sliced frame chunks ONLY while active.
+  // Aggregate "我的统计" incrementally via shared statsPreloadCache (0ms hit or attach to inflight prewarm).
   useEffect(() => {
     if (scopeTab !== 'mine' || nonSampleSummaries.length === 0) {
       return undefined;
     }
     if (
-      localStatsCache.has(localCacheKey) ||
+      peekLocalStats(localCacheKey) !== undefined ||
       localStatsState.key === localCacheKey
     ) {
       return undefined;
@@ -789,7 +751,8 @@ export function StatsLeaderboardScreen({
     const summaryIds = nonSampleSummaries.map((s) => s.id);
     const targetKey = localCacheKey;
 
-    void aggregateLocalMatchStatsAsync({
+    void getOrAggregateLocalStats({
+      cacheKey: targetKey,
       summaryIds,
       loadMatch: readMatchTransient,
       timeRange,
@@ -801,7 +764,6 @@ export function StatsLeaderboardScreen({
     })
       .then((model) => {
         if (cancelled) return;
-        setLocalStatsCacheEntry(targetKey, model);
         setLocalStatsState({ key: targetKey, model });
       })
       .catch(() => {
@@ -821,34 +783,36 @@ export function StatsLeaderboardScreen({
     timeRange,
   ]);
 
-  // Fetch live global stats when signed in (using 60s module cache keyed by timeRange), or real teaser when guest.
+  // Fetch live global stats via shared statsPreloadCache (0ms hit or inflight deduplication), or real teaser when guest.
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
 
-    if (activeGlobalRequestKey && auth.sessionToken && cacheKey) {
+    if (activeGlobalRequestKey && auth.sessionToken && auth.user && cacheKey) {
       const token = auth.sessionToken;
+      const userId = auth.user.id;
       const reqKey = activeGlobalRequestKey;
       const forceRefresh = refreshNonce > consumedRefreshNonceRef.current;
       if (forceRefresh) {
         consumedRefreshNonceRef.current = refreshNonce;
       }
 
-      if (!forceRefresh && getFreshGlobalStatsCache(cacheKey)) {
+      if (!forceRefresh && peekGlobalStats(cacheKey)) {
         return () => {
           active = false;
         };
       }
 
-      void fetchGlobalStats(
-        auth.serverBaseUrl,
+      void getOrFetchGlobalStats({
+        serverBaseUrl: auth.serverBaseUrl,
+        userId,
         token,
-        { timeRange, scope: 'all' },
-        { signal: controller.signal },
-      )
+        timeRange,
+        forceRefresh,
+        signal: controller.signal,
+      })
         .then((res) => {
           if (!active) return;
-          setGlobalStatsCacheEntry(cacheKey, res);
           setGlobalFetchState({
             requestKey: reqKey,
             data: res,
@@ -864,7 +828,8 @@ export function StatsLeaderboardScreen({
               err instanceof Error ? err.message : '无法获取全站实时统计',
           });
 
-          void fetchGlobalStatsTeaser(auth.serverBaseUrl, {
+          void getOrFetchGlobalTeaser({
+            serverBaseUrl: auth.serverBaseUrl,
             signal: controller.signal,
           })
             .then((teaserRes) => {
@@ -877,7 +842,20 @@ export function StatsLeaderboardScreen({
         });
     } else {
       const currentNonce = refreshNonce;
-      void fetchGlobalStatsTeaser(auth.serverBaseUrl, {
+      const forceRefresh = refreshNonce > consumedRefreshNonceRef.current;
+      if (forceRefresh) {
+        consumedRefreshNonceRef.current = refreshNonce;
+      }
+
+      if (!forceRefresh && peekGlobalTeaser(auth.serverBaseUrl)) {
+        return () => {
+          active = false;
+        };
+      }
+
+      void getOrFetchGlobalTeaser({
+        serverBaseUrl: auth.serverBaseUrl,
+        forceRefresh,
         signal: controller.signal,
       })
         .then((teaserRes) => {
@@ -902,41 +880,46 @@ export function StatsLeaderboardScreen({
     activeGlobalRequestKey,
     auth.serverBaseUrl,
     auth.sessionToken,
+    auth.user,
     cacheKey,
     refreshNonce,
     timeRange,
   ]);
 
-  const globalTeaser = teaserState.data;
+  const cachedTeaser = peekGlobalTeaser(auth.serverBaseUrl);
+  const globalTeaser =
+    teaserState.nonce === refreshNonce
+      ? (teaserState.data ?? cachedTeaser)
+      : (cachedTeaser ?? teaserState.data);
 
   const handleRefreshGlobal = useCallback(() => {
     triggerHaptic('selection');
     if (cacheKey) {
-      globalStatsCache.delete(cacheKey);
+      invalidateGlobalStatsCache(cacheKey);
     } else {
-      globalStatsCache.clear();
+      invalidateGlobalTeaserCache(auth.serverBaseUrl);
     }
     setRefreshNonce((n) => n + 1);
-  }, [cacheKey]);
+  }, [auth.serverBaseUrl, cacheKey]);
 
   const handlePullRefresh = useCallback(() => {
     triggerHaptic('selection');
     if (scopeTab === 'mine') {
-      localStatsCache.clear();
+      invalidateLocalStatsCache();
       const nextLocalNonce = localReloadNonce + 1;
       setMinePullRefreshNonce(nextLocalNonce);
       setLocalReloadNonce(nextLocalNonce);
       return;
     }
     if (cacheKey) {
-      globalStatsCache.delete(cacheKey);
+      invalidateGlobalStatsCache(cacheKey);
     } else {
-      globalStatsCache.clear();
+      invalidateGlobalTeaserCache(auth.serverBaseUrl);
     }
     const nextNonce = refreshNonce + 1;
     setGlobalPullRefreshNonce(nextNonce);
     setRefreshNonce(nextNonce);
-  }, [cacheKey, localReloadNonce, refreshNonce, scopeTab]);
+  }, [auth.serverBaseUrl, cacheKey, localReloadNonce, refreshNonce, scopeTab]);
 
   const handleChangeScopeTab = useCallback((next: StatsScopeTab) => {
     triggerHaptic('selection');
@@ -979,7 +962,7 @@ export function StatsLeaderboardScreen({
     setVisibleLimit(STATS_PAGE_SIZE);
   }, []);
 
-  const cachedDataForUser = cacheKey ? getFreshGlobalStatsCache(cacheKey) : null;
+  const cachedDataForUser = cacheKey ? peekGlobalStats(cacheKey) : null;
   const globalReadyForCurrent =
     activeGlobalRequestKey !== null &&
     globalFetchState.requestKey === activeGlobalRequestKey;
@@ -992,7 +975,8 @@ export function StatsLeaderboardScreen({
     !cachedDataForUser;
   const globalError = globalReadyForCurrent ? globalFetchState.error : null;
 
-  const hasCachedLocal = localStatsCache.has(localCacheKey);
+  const cachedLocal = peekLocalStats(localCacheKey);
+  const hasCachedLocal = cachedLocal !== undefined;
   const localStatsLoading =
     scopeTab === 'mine' &&
     nonSampleSummaries.length > 0 &&
@@ -1013,7 +997,7 @@ export function StatsLeaderboardScreen({
     nonSampleSummaries.length === 0
       ? null
       : hasCachedLocal
-        ? (localStatsCache.get(localCacheKey) ?? null)
+        ? cachedLocal
         : localStatsState.key === localCacheKey
           ? localStatsState.model
           : null;

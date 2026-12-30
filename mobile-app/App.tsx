@@ -33,6 +33,12 @@ import {
   parseMobileDeepLink,
   type MobileDeepLinkTarget,
 } from './src/core/deepLinks';
+import {
+  buildNonSampleIdsUpdatedAt,
+  cancelLocalPrewarm,
+  clearAllStatsCaches,
+  prewarmStatsInBackground,
+} from './src/core/statsPreloadCache';
 import type {
   Match,
   SavedCustomScript,
@@ -71,6 +77,10 @@ import { StatsLeaderboardScreen } from './src/screens/StatsLeaderboardScreen';
 import { ProfileSettingsScreen } from './src/screens/ProfileSettingsScreen';
 import { authSyncStore, useAuthSync } from './src/storage/authSyncStore';
 import { mobileMatchStore, useMobileMatches } from './src/storage/matchStore';
+import {
+  mobileSettingsStore,
+  useMobileSettings,
+} from './src/storage/mobileSettingsStore';
 import { COLORS, FONTS, RADII, SPACING } from './src/theme/gothicTarot';
 
 type AppRoute =
@@ -274,9 +284,16 @@ function MobileAppShell({
   const insets = useSafeAreaInsets();
   const initialLocation = useMemo(() => readInitialStateFromLocation(), []);
   const reducedMotion = useReducedMotionPref();
-  const { summaries, customScripts, activeMatchId, getMatch } =
-    useMobileMatches(mobileMatchStore);
+  const {
+    summaries,
+    customScripts,
+    activeMatchId,
+    initialized: matchesInitialized,
+    getMatch,
+    readMatchTransient,
+  } = useMobileMatches(mobileMatchStore);
   const authSync = useAuthSync(authSyncStore);
+  const settings = useMobileSettings(mobileSettingsStore);
   const authInitPromiseRef = useRef<Promise<unknown> | null>(null);
   const deepLinkSeqRef = useRef<number>(0);
   const openMatchSeqRef = useRef<number>(0);
@@ -295,6 +312,16 @@ function MobileAppShell({
     }
     await authInitPromiseRef.current;
   }, []);
+
+  useEffect(() => {
+    void mobileSettingsStore.initialize().catch(() => {
+      // Fallback to default settings if preference read fails transiently.
+    });
+  }, []);
+
+  useEffect(() => {
+    authSyncStore.setAutoSyncEnabled(settings.autoSyncEnabled);
+  }, [settings.autoSyncEnabled]);
 
   useEffect(() => {
     void ensureAuthReady().catch(() => {
@@ -356,14 +383,106 @@ function MobileAppShell({
   const effectiveIntroMode: HorologyIntroMode =
     initialLocation.forcedIntroProgress !== null
       ? 'full'
-      : reducedMotion
+      : forceSkipIntro || reducedMotion || initialLocation.skipIntro
         ? 'instant'
-        : introMode;
+        : initialLocation.forceIntroFull
+          ? 'full'
+          : settings.introAnimationMode === 'off'
+            ? 'instant'
+            : settings.introAnimationMode === 'quick'
+              ? 'quick'
+              : introMode;
   const [introVisible, setIntroVisible] = useState<boolean>(
     () =>
       !forceSkipIntro &&
       (initialLocation.forcedIntroProgress !== null || introMode !== 'instant'),
   );
+
+  const isSignedInForStats = Boolean(authSync.user && authSync.sessionToken);
+  const statsAuthScopeKey =
+    isSignedInForStats && authSync.user
+      ? `${authSync.serverBaseUrl}::${authSync.user.id}`
+      : 'guest';
+  const prevStatsAuthScopeRef = useRef<string | null>(null);
+
+  const nonSampleSummaries = useMemo(
+    () => summaries.filter((s) => !s.isSample),
+    [summaries],
+  );
+  const nonSampleIdsUpdatedAt = useMemo(
+    () => buildNonSampleIdsUpdatedAt(nonSampleSummaries),
+    [nonSampleSummaries],
+  );
+  const nonSampleSummaryIds = useMemo(
+    () => nonSampleSummaries.map((s) => s.id),
+    [nonSampleSummaries],
+  );
+
+  useEffect(() => {
+    if (!authSync.initialized) {
+      return;
+    }
+    if (
+      prevStatsAuthScopeRef.current !== null &&
+      prevStatsAuthScopeRef.current !== statsAuthScopeKey
+    ) {
+      clearAllStatsCaches();
+      cancelLocalPrewarm();
+    }
+    prevStatsAuthScopeRef.current = statsAuthScopeKey;
+  }, [authSync.initialized, statsAuthScopeKey]);
+
+  useEffect(() => {
+    if (settings.initialized && !settings.preloadStatsInBackground) {
+      cancelLocalPrewarm();
+    }
+  }, [settings.initialized, settings.preloadStatsInBackground]);
+
+  useEffect(() => {
+    if (
+      introVisible ||
+      !authSync.initialized ||
+      !settings.initialized ||
+      !settings.preloadStatsInBackground
+    ) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      void prewarmStatsInBackground({
+        serverBaseUrl: authSync.serverBaseUrl,
+        userId: authSync.user?.id ?? null,
+        token: authSync.sessionToken ?? null,
+        timeRange: 'all',
+        local: matchesInitialized
+          ? {
+              authScopeKey: statsAuthScopeKey,
+              localReloadNonce: 0,
+              nonSampleIdsUpdatedAt,
+              summaryIds: nonSampleSummaryIds,
+              loadMatch: readMatchTransient,
+            }
+          : null,
+      });
+    }, 180);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [
+    authSync.initialized,
+    authSync.serverBaseUrl,
+    authSync.sessionToken,
+    authSync.user?.id,
+    introVisible,
+    matchesInitialized,
+    nonSampleIdsUpdatedAt,
+    nonSampleSummaryIds,
+    readMatchTransient,
+    settings.initialized,
+    settings.preloadStatsInBackground,
+    statsAuthScopeKey,
+  ]);
 
   const isDirectWebPreviewMatchRoute =
     Platform.OS === 'web' &&
@@ -402,6 +521,9 @@ function MobileAppShell({
 
   useEffect(() => {
     return mobileMatchStore.onMutation((event) => {
+      if (event.kind === 'match-saved' || event.kind === 'match-deleted') {
+        cancelLocalPrewarm();
+      }
       if (event.kind !== 'match-deleted') return;
       const deletedId = event.id;
       setActiveMatch((prev) => (prev?.id === deletedId ? null : prev));

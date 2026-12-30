@@ -20,6 +20,8 @@ import {
 import {
   CACHED_USER_PREF_KEY,
   SESSION_TOKEN_SECRET_KEY,
+  SYNC_CURSOR_PREF_KEY,
+  SYNC_UPLOAD_CONCURRENCY,
   createAuthSyncStore,
 } from './authSyncStore';
 import { createMobileMatchStore } from './matchStore';
@@ -2073,6 +2075,495 @@ describe('authSyncStore', () => {
 
     expect(getMatchSpy).not.toHaveBeenCalled();
     expect(transientSpy).toHaveBeenCalledTimes(6);
+    store.dispose();
+  });
+
+  it('persists incremental ?since= cursor and skips readMatchTransient for untouched matches on subsequent syncs', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_inc_152');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    // Seed 24 synced cloud matches on first full bootstrap.
+    const initialCloudMatches = Array.from({ length: 24 }, (_, idx) =>
+      makeTestMatch({
+        id: `inc-m-${idx + 1}`,
+        title: `增量测试局 ${idx + 1}`,
+        updatedAt: `2026-04-10T00:${String(idx).padStart(2, '0')}:00.000Z`,
+      }),
+    );
+
+    const seenBootstrapUrls: string[] = [];
+    const pushedIds: string[] = [];
+    let syncPhase: 'initial' | 'noop' | 'dirty-one' = 'initial';
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        seenBootstrapUrls.push(url);
+        if (syncPhase === 'initial') {
+          return jsonResponse({
+            incremental: false,
+            hasCloudData: true,
+            cursor: '2026-04-10T10:00:00.000Z',
+            serverTime: '2026-04-10T10:00:00.000Z',
+            trashCount: 0,
+            usage: EMPTY_USAGE,
+            matches: initialCloudMatches.map((m) => ({
+              clientId: m.id,
+              version: 1,
+              serverUpdatedAt: m.updatedAt,
+              deletedAt: null,
+              match: m,
+            })),
+            scripts: [],
+            preferences: null,
+          });
+        }
+        return jsonResponse({
+          incremental: true,
+          hasCloudData: true,
+          cursor:
+            syncPhase === 'noop'
+              ? '2026-04-10T10:05:00.000Z'
+              : '2026-04-10T10:10:00.000Z',
+          serverTime:
+            syncPhase === 'noop'
+              ? '2026-04-10T10:05:00.000Z'
+              : '2026-04-10T10:10:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { match: Match };
+        pushedIds.push(body.match.id);
+        return jsonResponse({
+          ok: true,
+          clientId: body.match.id,
+          version: 2,
+          serverUpdatedAt: '2026-04-10T10:10:05.000Z',
+          created: false,
+          deduped: false,
+          usage: EMPTY_USAGE,
+        });
+      }
+      if (url.endsWith('/api/auth/logout')) {
+        return jsonResponse({ authenticated: false });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store.initialize();
+
+    // 1. Initial full bootstrap (no since).
+    await store.syncNow(matchStore);
+    expect(seenBootstrapUrls[0]).not.toContain('since=');
+    expect(await db.getPreference(SYNC_CURSOR_PREF_KEY)).toBe(
+      '2026-04-10T10:00:00.000Z',
+    );
+
+    // 2. Incremental no-op sync: sends ?since= and reads ZERO local matches from SQLite!
+    const transientSpy = vi.spyOn(matchStore, 'readMatchTransient');
+    syncPhase = 'noop';
+    await store.syncNow(matchStore);
+    expect(seenBootstrapUrls[1]).toContain(
+      'since=2026-04-10T10%3A00%3A00.000Z',
+    );
+    expect(transientSpy).not.toHaveBeenCalled();
+    expect(pushedIds).toEqual([]);
+    expect(await db.getPreference(SYNC_CURSOR_PREF_KEY)).toBe(
+      '2026-04-10T10:05:00.000Z',
+    );
+
+    // 3. Edit just 1 match -> incremental sync reads ONLY that 1 match and pushes ONLY it.
+    syncPhase = 'dirty-one';
+    const edited = {
+      ...initialCloudMatches[7]!,
+      title: '单局增量修改',
+      updatedAt: '2026-04-10T10:08:00.000Z',
+    };
+    await matchStore.saveMatch(edited);
+    transientSpy.mockClear();
+    await store.syncNow(matchStore);
+    expect(seenBootstrapUrls[2]).toContain(
+      'since=2026-04-10T10%3A05%3A00.000Z',
+    );
+    expect(transientSpy).toHaveBeenCalledTimes(1);
+    expect(transientSpy).toHaveBeenCalledWith('inc-m-8');
+    expect(pushedIds).toEqual(['inc-m-8']);
+
+    // 4. forceFull: true omits ?since= and scans all local matches.
+    transientSpy.mockClear();
+    await store.syncNow(matchStore, { forceFull: true });
+    expect(seenBootstrapUrls[3]).not.toContain('since=');
+    expect(transientSpy).toHaveBeenCalledTimes(24);
+
+    // 5. Logout clears persisted cursor.
+    await store.logout();
+    expect(await db.getPreference(SYNC_CURSOR_PREF_KEY)).toBeNull();
+    store.dispose();
+  });
+
+  it('uploads dirty matches with bounded concurrency (pool size 4) and reports syncProgressText', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_pool_4');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    for (let i = 0; i < 10; i += 1) {
+      await matchStore.saveMatch(
+        makeTestMatch({
+          id: `pool-m-${i + 1}`,
+          title: `并发上传局 ${i + 1}`,
+          updatedAt: `2026-04-11T00:${String(i).padStart(2, '0')}:00.000Z`,
+        }),
+      );
+    }
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const observedProgress: string[] = [];
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-04-11T01:00:00.000Z',
+          serverTime: '2026-04-11T01:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      if (init?.method === 'PUT') {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        const body = JSON.parse(String(init.body)) as { match: Match };
+        await new Promise((r) => setTimeout(r, 20));
+        inFlight -= 1;
+        return jsonResponse({
+          ok: true,
+          clientId: body.match.id,
+          version: 1,
+          serverUpdatedAt: '2026-04-11T01:00:01.000Z',
+          created: true,
+          deduped: false,
+          usage: EMPTY_USAGE,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    const unsub = store.subscribe(() => {
+      const text = store.getSnapshot().syncProgressText;
+      if (text) observedProgress.push(text);
+    });
+
+    await store.initialize();
+    const summary = await store.syncNow(matchStore);
+
+    expect(summary?.pushedMatches).toBe(10);
+    expect(maxInFlight).toBeLessThanOrEqual(SYNC_UPLOAD_CONCURRENCY);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(observedProgress.some((t) => t.includes('上传变动'))).toBe(true);
+    expect(store.getSnapshot().syncProgressText).toBeNull();
+    unsub();
+    store.dispose();
+  });
+
+  it('recovers from a hung sync via forceRestart: true, cancelSync(), and stall watchdog', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_recover');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    let bootstrapAttempt = 0;
+    let firstAborted = false;
+    let secondAborted = false;
+    let firstStarted!: () => void;
+    let secondStarted!: () => void;
+    const firstStartedPromise = new Promise<void>((r) => {
+      firstStarted = r;
+    });
+    const secondStartedPromise = new Promise<void>((r) => {
+      secondStarted = r;
+    });
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        bootstrapAttempt += 1;
+        if (bootstrapAttempt === 1) {
+          init?.signal?.addEventListener('abort', () => {
+            firstAborted = true;
+          });
+          firstStarted();
+          // Intentionally hang forever without rejecting even after abort!
+          return new Promise<Response>(() => {});
+        }
+        if (bootstrapAttempt === 2) {
+          init?.signal?.addEventListener('abort', () => {
+            secondAborted = true;
+          });
+          secondStarted();
+          return new Promise<Response>(() => {});
+        }
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-04-12T00:00:00.000Z',
+          serverTime: '2026-04-12T00:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+      stallWatchdogMs: 120,
+    });
+    await store.initialize();
+
+    // Case A: cancelSync() interrupts hung sync #1 and returns to idle cleanly.
+    const hung1 = store.syncNow(matchStore);
+    await firstStartedPromise;
+    expect(store.getSnapshot().syncState).toBe('syncing');
+    store.cancelSync();
+    expect(await hung1).toBeNull();
+    expect(firstAborted).toBe(true);
+    expect(store.getSnapshot().syncState).toBe('idle');
+    expect(store.getSnapshot().syncProgressText).toBeNull();
+
+    // Case B: forceRestart: true aborts hung sync #2 and completes sync #3 cleanly.
+    const hung2 = store.syncNow(matchStore);
+    await secondStartedPromise;
+    expect(store.getSnapshot().syncState).toBe('syncing');
+
+    const recoveredSummary = await store.syncNow(matchStore, {
+      forceRestart: true,
+    });
+    expect(await hung2).toBeNull();
+    expect(secondAborted).toBe(true);
+    expect(recoveredSummary).not.toBeNull();
+    expect(store.getSnapshot().syncState).toBe('synced');
+    expect(store.getSnapshot().syncProgressText).toBeNull();
+    store.dispose();
+
+    // Case C: Stall watchdog automatically aborts a hung sync after stallWatchdogMs.
+    let thirdAborted = false;
+    const stallFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      init?.signal?.addEventListener('abort', () => {
+        thirdAborted = true;
+      });
+      return new Promise<Response>(() => {});
+    });
+
+    const watchdogStore = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: stallFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+      stallWatchdogMs: 50,
+    });
+    await watchdogStore.initialize();
+
+    const stalledResult = await watchdogStore.syncNow(matchStore);
+    expect(stalledResult).toBeNull();
+    expect(thirdAborted).toBe(true);
+    expect(watchdogStore.getSnapshot().syncState).toBe('offline');
+    expect(watchdogStore.getSnapshot().syncProgressText).toBeNull();
+    watchdogStore.dispose();
+  });
+
+  it('respects setAutoSyncEnabled(false) and re-enables with setAutoSyncEnabled(true)', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_autosync_toggle');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    let bootstrapCalls = 0;
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        bootstrapCalls += 1;
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-04-12T02:00:00.000Z',
+          serverTime: '2026-04-12T02:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { match: Match };
+        return jsonResponse({
+          ok: true,
+          clientId: body.match.id,
+          version: 1,
+          serverUpdatedAt: '2026-04-12T02:00:01.000Z',
+          created: true,
+          deduped: false,
+          usage: EMPTY_USAGE,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: true,
+      autoSyncDebounceMs: 25,
+    });
+    await store.initialize();
+    await vi.waitFor(() => expect(bootstrapCalls).toBe(1));
+
+    // Turn autoSync OFF -> saving a match must NOT trigger background sync.
+    store.setAutoSyncEnabled(false);
+    await matchStore.saveMatch(
+      makeTestMatch({
+        id: 'autosync-off-m1',
+        title: '关闭自动同步后修改',
+        updatedAt: '2026-04-12T02:01:00.000Z',
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    expect(bootstrapCalls).toBe(1);
+    await store.syncOnReconnect();
+    expect(bootstrapCalls).toBe(1);
+
+    // Turn autoSync back ON -> reconnect triggers sync.
+    store.setAutoSyncEnabled(true);
+    await store.syncOnReconnect();
+    expect(bootstrapCalls).toBe(2);
     store.dispose();
   });
 });

@@ -197,21 +197,6 @@ interface TimelineGroup {
   entries: PlazaTimelineEntryView[];
 }
 
-const ROMAN_NUMERALS = [
-  'I',
-  'II',
-  'III',
-  'IV',
-  'V',
-  'VI',
-  'VII',
-  'VIII',
-  'IX',
-  'X',
-  'XI',
-  'XII',
-] as const;
-
 const OFFICIAL_SCRIPT_NAMES = new Set<string>([
   '暗流涌动',
   '梦殒春宵',
@@ -1109,11 +1094,7 @@ export function PublicPlazaScreen({
     );
   };
 
-  const renderExpandedStoryteller = (
-    storyteller: PlazaStorytellerView,
-    index: number,
-  ) => {
-    const numeral = ROMAN_NUMERALS[index] ?? String(index + 1);
+  const renderExpandedStoryteller = (storyteller: PlazaStorytellerView) => {
     return (
       <View
         key={storyteller.id}
@@ -1128,9 +1109,6 @@ export function PublicPlazaScreen({
         >
           <View style={styles.expandedTitleRow}>
             <View style={styles.expandedNameGroup}>
-              <View style={styles.numeralStampActive}>
-                <Text style={styles.expandedNumeral}>{numeral}</Text>
-              </View>
               <Text style={styles.expandedName} numberOfLines={1}>
                 {storyteller.displayName}
               </Text>
@@ -1239,11 +1217,8 @@ export function PublicPlazaScreen({
 
   const renderCollapsedRow = (
     storyteller: PlazaStorytellerView,
-    index: number,
     needsTopDivider: boolean,
   ) => {
-    const numeral = ROMAN_NUMERALS[index] ?? String(index + 1);
-
     return (
       <Pressable
         key={storyteller.id}
@@ -1257,10 +1232,6 @@ export function PublicPlazaScreen({
           pressed ? styles.rowPressed : null,
         ]}
       >
-        <View style={styles.numeralStamp}>
-          <Text style={styles.collapsedNumeral}>{numeral}</Text>
-        </View>
-
         <View style={styles.collapsedCenter}>
           <View style={styles.collapsedTopRow}>
             <Text style={styles.collapsedName} numberOfLines={1}>
@@ -1792,14 +1763,13 @@ export function PublicPlazaScreen({
                     .slice(0, visibleLimit)
                     .map((storyteller, idx) => {
                       if (storyteller.id === effectiveExpandedId) {
-                        return renderExpandedStoryteller(storyteller, idx);
+                        return renderExpandedStoryteller(storyteller);
                       }
                       const prev = filteredStorytellers[idx - 1];
                       const prevWasExpanded =
                         prev !== undefined && prev.id === effectiveExpandedId;
                       return renderCollapsedRow(
                         storyteller,
-                        idx,
                         idx > 0 && !prevWasExpanded,
                       );
                     })}
@@ -2110,22 +2080,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
   },
-  numeralStampActive: {
-    minWidth: 24,
-    height: 24,
-    paddingHorizontal: SPACING.xs,
-    borderRadius: RADII.xs,
-    backgroundColor: COLORS.klein,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  expandedNumeral: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    color: '#FFFFFF',
-  },
   expandedName: {
     ...TYPOGRAPHY.cardTitle,
     color: COLORS.ink,
@@ -2143,7 +2097,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: SPACING.xs,
-    paddingLeft: 32,
   },
   expandedScripts: {
     fontFamily: FONTS.body,
@@ -2286,25 +2239,6 @@ const styles = StyleSheet.create({
   collapsedRowDivider: {
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
-  },
-  numeralStamp: {
-    minWidth: 24,
-    height: 24,
-    paddingHorizontal: SPACING.xs,
-    borderRadius: RADII.xs,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  collapsedNumeral: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-    color: COLORS.ink,
-    textAlign: 'center',
   },
   collapsedCenter: {
     flex: 1,

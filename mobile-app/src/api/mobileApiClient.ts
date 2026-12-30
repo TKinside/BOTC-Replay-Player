@@ -37,7 +37,8 @@ export interface MobileApiRequestOptions {
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
-const SYNC_REQUEST_TIMEOUT_MS = 30_000;
+export const SYNC_BOOTSTRAP_TIMEOUT_MS = 45_000;
+export const SYNC_REQUEST_TIMEOUT_MS = 25_000;
 
 export interface MobileCapabilitiesResponse {
   available: boolean;
@@ -462,13 +463,57 @@ function buildApiUrl(baseUrl: string, path: string): string {
   return `${normalizedBase}${normalizedPath}`;
 }
 
-async function readJsonSafe(res: Response): Promise<unknown> {
+function createAbortError(): Error {
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+async function readJsonSafe(
+  res: Response,
+  signal?: AbortSignal,
+): Promise<unknown> {
   const ct = res.headers.get('content-type') ?? '';
   if (!ct.toLowerCase().includes('application/json')) return null;
-  try {
-    return await res.json();
-  } catch {
+
+  if (!signal) {
+    try {
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  if (signal.aborted) {
+    throw createAbortError();
+  }
+
+  let onAbort: (() => void) | null = null;
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      reject(createAbortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+
+  let abortedDuringParse = false;
+  const jsonPromise = res.json().catch(() => {
+    if (signal.aborted) {
+      abortedDuringParse = true;
+    }
     return null;
+  });
+
+  try {
+    const parsed = await Promise.race([jsonPromise, abortPromise]);
+    if (abortedDuringParse || signal.aborted) {
+      throw createAbortError();
+    }
+    return parsed;
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener('abort', onAbort);
+    }
   }
 }
 
@@ -564,6 +609,7 @@ async function mobileRequest<T>(params: InternalRequestParams): Promise<T> {
   }, timeoutMs);
 
   let res: Response;
+  let data: unknown;
   try {
     res = await fetchFn(url, {
       method,
@@ -571,6 +617,7 @@ async function mobileRequest<T>(params: InternalRequestParams): Promise<T> {
       ...(serializedBody !== undefined ? { body: serializedBody } : {}),
       signal: controller.signal,
     });
+    data = await readJsonSafe(res, controller.signal);
   } catch (err) {
     if (timedOut && !externalSignal?.aborted) {
       throw new MobileApiError(
@@ -588,8 +635,6 @@ async function mobileRequest<T>(params: InternalRequestParams): Promise<T> {
       externalSignal.removeEventListener('abort', handleExternalAbort);
     }
   }
-
-  const data = await readJsonSafe(res);
 
   if (res.status === 409 && typeof data === 'object' && data !== null) {
     const obj = data as {
@@ -864,10 +909,14 @@ export async function fetchSyncBootstrap(
   options?: MobileApiRequestOptions,
 ): Promise<SyncBootstrapResponse> {
   const entries: Array<readonly [string, string]> = [];
-  if (since && since.trim().length > 0) {
+  const isIncremental = Boolean(since && since.trim().length > 0);
+  if (isIncremental && since) {
     entries.push(['since', since.trim()]);
   }
   entries.push(['dedupeScripts', '1']);
+  const defaultTimeoutMs = isIncremental
+    ? SYNC_REQUEST_TIMEOUT_MS
+    : SYNC_BOOTSTRAP_TIMEOUT_MS;
   const raw = await mobileRequest<RawSyncBootstrapResponse>({
     baseUrl,
     path: `/api/sync/bootstrap?${buildQueryString(entries)}`,
@@ -875,7 +924,7 @@ export async function fetchSyncBootstrap(
     token,
     options: {
       ...options,
-      timeoutMs: options?.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
+      timeoutMs: options?.timeoutMs ?? defaultTimeoutMs,
     },
   });
   return hydrateDedupedBootstrap(raw);
@@ -918,7 +967,10 @@ export function deleteCloudMatch(
     path: `/api/sync/matches/${encodeURIComponent(clientId)}`,
     method: 'DELETE',
     token,
-    options,
+    options: {
+      ...options,
+      timeoutMs: options?.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
+    },
   });
 }
 
@@ -958,7 +1010,10 @@ export function deleteCloudScript(
     path: `/api/sync/scripts/${encodeURIComponent(clientId)}`,
     method: 'DELETE',
     token,
-    options,
+    options: {
+      ...options,
+      timeoutMs: options?.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
+    },
   });
 }
 
