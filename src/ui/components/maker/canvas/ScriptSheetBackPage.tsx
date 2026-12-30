@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
+import { resolveSheetFrameLayout } from '@/lib/maker/frameLayout'
 import {
   buildProceduralPatternCss,
   getMakerTheme,
@@ -17,6 +18,7 @@ import {
 } from '@/lib/maker/types'
 import { IconClocktowerEmblem } from '../MakerIcons'
 import { SheetFrameOverlay } from './SheetFrameOverlay'
+import { SheetFullFrameLayer } from './SheetFullFrameLayer'
 import { TitleWordArtSvg } from './TitleWordArtSvg'
 
 export interface ScriptSheetBackPageProps {
@@ -39,6 +41,7 @@ export function ScriptSheetBackPage({
   const design = hydrateMakerDesign(draft.design)
   const theme = getMakerTheme(design.themeId)
   const dims = resolveCanvasDimensions(design.layout)
+  const frameLayout = resolveSheetFrameLayout(design, dims)
   const backBgSrc = design.customImages.backBgUrl || resolveThemeImageUrl(theme)
   const isCustomBackBg = Boolean(design.customImages.backBgUrl)
   const paperBg = design.paperBgColor || theme.paperBgColor
@@ -150,6 +153,23 @@ export function ScriptSheetBackPage({
 
       {design.ornament.applyToBack
         ? (() => {
+            if (frameLayout.effective.kind === 'frame') {
+              return (
+                <SheetFullFrameLayer
+                  frameId={frameLayout.effective.frameId}
+                  imageUrl={frameLayout.effective.url}
+                  thickness={frameLayout.effective.thickness}
+                  opacity={frameLayout.effective.opacity}
+                  sheetWidthPx={dims.widthPx}
+                  sheetHeightPx={dims.heightPx}
+                  baseSafeInset={frameLayout.effective.baseSafeInset}
+                  zIndex={6}
+                />
+              )
+            }
+            if (frameLayout.effective.kind === 'none') {
+              return null
+            }
             const defOrn = resolveThemeDefaultOrnament(theme, Boolean(backBgSrc))
             const cornerId = design.ornament.cornerId === 'auto' ? defOrn.cornerId : design.ornament.cornerId
             const borderLine = design.ornament.borderLine === 'auto' ? defOrn.borderLine : design.ornament.borderLine

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { tokenizeAbilityText, type AbilityTextTone } from '@/lib/maker/abilityMarkup'
 import { computeAutoFitMetrics, splitRolesIntoColumns } from '@/lib/maker/autoFit'
+import { resolveSheetFrameLayout } from '@/lib/maker/frameLayout'
 import { computeNightOrderStrips, type NightOrderEntry } from '@/lib/maker/nightOrder'
 import {
   buildProceduralPatternCss,
@@ -46,6 +47,7 @@ import {
   IconSunDawn,
 } from '../MakerIcons'
 import { SheetFrameOverlay } from './SheetFrameOverlay'
+import { SheetFullFrameLayer } from './SheetFullFrameLayer'
 import { TitleWordArtSvg } from './TitleWordArtSvg'
 
 const TEAM_LABELS_ZH: Readonly<Record<MakerRoleTeam, string>> = {
@@ -393,7 +395,7 @@ function NightStripColumn({
     <button
       type="button"
       data-testid={`maker-night-strip-${side}`}
-      onClick={onSelect}
+      onClick={onSelect ? (e) => { e.stopPropagation(); onSelect() } : undefined}
       style={{
         position: 'relative',
         width: `${safeW}px`,
@@ -950,6 +952,7 @@ export function ScriptSheetFrontPage({
   const design = hydrateMakerDesign(draft.design)
   const theme = getMakerTheme(design.themeId)
   const dims = resolveCanvasDimensions(design.layout)
+  const frameLayout = resolveSheetFrameLayout(design, dims)
   const metrics = computeAutoFitMetrics(draft.roles, design)
   const strips = computeNightOrderStrips(draft.roles, design.nightOrder)
 
@@ -1072,14 +1075,25 @@ export function ScriptSheetFrontPage({
 
   const hasCustomOverlay = Boolean(design.ornament.customOverlayUrl?.trim())
   const hasCustomCorner = Boolean(design.ornament.customCornerUrl?.trim())
+  const isFullFrameMode = !hasCustomOverlay && frameLayout.effective.kind === 'frame'
+  const isLegacyCornersMode = !hasCustomOverlay && frameLayout.effective.kind === 'corners'
   const isIllustratedArt =
-    hasCustomOverlay || hasCustomCorner || isIllustratedCornerOrnament(resolvedCornerId)
+    hasCustomOverlay ||
+    (isLegacyCornersMode && (hasCustomCorner || isIllustratedCornerOrnament(resolvedCornerId)))
   const bleedActive = design.ornament.bleedOverNightStrips !== false
   const artScaleFactor = Math.max(0.7, Math.min(1.3, dims.widthPx / 794))
   const scaledArtPx = Math.round(Math.max(100, Math.min(280, design.ornament.artSize || 188)) * artScaleFactor)
   const hasBleedArt = isIllustratedArt && bleedActive
+  const stripZIndex = nightCfg.stripLayer === 'below-frame' ? 5 : 8
+  const stripPlacement = frameLayout.strip
 
   const computeStripClearance = (entryCount: number) => {
+    if (!stripPlacement.legacyClearance) {
+      return {
+        top: nightCfg.stripStyle === 'floating' ? 10 : 12,
+        bottom: nightCfg.stripStyle === 'floating' ? 10 : 12,
+      }
+    }
     if (!hasBleedArt) {
       return {
         top: nightCfg.stripStyle === 'floating' ? 12 : 16,
@@ -1104,7 +1118,7 @@ export function ScriptSheetFrontPage({
       : 12
   const titleMaxWidth = Math.max(
     240,
-    dims.widthPx - (showLeftStrip ? stripW : 0) - (showRightStrip ? stripW : 0) - inset.left - inset.right - logoReserve,
+    dims.widthPx - inset.left - inset.right - logoReserve,
   )
 
   const hasMetaBadge =
@@ -1494,8 +1508,8 @@ export function ScriptSheetFrontPage({
           position: 'absolute',
           top: 0,
           bottom: 0,
-          left: isSolidStrip && showLeftStrip ? `${stripW}px` : 0,
-          right: isSolidStrip && showRightStrip ? `${stripW}px` : 0,
+          left: isSolidStrip && showLeftStrip && stripPlacement.x === 0 ? `${stripW}px` : 0,
+          right: isSolidStrip && showRightStrip && stripPlacement.x === 0 ? `${stripW}px` : 0,
           zIndex: 0,
           overflow: 'hidden',
           pointerEvents: 'none',
@@ -1547,15 +1561,16 @@ export function ScriptSheetFrontPage({
         ) : null}
       </div>
 
-      {/* Layer z:5 — Left & Right Night-Order Strips (with automatic top/bottom art clearance) */}
+      {/* Layer z:5 (below frame) or z:8 (above frame) — Left & Right Night-Order Strips */}
       {showLeftStrip ? (
         <div
+          data-testid="maker-night-strip-container-left"
           style={{
             position: 'absolute',
-            top: nightCfg.stripStyle === 'floating' ? '14px' : 0,
-            bottom: nightCfg.stripStyle === 'floating' ? '14px' : 0,
-            left: nightCfg.stripStyle === 'floating' ? '8px' : 0,
-            zIndex: 5,
+            top: stripPlacement.legacyClearance && nightCfg.stripStyle === 'floating' ? '14px' : `${stripPlacement.top}px`,
+            bottom: stripPlacement.legacyClearance && nightCfg.stripStyle === 'floating' ? '14px' : `${stripPlacement.bottom}px`,
+            left: stripPlacement.legacyClearance && nightCfg.stripStyle === 'floating' ? '8px' : `${stripPlacement.x}px`,
+            zIndex: stripZIndex,
             display: 'flex',
           }}
         >
@@ -1584,12 +1599,13 @@ export function ScriptSheetFrontPage({
 
       {showRightStrip ? (
         <div
+          data-testid="maker-night-strip-container-right"
           style={{
             position: 'absolute',
-            top: nightCfg.stripStyle === 'floating' ? '14px' : 0,
-            bottom: nightCfg.stripStyle === 'floating' ? '14px' : 0,
-            right: nightCfg.stripStyle === 'floating' ? '8px' : 0,
-            zIndex: 5,
+            top: stripPlacement.legacyClearance && nightCfg.stripStyle === 'floating' ? '14px' : `${stripPlacement.top}px`,
+            bottom: stripPlacement.legacyClearance && nightCfg.stripStyle === 'floating' ? '14px' : `${stripPlacement.bottom}px`,
+            right: stripPlacement.legacyClearance && nightCfg.stripStyle === 'floating' ? '8px' : `${stripPlacement.x}px`,
+            zIndex: stripZIndex,
             display: 'flex',
           }}
         >
@@ -1664,33 +1680,48 @@ export function ScriptSheetFrontPage({
         />
       ) : null}
 
-      <SheetFrameOverlay
-        cornerId={resolvedCornerId}
-        borderLine={resolvedBorderLine}
-        cornerSize={design.ornament.size}
-        artSize={design.ornament.artSize}
-        sheetWidthPx={dims.widthPx}
-        customCornerUrl={design.ornament.customCornerUrl}
-        customOverlayUrl={design.ornament.customOverlayUrl}
-        opacity={resolvedOrnOpacity}
-        color={design.ornament.color || theme.borderColor}
-        isDark={Boolean(theme.isDark)}
-        inset={design.ornament.inset}
-        artInset={design.ornament.artInset}
-        selected={interactive && selection?.kind === 'ornament'}
-        zIndex={6}
-        boundsStyle={
-          bleedActive
-            ? undefined
-            : {
-                left: showLeftStrip && isSolidStrip ? stripW : 0,
-                right: showRightStrip && isSolidStrip ? stripW : 0,
-              }
-        }
-      />
+      {isFullFrameMode && frameLayout.effective.kind === 'frame' ? (
+        <SheetFullFrameLayer
+          frameId={frameLayout.effective.frameId}
+          imageUrl={frameLayout.effective.url}
+          thickness={frameLayout.effective.thickness}
+          opacity={frameLayout.effective.opacity}
+          sheetWidthPx={dims.widthPx}
+          sheetHeightPx={dims.heightPx}
+          baseSafeInset={frameLayout.effective.baseSafeInset}
+          selected={interactive && selection?.kind === 'ornament'}
+          zIndex={6}
+        />
+      ) : hasCustomOverlay || isLegacyCornersMode ? (
+        <SheetFrameOverlay
+          cornerId={resolvedCornerId}
+          borderLine={resolvedBorderLine}
+          cornerSize={design.ornament.size}
+          artSize={design.ornament.artSize}
+          sheetWidthPx={dims.widthPx}
+          customCornerUrl={design.ornament.customCornerUrl}
+          customOverlayUrl={design.ornament.customOverlayUrl}
+          opacity={resolvedOrnOpacity}
+          color={design.ornament.color || theme.borderColor}
+          isDark={Boolean(theme.isDark)}
+          inset={design.ornament.inset}
+          artInset={design.ornament.artInset}
+          selected={interactive && selection?.kind === 'ornament'}
+          zIndex={6}
+          boundsStyle={
+            bleedActive
+              ? undefined
+              : {
+                  left: showLeftStrip && isSolidStrip ? stripW : 0,
+                  right: showRightStrip && isSolidStrip ? stripW : 0,
+                }
+          }
+        />
+      ) : null}
 
       {/* Layer z:7 — Unobstructed Main Content Column */}
       <div
+        data-testid="maker-sheet-front-content"
         style={{
           position: 'relative',
           zIndex: 7,
@@ -1700,9 +1731,9 @@ export function ScriptSheetFrontPage({
           display: 'flex',
           flexDirection: 'column',
           paddingTop: `${inset.top}px`,
-          paddingRight: `${inset.right + (showRightStrip ? stripW : 0)}px`,
+          paddingRight: `${inset.right}px`,
           paddingBottom: `${inset.bottom}px`,
-          paddingLeft: `${inset.left + (showLeftStrip ? stripW : 0)}px`,
+          paddingLeft: `${inset.left}px`,
         }}
       >
           {/* Floating Corner Elements */}

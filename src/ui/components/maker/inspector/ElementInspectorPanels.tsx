@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { resolveSheetFrameLayout } from '@/lib/maker/frameLayout'
+import { MAKER_FRAME_ARTS, resolveFrameThumbUrl } from '@/lib/maker/frames'
 import {
   alignNightOrderToOfficial,
   computeAllNightOrderCandidates,
@@ -14,6 +16,7 @@ import {
 import {
   MAKER_TEAM_ORDER,
   hydrateMakerDesign,
+  resolveCanvasDimensions,
   type MakerBorderLineStyle,
   type MakerCornerOrnamentId,
   type MakerDividerAlign,
@@ -210,7 +213,14 @@ export function ElementInspectorPanel({
   const [nightTab, setNightTab] = useState<'first' | 'other'>('first')
   const design = hydrateMakerDesign(draft.design)
   const theme = getMakerTheme(design.themeId)
-  const { elements, roleStyle, ornament, nightOrder } = design
+  const { elements, roleStyle, ornament, nightOrder, frame } = design
+
+  const updateFrame = (patch: Partial<typeof frame>) => {
+    onUpdateDraft((prev) => {
+      const hd = hydrateMakerDesign(prev.design)
+      return { ...prev, design: { ...hd, frame: { ...hd.frame, ...patch } } }
+    })
+  }
 
   const updateElements = (
     updater: (prev: typeof elements) => typeof elements,
@@ -254,32 +264,155 @@ export function ElementInspectorPanel({
       <div className="space-y-4 text-[12px]" data-testid="maker-inspector-ornament">
         <div className="flex items-center justify-between">
           <h3 className="text-[13px] font-medium text-[var(--ink)]">
-            {locale === 'en' ? 'Corner Ornaments & Frame' : '四角装饰与外框'}
+            {locale === 'en' ? 'Page Frame & Corners' : '整页边框与角饰'}
           </h3>
           <button
             type="button"
-            onClick={() =>
-              updateOrnament({
-                cornerId: 'auto',
-                borderLine: 'auto',
-                size: 42,
-                artSize: 188,
-                inset: theme.category === 'minimal' ? 10 : 0,
-                artInset: 0,
-                opacity: 96,
-                color: '',
-                applyToBack: true,
-                bleedOverNightStrips: true,
-                customCornerUrl: '',
-                customOverlayUrl: '',
+            onClick={() => {
+              onUpdateDraft((prev) => {
+                const hd = hydrateMakerDesign(prev.design)
+                return {
+                  ...prev,
+                  design: {
+                    ...hd,
+                    frame: { mode: 'auto', frameId: null, thickness: 100, opacity: 100 },
+                    ornament: {
+                      ...hd.ornament,
+                      cornerId: 'auto',
+                      borderLine: 'auto',
+                      size: 42,
+                      artSize: 188,
+                      inset: theme.category === 'minimal' ? 10 : 0,
+                      artInset: 0,
+                      opacity: 96,
+                      color: '',
+                      applyToBack: true,
+                      bleedOverNightStrips: true,
+                      customCornerUrl: '',
+                      customOverlayUrl: '',
+                    },
+                  },
+                }
               })
-            }
+            }}
             className="text-[11px] text-[var(--accent)] hover:underline"
           >
             {locale === 'en' ? 'Reset' : '恢复预设'}
           </button>
         </div>
 
+        {/* Full-Page Continuous Frames (8 Sets) */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-[var(--ink)]">
+              {locale === 'en' ? 'Full-Page Frames (8 Sets)' : '整页连续边框（8 套）'}
+            </span>
+            <div className="flex items-center gap-1">
+              {([
+                ['auto', locale === 'en' ? 'Theme' : '随主题'],
+                ['none', locale === 'en' ? 'None' : '无'],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  data-testid={`maker-inspector-frame-mode-${mode}`}
+                  onClick={() => {
+                    updateFrame({ mode, frameId: mode === 'auto' ? null : frame.frameId })
+                    if (ornament.customOverlayUrl) updateOrnament({ customOverlayUrl: '' })
+                  }}
+                  className={`rounded border px-2 py-0.5 text-[10px] transition-colors ${
+                    frame.mode === mode && !ornament.customOverlayUrl
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                      : 'border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {MAKER_FRAME_ARTS.map((item) => {
+              const active = frame.mode === 'frame' && frame.frameId === item.id && !ornament.customOverlayUrl
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`maker-inspector-frame-${item.id}`}
+                  onClick={() => {
+                    onUpdateDraft((prev) => {
+                      const hd = hydrateMakerDesign(prev.design)
+                      return {
+                        ...prev,
+                        design: {
+                          ...hd,
+                          frame: { ...hd.frame, mode: 'frame', frameId: item.id },
+                          ornament: { ...hd.ornament, customCornerUrl: '', customOverlayUrl: '' },
+                        },
+                      }
+                    })
+                  }}
+                  className={`overflow-hidden rounded-md border text-left transition-colors ${
+                    active
+                      ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
+                      : 'border-[var(--line)] hover:border-[var(--brass)]'
+                  }`}
+                >
+                  <div className="relative h-20 w-full overflow-hidden bg-[#F6F1E5]">
+                    <img
+                      src={resolveFrameThumbUrl(item.id)}
+                      alt=""
+                      loading="lazy"
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                  <div className="truncate bg-[var(--bg-elevated)] px-1.5 py-0.5 text-center text-[10px] text-[var(--ink)]">
+                    {locale === 'en' ? item.nameEn : item.nameZh}
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Thickness' : '边框粗细'}</span>
+                <span>{frame.thickness}%</span>
+              </div>
+              <input
+                data-testid="maker-inspector-frame-thickness"
+                type="range"
+                min={100}
+                max={120}
+                step={1}
+                value={frame.thickness}
+                onChange={(e) => updateFrame({ thickness: Number(e.target.value) })}
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Opacity' : '边框浓度'}</span>
+                <span>{frame.opacity}%</span>
+              </div>
+              <input
+                data-testid="maker-inspector-frame-opacity"
+                type="range"
+                min={0}
+                max={100}
+                step={2}
+                value={frame.opacity}
+                onChange={(e) => updateFrame({ opacity: Number(e.target.value) })}
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+          </div>
+        </div>
+
+        <MakerAccordion title={locale === 'en' ? 'Corner Ornaments (Fallback)' : '四角角饰（备选）'}>
+          <div className="space-y-3">
         <div className="grid grid-cols-2 gap-1.5">
           {([
             ['auto', locale === 'en' ? 'Follow Theme' : '随主题'],
@@ -289,9 +422,21 @@ export function ElementInspectorPanel({
               key={id}
               type="button"
               data-testid={`maker-ornament-${id}`}
-              onClick={() => updateOrnament({ cornerId: id, customCornerUrl: '', customOverlayUrl: '' })}
+              onClick={() => {
+                onUpdateDraft((prev) => {
+                  const hd = hydrateMakerDesign(prev.design)
+                  return {
+                    ...prev,
+                    design: {
+                      ...hd,
+                      frame: { ...hd.frame, mode: 'corners' },
+                      ornament: { ...hd.ornament, cornerId: id, customCornerUrl: '', customOverlayUrl: '' },
+                    },
+                  }
+                })
+              }}
               className={`h-8 rounded-md border px-2 text-[11px] transition-colors ${
-                ornament.cornerId === id && !ornament.customCornerUrl && !ornament.customOverlayUrl
+                frame.mode === 'corners' && ornament.cornerId === id && !ornament.customCornerUrl && !ornament.customOverlayUrl
                   ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
                   : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
               }`}
@@ -314,16 +459,27 @@ export function ElementInspectorPanel({
                   key={item.id}
                   type="button"
                   data-testid={`maker-ornament-${item.id}`}
-                  onClick={() =>
-                    updateOrnament({
-                      cornerId: item.id,
-                      borderLine: ornament.borderLine === 'auto' ? 'none' : ornament.borderLine,
-                      artInset: 0,
-                      opacity: ornament.opacity < 40 ? 96 : ornament.opacity,
-                      customCornerUrl: '',
-                      customOverlayUrl: '',
+                  onClick={() => {
+                    onUpdateDraft((prev) => {
+                      const hd = hydrateMakerDesign(prev.design)
+                      return {
+                        ...prev,
+                        design: {
+                          ...hd,
+                          frame: { ...hd.frame, mode: 'corners' },
+                          ornament: {
+                            ...hd.ornament,
+                            cornerId: item.id,
+                            borderLine: hd.ornament.borderLine === 'auto' ? 'none' : hd.ornament.borderLine,
+                            artInset: 0,
+                            opacity: hd.ornament.opacity < 40 ? 96 : hd.ornament.opacity,
+                            customCornerUrl: '',
+                            customOverlayUrl: '',
+                          },
+                        },
+                      }
                     })
-                  }
+                  }}
                   className={`group overflow-hidden rounded-md border text-left transition-colors ${
                     active
                       ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
@@ -361,7 +517,19 @@ export function ElementInspectorPanel({
                   key={opt.id}
                   type="button"
                   data-testid={`maker-ornament-${opt.id}`}
-                  onClick={() => updateOrnament({ cornerId: opt.id, customCornerUrl: '', customOverlayUrl: '' })}
+                  onClick={() => {
+                    onUpdateDraft((prev) => {
+                      const hd = hydrateMakerDesign(prev.design)
+                      return {
+                        ...prev,
+                        design: {
+                          ...hd,
+                          frame: { ...hd.frame, mode: 'corners' },
+                          ornament: { ...hd.ornament, cornerId: opt.id, customCornerUrl: '', customOverlayUrl: '' },
+                        },
+                      }
+                    })
+                  }}
                   className={`h-7 rounded-md border px-1 text-[11px] transition-colors ${
                     active
                       ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
@@ -556,6 +724,8 @@ export function ElementInspectorPanel({
                 </label>
               </div>
             ))}
+          </div>
+        </MakerAccordion>
           </div>
         </MakerAccordion>
 
@@ -1089,6 +1259,97 @@ export function ElementInspectorPanel({
           ]}
           onChange={(iconShape) => updateNightOrder({ iconShape })}
         />
+
+        <div className="space-y-2.5 border-t border-[var(--line)] pt-2.5">
+          <div data-testid="maker-night-placement">
+            <SegmentedRow<'auto' | 'manual'>
+              label={locale === 'en' ? 'Strip Placement' : '位置'}
+              value={nightOrder.stripPlacement}
+              options={[
+                { id: 'auto', label: locale === 'en' ? 'Auto Fit' : '自动贴合边框' },
+                { id: 'manual', label: locale === 'en' ? 'Manual' : '手动' },
+              ]}
+              onChange={(stripPlacement) => {
+                if (stripPlacement === 'manual' && nightOrder.stripPlacement !== 'manual') {
+                  const cur = resolveSheetFrameLayout(design, resolveCanvasDimensions(design.layout)).strip
+                  updateNightOrder({
+                    stripPlacement: 'manual',
+                    stripOffsetX: cur.x,
+                    stripTop: cur.top,
+                    stripBottom: cur.bottom,
+                  })
+                } else {
+                  updateNightOrder({ stripPlacement })
+                }
+              }}
+            />
+          </div>
+
+          {nightOrder.stripPlacement === 'manual' ? (
+            <div className="space-y-2 rounded-md border border-[var(--line)] bg-[var(--bg-desk)]/30 p-2.5" data-testid="maker-night-manual-controls">
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  <span>{locale === 'en' ? 'Side Offset' : '距边距离'}</span>
+                  <span>{nightOrder.stripOffsetX}px</span>
+                </div>
+                <input
+                  data-testid="maker-night-offset-x"
+                  type="range"
+                  min={0}
+                  max={160}
+                  step={2}
+                  value={nightOrder.stripOffsetX}
+                  onChange={(e) => updateNightOrder({ stripOffsetX: Number(e.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  <span>{locale === 'en' ? 'Top Offset' : '起始高度'}</span>
+                  <span>{nightOrder.stripTop}px</span>
+                </div>
+                <input
+                  data-testid="maker-night-top"
+                  type="range"
+                  min={0}
+                  max={480}
+                  step={4}
+                  value={nightOrder.stripTop}
+                  onChange={(e) => updateNightOrder({ stripTop: Number(e.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  <span>{locale === 'en' ? 'Bottom Margin' : '底部留白'}</span>
+                  <span>{nightOrder.stripBottom}px</span>
+                </div>
+                <input
+                  data-testid="maker-night-bottom"
+                  type="range"
+                  min={0}
+                  max={480}
+                  step={4}
+                  value={nightOrder.stripBottom}
+                  onChange={(e) => updateNightOrder({ stripBottom: Number(e.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+            </div>
+          ) : null}
+
+          <div data-testid="maker-night-layer">
+            <SegmentedRow<'above-frame' | 'below-frame'>
+              label={locale === 'en' ? 'Layer Order' : '层级'}
+              value={nightOrder.stripLayer}
+              options={[
+                { id: 'above-frame', label: locale === 'en' ? 'Strips on Top' : '夜序条在上' },
+                { id: 'below-frame', label: locale === 'en' ? 'Frame on Top' : '边框在上' },
+              ]}
+              onChange={(stripLayer) => updateNightOrder({ stripLayer })}
+            />
+          </div>
+        </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <label className="block space-y-1">

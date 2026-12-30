@@ -5,6 +5,7 @@ import {
   resolveFontFamilyCss,
   type MakerFontCategory,
 } from '@/lib/maker/fontRegistry'
+import { MAKER_FRAME_ARTS, resolveFrameThumbUrl } from '@/lib/maker/frames'
 import {
   MAKER_ILLUSTRATED_ORNAMENTS,
   MAKER_NIGHT_STRIP_SWATCHES,
@@ -244,6 +245,16 @@ export function ThemeLayoutTab({
                     nightStripTextColor: activeTheme.nightStripTextColor,
                     illustrationOpacity: activeTheme.frontIllustrationOpacity,
                     veilOpacity: null,
+                    frame: {
+                      mode: 'auto',
+                      frameId: null,
+                      thickness: 100,
+                      opacity: 100,
+                    },
+                    nightOrder: {
+                      ...prev.nightOrder,
+                      stripPlacement: 'auto',
+                    },
                     ornament: {
                       ...prev.ornament,
                       cornerId: 'auto',
@@ -380,35 +391,37 @@ export function ThemeLayoutTab({
               </div>
             </div>
 
-            {/* 12 Illustrated Transparent Corner Ornaments */}
+            {/* Full-Page Continuous Frames (8 Sets) */}
             <div className="space-y-2 border-t border-[var(--line)] pt-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-[var(--ink)]">
-                  {locale === 'en' ? 'Corner Ornaments (12 Art Sets)' : '全彩四角装饰（12 套彩绘）'}
+                  {locale === 'en' ? 'Full-Page Frames (8 Sets)' : '整页连续边框（8 套）'}
                 </span>
                 <div className="flex items-center gap-1">
                   {([
-                    ['auto', '随主题'],
-                    ['none', '无'],
-                  ] as const).map(([id, label]) => (
+                    ['auto', locale === 'en' ? 'Theme' : '随主题'],
+                    ['none', locale === 'en' ? 'None' : '无'],
+                  ] as const).map(([mode, label]) => (
                     <button
-                      key={id}
+                      key={mode}
                       type="button"
+                      data-testid={`maker-frame-mode-${mode}`}
                       onClick={() =>
                         onUpdateDesign((prev) => ({
                           ...prev,
+                          frame: {
+                            ...prev.frame,
+                            mode,
+                            frameId: mode === 'auto' ? null : prev.frame.frameId,
+                          },
                           ornament: {
                             ...prev.ornament,
-                            cornerId: id,
-                            customCornerUrl: '',
                             customOverlayUrl: '',
                           },
                         }))
                       }
                       className={`rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
-                        design.ornament.cornerId === id &&
-                        !design.ornament.customCornerUrl &&
-                        !design.ornament.customOverlayUrl
+                        design.frame.mode === mode && !design.ornament.customOverlayUrl
                           ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
                           : 'border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
                       }`}
@@ -418,6 +431,143 @@ export function ThemeLayoutTab({
                   ))}
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {MAKER_FRAME_ARTS.map((item) => {
+                  const active =
+                    design.frame.mode === 'frame' &&
+                    design.frame.frameId === item.id &&
+                    !design.ornament.customOverlayUrl
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`maker-frame-${item.id}`}
+                      onClick={() =>
+                        onUpdateDesign((prev) => ({
+                          ...prev,
+                          frame: {
+                            ...prev.frame,
+                            mode: 'frame',
+                            frameId: item.id,
+                          },
+                          ornament: {
+                            ...prev.ornament,
+                            customCornerUrl: '',
+                            customOverlayUrl: '',
+                          },
+                        }))
+                      }
+                      className={`overflow-hidden rounded-md border text-left transition-colors ${
+                        active
+                          ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
+                          : 'border-[var(--line)] hover:border-[var(--brass)]'
+                      }`}
+                    >
+                      <div className="relative h-20 w-full overflow-hidden bg-[#F6F1E5]">
+                        <img
+                          src={resolveFrameThumbUrl(item.id)}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                      <div className="truncate bg-[var(--bg-panel)] px-1.5 py-0.5 text-center text-[10px] text-[var(--ink)]">
+                        {locale === 'en' ? item.nameEn : item.nameZh}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Thickness' : '边框粗细'}</span>
+                    <span>{design.frame.thickness}%</span>
+                  </div>
+                  <input
+                    data-testid="maker-frame-thickness-slider"
+                    type="range"
+                    min={100}
+                    max={120}
+                    step={1}
+                    value={design.frame.thickness}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        frame: { ...prev.frame, thickness: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Opacity' : '边框浓度'}</span>
+                    <span>{design.frame.opacity}%</span>
+                  </div>
+                  <input
+                    data-testid="maker-frame-opacity-slider"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={2}
+                    value={design.frame.opacity}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        frame: { ...prev.frame, opacity: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Legacy 12 Corner Ornaments tucked inside collapsible panel */}
+            <div className="border-t border-[var(--line)] pt-2">
+              <MakerAccordion title={locale === 'en' ? 'Corner Ornaments (Fallback)' : '四角角饰（备选）'}>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] text-[var(--ink-muted)]">
+                      {locale === 'en' ? '12 Illustrated Sets' : '12 套彩绘角饰'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {([
+                        ['auto', '随主题'],
+                        ['none', '无'],
+                      ] as const).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateDesign((prev) => ({
+                              ...prev,
+                              frame: { ...prev.frame, mode: 'corners' },
+                              ornament: {
+                                ...prev.ornament,
+                                cornerId: id,
+                                customCornerUrl: '',
+                                customOverlayUrl: '',
+                              },
+                            }))
+                          }
+                          className={`rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
+                            design.frame.mode === 'corners' &&
+                            design.ornament.cornerId === id &&
+                            !design.ornament.customCornerUrl &&
+                            !design.ornament.customOverlayUrl
+                              ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                              : 'border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
               <div className="grid grid-cols-3 gap-1.5">
                 {MAKER_ILLUSTRATED_ORNAMENTS.map((item) => {
@@ -434,6 +584,7 @@ export function ThemeLayoutTab({
                       onClick={() =>
                         onUpdateDesign((prev) => ({
                           ...prev,
+                          frame: { ...prev.frame, mode: 'corners' },
                           ornament: {
                             ...prev.ornament,
                             cornerId: item.id,
@@ -545,6 +696,7 @@ export function ThemeLayoutTab({
                       onClick={() =>
                         onUpdateDesign((prev) => ({
                           ...prev,
+                          frame: { ...prev.frame, mode: 'corners' },
                           ornament: {
                             ...prev.ornament,
                             cornerId: id,
@@ -554,6 +706,7 @@ export function ThemeLayoutTab({
                         }))
                       }
                       className={`h-7 rounded border text-[10px] transition-colors ${
+                        design.frame.mode === 'corners' &&
                         design.ornament.cornerId === id &&
                         !design.ornament.customCornerUrl &&
                         !design.ornament.customOverlayUrl
@@ -600,6 +753,7 @@ export function ThemeLayoutTab({
                             const dataUrl = await fileToDataUrl(file)
                             onUpdateDesign((prev) => ({
                               ...prev,
+                              frame: { ...prev.frame, mode: field === 'customCornerUrl' ? 'corners' : prev.frame.mode },
                               ornament: {
                                 ...prev.ornament,
                                 [field]: dataUrl,
@@ -613,6 +767,8 @@ export function ThemeLayoutTab({
                       </label>
                     </div>
                   ))}
+                </div>
+              </MakerAccordion>
                 </div>
               </MakerAccordion>
             </div>
@@ -653,6 +809,16 @@ export function ThemeLayoutTab({
                       nightStripTextColor: theme.nightStripTextColor,
                       illustrationOpacity: theme.frontIllustrationOpacity,
                       veilOpacity: null,
+                      frame: {
+                        mode: 'auto',
+                        frameId: null,
+                        thickness: 100,
+                        opacity: 100,
+                      },
+                      nightOrder: {
+                        ...prev.nightOrder,
+                        stripPlacement: 'auto',
+                      },
                       ornament: {
                         ...prev.ornament,
                         cornerId: 'auto',

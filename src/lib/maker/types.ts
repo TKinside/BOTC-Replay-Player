@@ -145,6 +145,27 @@ export type MakerIllustratedCornerId =
   | 'art-abyss-tentacle'
   | 'art-plague-herb'
 
+export type MakerFrameArtId =
+  | 'frame-fog-clocktower'
+  | 'frame-rust-gearway'
+  | 'frame-jade-mountains'
+  | 'frame-misty-lighthouse'
+  | 'frame-baroque-gilt'
+  | 'frame-astral-codex'
+  | 'frame-plum-scroll'
+  | 'frame-laurel-crest'
+
+export type MakerFrameMode = 'auto' | 'frame' | 'corners' | 'none'
+
+export interface MakerFrameConfig {
+  mode: MakerFrameMode
+  frameId: MakerFrameArtId | null
+  /** Border thickness scale percentage (100–120), expanding inward while keeping outer edges flush. */
+  thickness: number
+  /** Full-page frame opacity percentage (0–100). */
+  opacity: number
+}
+
 export type MakerVectorCornerId =
   | 'filigree'
   | 'brass-gear'
@@ -432,6 +453,11 @@ export interface MakerNightOrderConfig {
   showDemonInfo: boolean
   hiddenFirstNightIds: string[]
   hiddenOtherNightIds: string[]
+  stripPlacement: 'auto' | 'manual'
+  stripOffsetX: number
+  stripTop: number
+  stripBottom: number
+  stripLayer: 'above-frame' | 'below-frame'
 }
 
 export interface MakerDesignConfig {
@@ -445,6 +471,7 @@ export interface MakerDesignConfig {
   veilOpacity: number | null
   /** Scales the front reading veil margin & safe content inset (0.6–1.3). */
   veilMarginScale: number
+  frame: MakerFrameConfig
   ornament: MakerCornerOrnamentConfig
   customImages: MakerCustomImagesConfig
   titleArt: MakerTitleArtConfig
@@ -567,6 +594,12 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
   illustrationOpacity: 34,
   veilOpacity: null,
   veilMarginScale: 1,
+  frame: {
+    mode: 'auto',
+    frameId: null,
+    thickness: 100,
+    opacity: 100,
+  },
   ornament: {
     cornerId: 'auto',
     borderLine: 'auto',
@@ -668,6 +701,11 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
     showDemonInfo: true,
     hiddenFirstNightIds: [],
     hiddenOtherNightIds: [],
+    stripPlacement: 'auto',
+    stripOffsetX: 0,
+    stripTop: 0,
+    stripBottom: 0,
+    stripLayer: 'above-frame',
   },
   elements: {
     logo: {
@@ -743,6 +781,29 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
   },
 }
 
+const VALID_FRAME_IDS: ReadonlySet<string> = new Set<MakerFrameArtId>([
+  'frame-fog-clocktower',
+  'frame-rust-gearway',
+  'frame-jade-mountains',
+  'frame-misty-lighthouse',
+  'frame-baroque-gilt',
+  'frame-astral-codex',
+  'frame-plum-scroll',
+  'frame-laurel-crest',
+])
+
+const VALID_FRAME_MODES: ReadonlySet<string> = new Set<MakerFrameMode>([
+  'auto',
+  'frame',
+  'corners',
+  'none',
+])
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.max(min, Math.min(max, Math.round(value)))
+}
+
 /** Deep-merge legacy/partial design objects so saved IndexedDB drafts never miss newer fields. */
 export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): MakerDesignConfig {
   const base = DEFAULT_MAKER_DESIGN
@@ -752,6 +813,21 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
   const el = raw.elements
   const rawRs = raw.roleStyle
   const rawNo = raw.nightOrder
+  const rawFrame = raw.frame
+  const hasExplicitLegacyOrnament =
+    (typeof raw.ornament?.cornerId === 'string' && raw.ornament.cornerId !== 'auto') ||
+    Boolean(raw.ornament?.customCornerUrl?.trim()) ||
+    Boolean(raw.ornament?.customOverlayUrl?.trim())
+  const frameMode: MakerFrameMode =
+    rawFrame && typeof rawFrame.mode === 'string' && VALID_FRAME_MODES.has(rawFrame.mode)
+      ? rawFrame.mode
+      : hasExplicitLegacyOrnament
+        ? 'corners'
+        : 'auto'
+  const frameId: MakerFrameArtId | null =
+    rawFrame && typeof rawFrame.frameId === 'string' && VALID_FRAME_IDS.has(rawFrame.frameId)
+      ? (rawFrame.frameId as MakerFrameArtId)
+      : null
   return {
     ...base,
     ...raw,
@@ -765,6 +841,12 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
         : base.veilMarginScale,
     patternId:
       typeof raw.patternId === 'string' ? raw.patternId : base.patternId,
+    frame: {
+      mode: frameMode,
+      frameId,
+      thickness: clampInt(rawFrame?.thickness, 100, 120, base.frame.thickness),
+      opacity: clampInt(rawFrame?.opacity, 0, 100, base.frame.opacity),
+    },
     ornament: {
       ...base.ornament,
       ...(raw.ornament ?? {}),
@@ -813,6 +895,11 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
       hiddenOtherNightIds: Array.isArray(rawNo?.hiddenOtherNightIds)
         ? [...rawNo.hiddenOtherNightIds]
         : [],
+      stripPlacement: rawNo?.stripPlacement === 'manual' ? 'manual' : 'auto',
+      stripOffsetX: clampInt(rawNo?.stripOffsetX, 0, 160, base.nightOrder.stripOffsetX),
+      stripTop: clampInt(rawNo?.stripTop, 0, 480, base.nightOrder.stripTop),
+      stripBottom: clampInt(rawNo?.stripBottom, 0, 480, base.nightOrder.stripBottom),
+      stripLayer: rawNo?.stripLayer === 'below-frame' ? 'below-frame' : 'above-frame',
     },
     elements: {
       logo: { ...base.elements.logo, ...(el?.logo ?? {}) },

@@ -16,8 +16,17 @@ import {
   MAKER_ILLUSTRATED_ORNAMENTS,
   MAKER_THEMES,
   isIllustratedCornerOrnament,
+  resolveOrnamentImageUrl,
   resolveThemeDefaultOrnament,
 } from './themes'
+import {
+  MAKER_FRAME_ARTS,
+  MAKER_FRAME_UNIFIED_SAFE,
+  resolveFrameImageUrl,
+  resolveFrameVariantKey,
+  resolveThemeDefaultFrame,
+} from './frames'
+import { resolveSheetFrameLayout } from './frameLayout'
 import { MAKER_FONTS } from './fontRegistry'
 import { MAKER_OFFICIAL_CATALOG, buildDraftFromPreset, lookupMakerCatalogRole } from './catalog'
 import {
@@ -324,5 +333,133 @@ describe('src/lib/maker engines', () => {
       nightOrder: { ...DEFAULT_MAKER_DESIGN.nightOrder, showOtherNightStrip: false, stripWidth: 44 },
     })
     expect(singleStripFit.estimatedOverflow).toBe(false)
+  })
+
+  it('ships 8 full-page frames × 4 WebP files within unified safe boxes and resolves layout consistently', () => {
+    expect(MAKER_FRAME_ARTS).toHaveLength(8)
+    for (const spec of MAKER_FRAME_ARTS) {
+      const thumbPath = path.resolve(process.cwd(), 'public', 'maker-frames', spec.thumb)
+      expect(fs.existsSync(thumbPath), `Missing thumb WebP: ${thumbPath}`).toBe(true)
+      const tbuf = fs.readFileSync(thumbPath)
+      expect(tbuf.subarray(0, 4).toString('ascii')).toBe('RIFF')
+      expect(tbuf.subarray(8, 12).toString('ascii')).toBe('WEBP')
+
+      for (const variant of ['a4', 'mobile', 'wide'] as const) {
+        const vSpec = spec.variants[variant]
+        const fullPath = path.resolve(process.cwd(), 'public', 'maker-frames', vSpec.file)
+        expect(fs.existsSync(fullPath), `Missing frame WebP: ${fullPath}`).toBe(true)
+        const buf = fs.readFileSync(fullPath)
+        expect(buf.subarray(0, 4).toString('ascii')).toBe('RIFF')
+        expect(buf.subarray(8, 12).toString('ascii')).toBe('WEBP')
+
+        const limit = MAKER_FRAME_UNIFIED_SAFE[variant]
+        expect(vSpec.safe.top, `${spec.id}/${variant} top`).toBeLessThanOrEqual(limit.top + 4)
+        expect(vSpec.safe.right, `${spec.id}/${variant} right`).toBeLessThanOrEqual(limit.right + 4)
+        expect(vSpec.safe.bottom, `${spec.id}/${variant} bottom`).toBeLessThanOrEqual(limit.bottom + 4)
+        expect(vSpec.safe.left, `${spec.id}/${variant} left`).toBeLessThanOrEqual(limit.left + 4)
+      }
+    }
+
+    // Unified safe box invariance: any two frames produce identical strip & contentInset
+    const a4Dims = { widthPx: 794, heightPx: 1123 }
+    const l1 = resolveSheetFrameLayout(
+      { ...DEFAULT_MAKER_DESIGN, frame: { mode: 'frame', frameId: 'frame-fog-clocktower', thickness: 100, opacity: 100 } },
+      a4Dims,
+    )
+    const l2 = resolveSheetFrameLayout(
+      { ...DEFAULT_MAKER_DESIGN, frame: { mode: 'frame', frameId: 'frame-baroque-gilt', thickness: 100, opacity: 100 } },
+      a4Dims,
+    )
+    expect(l1.strip).toEqual(l2.strip)
+    expect(l1.contentInset).toEqual(l2.contentInset)
+
+    // Thickness 120% shrinks safe box strictly inward and TB still fits without overflow
+    const l120 = resolveSheetFrameLayout(
+      { ...DEFAULT_MAKER_DESIGN, frame: { mode: 'frame', frameId: 'frame-fog-clocktower', thickness: 120, opacity: 100 } },
+      a4Dims,
+    )
+    expect(l120.frameInset.top).toBeGreaterThan(l1.frameInset.top)
+    expect(l120.frameInset.left).toBeGreaterThan(l1.frameInset.left)
+    expect(l120.frameInset.bottom).toBeGreaterThan(l1.frameInset.bottom)
+    const tb = buildDraftFromPreset('tb')
+    const tb120Fit = computeAutoFitMetrics(tb.roles, {
+      ...DEFAULT_MAKER_DESIGN,
+      frame: { mode: 'frame', frameId: 'frame-fog-clocktower', thickness: 120, opacity: 100 },
+    })
+    expect(tb120Fit.estimatedOverflow).toBe(false)
+
+    // Manual strip offsets pass through verbatim
+    const manualLayout = resolveSheetFrameLayout(
+      {
+        ...DEFAULT_MAKER_DESIGN,
+        nightOrder: {
+          ...DEFAULT_MAKER_DESIGN.nightOrder,
+          stripPlacement: 'manual',
+          stripOffsetX: 90,
+          stripTop: 180,
+          stripBottom: 140,
+        },
+      },
+      a4Dims,
+    )
+    expect(manualLayout.strip).toEqual({ x: 90, top: 180, bottom: 140, legacyClearance: false })
+
+    // Variant key & asset version query string
+    expect(resolveFrameVariantKey({ widthPx: 794, heightPx: 1123 })).toBe('a4')
+    expect(resolveFrameVariantKey({ widthPx: 750, heightPx: 1620 })).toBe('mobile')
+    expect(resolveFrameVariantKey({ widthPx: 1400, heightPx: 900 })).toBe('wide')
+    expect(resolveOrnamentImageUrl('art-astral-compass')).toContain('?v=')
+    expect(resolveFrameImageUrl('frame-baroque-gilt', 'a4')).toContain('?v=')
+
+    // Legacy draft hydration compatibility + clamping
+    const oldAuto = hydrateMakerDesign({
+      ornament: { cornerId: 'auto', borderLine: 'auto', size: 42, inset: 10, opacity: 72, color: '', applyToBack: true },
+    } as Partial<MakerDesignConfig>)
+    expect(oldAuto.frame.mode).toBe('auto')
+
+    const oldExplicit = hydrateMakerDesign({
+      ornament: { cornerId: 'art-winter-plum', borderLine: 'none', size: 42, inset: 10, opacity: 96, color: '', applyToBack: true },
+    } as Partial<MakerDesignConfig>)
+    expect(oldExplicit.frame.mode).toBe('corners')
+
+    const oldNone = hydrateMakerDesign({
+      ornament: { cornerId: 'none', borderLine: 'none', size: 42, inset: 10, opacity: 96, color: '', applyToBack: true },
+    } as Partial<MakerDesignConfig>)
+    expect(oldNone.frame.mode).toBe('corners')
+
+    const oldCustom = hydrateMakerDesign({
+      ornament: {
+        cornerId: 'auto', borderLine: 'none', size: 42, artSize: 188, inset: 10, artInset: 0,
+        opacity: 96, color: '', applyToBack: true, bleedOverNightStrips: true,
+        customCornerUrl: 'data:image/png;base64,AAAA', customOverlayUrl: '',
+      },
+    } as Partial<MakerDesignConfig>)
+    expect(oldCustom.frame.mode).toBe('corners')
+
+    const clamped = hydrateMakerDesign({
+      frame: { mode: 'frame', frameId: 'frame-baroque-gilt', thickness: 180, opacity: -20 },
+      nightOrder: {
+        ...DEFAULT_MAKER_DESIGN.nightOrder,
+        stripPlacement: 'manual',
+        stripOffsetX: 300,
+        stripTop: -10,
+        stripBottom: 999,
+      },
+    } as Partial<MakerDesignConfig>)
+    expect(clamped.frame.thickness).toBe(120)
+    expect(clamped.frame.opacity).toBe(0)
+    expect(clamped.nightOrder.stripOffsetX).toBe(160)
+    expect(clamped.nightOrder.stripTop).toBe(0)
+    expect(clamped.nightOrder.stripBottom).toBe(480)
+
+    // All 50 themes resolve valid default frame (cyber stays corners)
+    for (const theme of MAKER_THEMES) {
+      const def = resolveThemeDefaultFrame(theme)
+      if (theme.category === 'cyber') {
+        expect(def.mode).toBe('corners')
+      } else {
+        expect(def.mode).toBe('frame')
+      }
+    }
   })
 })

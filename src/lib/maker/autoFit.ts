@@ -1,4 +1,5 @@
-import { getMakerTheme, scaleInsetForDimensions, type MakerThemeInset } from './themes'
+import { resolveSheetFrameLayout } from './frameLayout'
+import { type MakerThemeInset } from './themes'
 import {
   DEFAULT_MAKER_DESIGN,
   hydrateMakerDesign,
@@ -86,17 +87,10 @@ export function computeAutoFitMetrics(
   roles: readonly MakerRoleItem[],
   rawDesign: MakerDesignConfig,
 ): AutoFitMetrics {
-  const design = rawDesign.roleStyle && rawDesign.elements ? rawDesign : hydrateMakerDesign(rawDesign)
+  const design = rawDesign.roleStyle && rawDesign.elements && rawDesign.frame ? rawDesign : hydrateMakerDesign(rawDesign)
   const dims = resolveCanvasDimensions(design.layout)
-  const theme = getMakerTheme(design.themeId)
-  const baseInset = scaleInsetForDimensions(theme.frontContentInset, dims.widthPx, dims.heightPx)
-  const marginScale = Math.max(0.6, Math.min(1.3, design.veilMarginScale ?? 1))
-  const contentInset: MakerThemeInset = {
-    top: Math.max(18, Math.round(baseInset.top * marginScale)),
-    right: Math.max(20, Math.round(baseInset.right * marginScale)),
-    bottom: Math.max(16, Math.round(baseInset.bottom * marginScale)),
-    left: Math.max(20, Math.round(baseInset.left * marginScale)),
-  }
+  const frameLayout = resolveSheetFrameLayout(design, dims)
+  const contentInset: MakerThemeInset = frameLayout.contentInset
   const singleColumn = dims.singleColumn
   const visibleRoles = roles.filter((r) => {
     if (r.movedToTopNotice) return false
@@ -114,11 +108,7 @@ export function computeAutoFitMetrics(
   const secGapDelta = Math.max(-6, Math.min(16, roleStyle.sectionGapDelta ?? 0))
   const divBottomExtra = Math.max(0, Math.min(16, roleStyle.dividerBottomGap ?? 5))
 
-  const stripW = Math.max(36, Math.min(72, design.nightOrder.stripWidth ?? 50))
-  const leftStripW = design.components.showNightStrips && design.nightOrder.showFirstNightStrip !== false ? stripW : 0
-  const rightStripW = design.components.showNightStrips && design.nightOrder.showOtherNightStrip !== false ? stripW : 0
-  const sideStripWidth = leftStripW + rightStripW
-  const contentWidth = Math.max(260, dims.widthPx - sideStripWidth - contentInset.left - contentInset.right)
+  const contentWidth = Math.max(260, dims.widthPx - contentInset.left - contentInset.right)
   const colGap = singleColumn ? 0 : Math.max(10, Math.min(32, design.layout.colGap))
   const colWidth = singleColumn ? contentWidth : (contentWidth - colGap) / 2
 

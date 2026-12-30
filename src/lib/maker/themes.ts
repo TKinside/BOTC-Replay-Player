@@ -144,6 +144,8 @@ export function resolveEffectiveFrontVeilOpacity(
   return theme.frontVeil?.opacity ?? 0
 }
 
+export const MAKER_ASSET_VERSION = '20261230'
+
 const BASE = typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
   ? import.meta.env.BASE_URL
   : '/'
@@ -674,7 +676,7 @@ export function resolveOrnamentImageUrl(id: string): string | null {
   const spec = MAKER_ILLUSTRATED_ORNAMENTS.find((o) => o.id === id)
   if (!spec) return null
   const cleanBase = BASE.endsWith('/') ? BASE : `${BASE}/`
-  return `${cleanBase}maker-ornaments/${spec.file}`
+  return `${cleanBase}maker-ornaments/${spec.file}?v=${MAKER_ASSET_VERSION}`
 }
 
 export interface MakerPaperPreset {
