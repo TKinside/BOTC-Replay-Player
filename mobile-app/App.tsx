@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   AppState,
+  BackHandler,
   Dimensions,
+  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -18,6 +20,7 @@ import {
   SafeAreaProvider,
   SafeAreaView,
   initialWindowMetrics,
+  useSafeAreaInsets,
   type Metrics,
 } from 'react-native-safe-area-context';
 import { KeyRound, ShieldAlert, X } from 'lucide-react-native';
@@ -268,6 +271,7 @@ function MobileAppShell({
   forceSkipIntro?: boolean;
 }) {
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const initialLocation = useMemo(() => readInitialStateFromLocation(), []);
   const reducedMotion = useReducedMotionPref();
   const { summaries, customScripts, activeMatchId, getMatch } =
@@ -421,10 +425,13 @@ function MobileAppShell({
     let cancelled = false;
     if (!targetMatchId) {
       if (!isDirectWebPreviewMatchRoute) {
-        setActiveMatch(null);
-        if (!exportModalOpen) {
-          setExportMatch(null);
-        }
+        void Promise.resolve().then(() => {
+          if (cancelled) return;
+          setActiveMatch(null);
+          if (!exportModalOpen) {
+            setExportMatch(null);
+          }
+        });
       }
       return () => {
         cancelled = true;
@@ -748,20 +755,126 @@ function MobileAppShell({
     }
   };
 
+  // Android hardware back navigation hierarchy:
+  // (1) passcodeModal -> (2) open modals -> (3) full-screen match routes -> (4) non-home tabs -> (5) exit on home
+  useEffect(() => {
+    if (Platform.OS !== 'android') {
+      return undefined;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (passcodeModal !== null) {
+        if (!passcodeModal.submitting) {
+          setPasscodeModal(null);
+        }
+        return true;
+      }
+      if (exportModalOpen) {
+        setExportModalOpen(false);
+        return true;
+      }
+      if (aiImportOpen) {
+        setAiImportOpen(false);
+        return true;
+      }
+      if (scriptLibraryOpen) {
+        setScriptLibraryOpen(false);
+        return true;
+      }
+      if (newMatchModalOpen) {
+        setNewMatchModalOpen(false);
+        setPendingNewMatchScript(null);
+        return true;
+      }
+      if (route === 'replay') {
+        setRoute(returnRoute === 'editor' ? 'editor' : returnRoute);
+        return true;
+      }
+      if (route === 'editor' || route === 'editor-card') {
+        setRoute(returnRoute === 'plaza' ? 'plaza' : 'home');
+        return true;
+      }
+      if (route === 'plaza' || route === 'stats' || route === 'profile') {
+        setRoute('home');
+        return true;
+      }
+      return false;
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [
+    aiImportOpen,
+    exportModalOpen,
+    newMatchModalOpen,
+    passcodeModal,
+    returnRoute,
+    route,
+    scriptLibraryOpen,
+  ]);
+
   const handleOpenPlazaMatch = async (matchId: string) => {
-    const stored = await mobileMatchStore.getMatch(matchId);
-    if (stored) {
-      openMatchInReplay(stored, 'plaza');
+    try {
+      const stored = await mobileMatchStore.getMatch(matchId);
+      if (stored) {
+        openMatchInReplay(stored, 'plaza');
+      } else {
+        setDeepLinkBanner({
+          kind: 'error',
+          message: '未能读取该对局记录，可能已被删除或尚未同步到本地。',
+        });
+      }
+    } catch (err) {
+      setDeepLinkBanner({
+        kind: 'error',
+        message:
+          err instanceof Error ? err.message : '读取该对局记录失败，请稍后重试。',
+      });
+    }
+  };
+
+  const handleSelectArchiveMatch = async (matchOrId: Match | string) => {
+    if (typeof matchOrId !== 'string') {
+      openMatchInEditor(matchOrId, {
+        from: 'home',
+        snap: 'half',
+        seatId: null,
+      });
+      return;
+    }
+    try {
+      const stored = await mobileMatchStore.getMatch(matchOrId);
+      if (!stored) {
+        setDeepLinkBanner({
+          kind: 'error',
+          message: '未能从本地手札读取该对局，请稍后重试。',
+        });
+        return;
+      }
+      openMatchInEditor(stored, {
+        from: 'home',
+        snap: 'half',
+        seatId: null,
+      });
+    } catch (err) {
+      setDeepLinkBanner({
+        kind: 'error',
+        message:
+          err instanceof Error ? err.message : '打开本地手札失败，请稍后重试。',
+      });
     }
   };
 
   const screenContent = (
     <View style={styles.phoneCanvas}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.canvas} />
+      <StatusBar
+        translucent
+        backgroundColor="transparent"
+        barStyle="dark-content"
+      />
       <CelestialBackdrop tone="light" />
 
       <View style={styles.screenViewport}>
-        <HorologyReveal keyTrigger={route} distance={10} style={styles.screenFlex}>
+        <HorologyReveal keyTrigger={route} distance={8} style={styles.screenFlex}>
           {route === 'plaza' ? (
             <View style={styles.screenFlex}>
               <PublicPlazaScreen
@@ -852,13 +965,7 @@ function MobileAppShell({
                     })
                   }
                   onOpenReplay={(m) => openMatchInReplay(m, 'home')}
-                  onSelectArchiveMatch={(m) =>
-                    openMatchInEditor(m, {
-                      from: 'home',
-                      snap: 'half',
-                      seatId: null,
-                    })
-                  }
+                  onSelectArchiveMatch={(m) => void handleSelectArchiveMatch(m)}
                   onCreateMatch={() => {
                     setPendingNewMatchScript(null);
                     setNewMatchModalOpen(true);
@@ -962,6 +1069,7 @@ function MobileAppShell({
           testID="deeplink-status-banner"
           style={[
             styles.deepLinkBanner,
+            { top: Math.max(insets.top, 8) + SPACING.xs },
             deepLinkBanner.kind === 'error'
               ? styles.deepLinkBannerError
               : styles.deepLinkBannerLoading,
@@ -970,7 +1078,7 @@ function MobileAppShell({
           {deepLinkBanner.kind === 'loading' ? (
             <ActivityIndicator size="small" color={COLORS.klein} />
           ) : (
-            <ShieldAlert size={14} strokeWidth={1.7} color={COLORS.crimson} />
+            <ShieldAlert size={16} strokeWidth={1.6} color={COLORS.crimson} />
           )}
           <Text
             style={[
@@ -990,8 +1098,9 @@ function MobileAppShell({
               accessibilityLabel="关闭提示"
               onPress={() => setDeepLinkBanner(null)}
               hitSlop={8}
+              style={styles.bannerDismissBtn}
             >
-              <X size={14} strokeWidth={1.8} color={COLORS.inkSecondary} />
+              <X size={16} strokeWidth={1.6} color={COLORS.inkSecondary} />
             </Pressable>
           ) : null}
         </View>
@@ -1001,6 +1110,7 @@ function MobileAppShell({
       <Modal
         visible={passcodeModal !== null}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => {
           if (!passcodeModal?.submitting) {
@@ -1008,7 +1118,20 @@ function MobileAppShell({
           }
         }}
       >
-        <View style={styles.passcodeBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.passcodeBackdrop}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭口令弹窗"
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!passcodeModal?.submitting) {
+                setPasscodeModal(null);
+              }
+            }}
+          />
           <View
             testID="deeplink-passcode-modal"
             style={styles.passcodeCard}
@@ -1017,7 +1140,7 @@ function MobileAppShell({
             <View style={styles.passcodeInner}>
               <View style={styles.passcodeHeader}>
                 <View style={styles.passcodeTitleRow}>
-                  <KeyRound size={15} strokeWidth={1.8} color={COLORS.klein} />
+                  <KeyRound size={16} strokeWidth={1.6} color={COLORS.klein} />
                   <Text style={styles.passcodeTitle}>口令解锁复盘</Text>
                 </View>
                 <Pressable
@@ -1026,9 +1149,9 @@ function MobileAppShell({
                   accessibilityLabel="关闭口令弹窗"
                   disabled={passcodeModal?.submitting}
                   onPress={() => setPasscodeModal(null)}
-                  hitSlop={8}
+                  style={styles.passcodeCloseBtn}
                 >
-                  <X size={16} strokeWidth={1.8} color={COLORS.inkSecondary} />
+                  <X size={18} strokeWidth={1.6} color={COLORS.inkSecondary} />
                 </Pressable>
               </View>
 
@@ -1070,8 +1193,8 @@ function MobileAppShell({
                   style={styles.passcodeErrorBox}
                 >
                   <ShieldAlert
-                    size={14}
-                    strokeWidth={1.7}
+                    size={16}
+                    strokeWidth={1.6}
                     color={COLORS.crimson}
                   />
                   <Text style={styles.passcodeErrorText}>
@@ -1100,7 +1223,7 @@ function MobileAppShell({
               </View>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Horological Calibration Intro Curtain */}
@@ -1214,7 +1337,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
+    paddingVertical: SPACING.sm,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.ink,
@@ -1232,12 +1355,18 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.body,
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
     fontWeight: '500',
     color: COLORS.ink,
   },
   deepLinkBannerTextError: {
     color: COLORS.crimson,
+  },
+  bannerDismissBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   passcodeBackdrop: {
     flex: 1,
@@ -1251,7 +1380,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 344,
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.ink,
     borderRadius: RADII.sm,
     overflow: 'hidden',
@@ -1265,7 +1394,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.klein,
   },
   passcodeInner: {
-    paddingLeft: SPACING.lg + 3,
+    paddingLeft: SPACING.lg + 4,
     paddingRight: SPACING.lg,
     paddingVertical: SPACING.lg,
     gap: SPACING.md,
@@ -1279,7 +1408,14 @@ const styles = StyleSheet.create({
   passcodeTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
+  },
+  passcodeCloseBtn: {
+    width: 44,
+    height: 44,
+    marginRight: -SPACING.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   passcodeTitle: {
     fontFamily: FONTS.display,
@@ -1290,10 +1426,10 @@ const styles = StyleSheet.create({
   passcodeMetaBox: {
     borderLeftWidth: 2,
     borderLeftColor: COLORS.klein,
-    backgroundColor: COLORS.canvas,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 7,
-    gap: 2,
+    backgroundColor: COLORS.elevated,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    gap: SPACING.xs,
   },
   passcodeMetaTitle: {
     fontFamily: FONTS.display,
@@ -1307,7 +1443,7 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   passcodeFieldGroup: {
-    gap: 6,
+    gap: SPACING.xs,
   },
   passcodeFieldLabel: {
     fontFamily: FONTS.body,
@@ -1316,10 +1452,10 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   passcodeInput: {
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     paddingHorizontal: SPACING.md,
     fontFamily: FONTS.body,
@@ -1329,15 +1465,13 @@ const styles = StyleSheet.create({
   passcodeErrorBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(200, 29, 43, 0.36)',
+    gap: SPACING.sm,
     borderLeftWidth: 3,
     borderLeftColor: COLORS.crimson,
     backgroundColor: COLORS.crimsonTint,
     borderRadius: RADII.xs,
     paddingHorizontal: SPACING.sm,
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
   },
   passcodeErrorText: {
     flex: 1,

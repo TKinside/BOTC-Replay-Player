@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Linking,
+  Modal,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,6 +21,8 @@ import {
   Cloud,
   CloudOff,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   LogOut,
   RefreshCw,
@@ -33,7 +37,7 @@ import {
   normalizeServerBaseUrl,
   type MobileAppLatestResponse,
 } from '../api/mobileApiClient';
-import type { Match } from '../core/sharedEngine';
+import type { Match, SavedCustomScript } from '../core/sharedEngine';
 import {
   ClocktowerCrestIcon,
   GhostActionButton,
@@ -43,6 +47,7 @@ import {
   WaxSealButton,
   type GothicBadgeTone,
 } from '../components/TarotPrimitives';
+import { triggerHaptic } from '../motion/haptics';
 import {
   authSyncStore,
   useAuthSync,
@@ -51,7 +56,7 @@ import {
 import { mobileMatchStore } from '../storage/matchStore';
 import {
   buildMobileBackupBundle,
-  exportBackupJsonOnWeb,
+  exportBackupJson,
   parseMobileBackupBundle,
 } from '../storage/mobileBackup';
 import {
@@ -69,8 +74,17 @@ import {
 
 const APP_VERSION_LABEL = 'v1.0.0';
 const APP_VERSION_CODE = 1;
+const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{2,23}$/;
 
 type AuthFormMode = 'login' | 'register';
+
+type PendingConfirmState =
+  | { kind: 'logout' }
+  | {
+      kind: 'restore';
+      matches: Match[];
+      customScripts: SavedCustomScript[];
+    };
 
 export interface ProfileSettingsScreenProps {
   totalStoredMatches: number;
@@ -109,6 +123,8 @@ function getSyncBadgeDisplay(syncState: AuthSyncState): {
       return { label: '同步中', tone: 'klein' };
     case 'offline':
       return { label: '离线', tone: 'muted' };
+    case 'error':
+      return { label: '同步异常', tone: 'crimson' };
     default:
       return { label: '未同步', tone: 'ink' };
   }
@@ -133,14 +149,14 @@ function buildBackupFilename(): string {
   return `botc-folio-mobile-backup-${yyyy}${mm}${dd}.json`;
 }
 
-function formatApkSizeMb(bytes?: number | null): string | null {
+function formatPackageSizeMb(bytes?: number | null): string | null {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) {
     return null;
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function resolveApkDownloadUrl(
+function resolvePackageDownloadUrl(
   downloadUrl: string,
   serverBaseUrl: string,
 ): string {
@@ -163,7 +179,7 @@ function resolveApkDownloadUrl(
   return `${DEFAULT_PRODUCTION_SERVER_BASE_URL}${normalizedPath}`;
 }
 
-function pickJsonFileOnWeb(): Promise<string | null> {
+function pickBackupFileOnWeb(): Promise<string | null> {
   if (
     Platform.OS !== 'web' ||
     typeof document === 'undefined' ||
@@ -215,22 +231,32 @@ export function ProfileSettingsScreen({
   const canResumeEditor = hasActiveMatch ?? totalStoredMatches > 0;
   const authSync = useAuthSync(authSyncStore);
 
-  // Auth form state
+  // Auth form state & keyboard focus refs
   const [authMode, setAuthMode] = useState<AuthFormMode>('login');
   const [identifier, setIdentifier] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [showPassword, setShowPassword] = useState<boolean>(false);
   const [displayName, setDisplayName] = useState<string>('');
   const [inviteCode, setInviteCode] = useState<string>('');
   const [authActionError, setAuthActionError] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState<boolean>(false);
 
-  // Cloud sync action state
+  const passwordInputRef = useRef<TextInput | null>(null);
+  const displayNameInputRef = useRef<TextInput | null>(null);
+  const inviteCodeInputRef = useRef<TextInput | null>(null);
+
+  // Cloud sync & pull-to-refresh state
   const [syncActionError, setSyncActionError] = useState<string | null>(null);
+  const [pullRefreshing, setPullRefreshing] = useState<boolean>(false);
+
+  // Destructive confirmation dialog state
+  const [pendingConfirm, setPendingConfirm] =
+    useState<PendingConfirmState | null>(null);
 
   // Backup / restore state
   const [exportingBackup, setExportingBackup] = useState<boolean>(false);
   const [restorePanelOpen, setRestorePanelOpen] = useState<boolean>(false);
-  const [restoreJsonText, setRestoreJsonText] = useState<string>('');
+  const [restoreBackupText, setRestoreBackupText] = useState<string>('');
   const [restoringBackup, setRestoringBackup] = useState<boolean>(false);
   const [backupNotice, setBackupNotice] = useState<{
     kind: 'success' | 'error';
@@ -250,9 +276,11 @@ export function ProfileSettingsScreen({
   });
   const [checkingOta, setCheckingOta] = useState<boolean>(false);
   const [reloadingOta, setReloadingOta] = useState<boolean>(false);
+  const [otaReloadError, setOtaReloadError] = useState<string | null>(null);
   const [otaResult, setOtaResult] = useState<OtaUpdateCheckResult | null>(null);
 
   const handleSwitchAuthMode = (next: AuthFormMode) => {
+    triggerHaptic('selection');
     setAuthMode(next);
     setAuthActionError(null);
   };
@@ -266,11 +294,34 @@ export function ProfileSettingsScreen({
       );
       return;
     }
+
+    if (authMode === 'register') {
+      if (authSync.capabilities?.registrationMode === 'closed') {
+        setAuthActionError('当前站点暂未开放新用户注册');
+        return;
+      }
+      const normalizedHandle = trimmedIdentifier.toLowerCase();
+      if (!HANDLE_RE.test(normalizedHandle)) {
+        setAuthActionError(
+          '用户名需为 3–24 位小写字母、数字、下划线或短横线，且以字母或数字开头',
+        );
+        return;
+      }
+      if (
+        authSync.capabilities?.registrationMode === 'invite_only' &&
+        !inviteCode.trim()
+      ) {
+        setAuthActionError('当前站点需要填写邀请码才能注册');
+        return;
+      }
+    }
+
     if (password.length < 8) {
       setAuthActionError('密码长度至少需要 8 位');
       return;
     }
 
+    triggerHaptic('light');
     setAuthSubmitting(true);
     setAuthActionError(null);
     setSyncActionError(null);
@@ -280,14 +331,17 @@ export function ProfileSettingsScreen({
         await authSync.login(trimmedIdentifier, password);
       } else {
         await authSync.register({
-          handle: trimmedIdentifier,
+          handle: trimmedIdentifier.toLowerCase(),
           password,
           displayName: displayName.trim() || undefined,
           inviteCode: inviteCode.trim() || undefined,
         });
       }
       setPassword('');
+      setShowPassword(false);
+      triggerHaptic('success');
     } catch (err) {
+      triggerHaptic('warning');
       setAuthActionError(
         err instanceof Error
           ? err.message
@@ -302,17 +356,45 @@ export function ProfileSettingsScreen({
 
   const handleSyncNow = async () => {
     if (authSync.syncState === 'syncing') return;
+    triggerHaptic('selection');
     setSyncActionError(null);
     try {
       await authSyncStore.syncNow(mobileMatchStore);
     } catch (err) {
+      triggerHaptic('warning');
       setSyncActionError(
         err instanceof Error ? err.message : '云端同步失败，请稍后重试',
       );
     }
   };
 
-  const handleLogout = async () => {
+  const handlePullRefresh = async () => {
+    if (pullRefreshing) return;
+    triggerHaptic('selection');
+    setPullRefreshing(true);
+    setSyncActionError(null);
+    try {
+      if (authSync.authenticated) {
+        await authSyncStore.syncNow(mobileMatchStore);
+      } else {
+        await authSync.initialize();
+      }
+    } catch (err) {
+      setSyncActionError(
+        err instanceof Error ? err.message : '刷新同步状态失败，请稍后重试',
+      );
+    } finally {
+      setPullRefreshing(false);
+    }
+  };
+
+  const handleRequestLogout = () => {
+    triggerHaptic('warning');
+    setPendingConfirm({ kind: 'logout' });
+  };
+
+  const executeLogout = async () => {
+    setPendingConfirm(null);
     setSyncActionError(null);
     setAuthActionError(null);
     await authSync.logout();
@@ -320,6 +402,7 @@ export function ProfileSettingsScreen({
 
   const handleExportBackup = async () => {
     if (exportingBackup) return;
+    triggerHaptic('selection');
     setExportingBackup(true);
     setBackupNotice(null);
     try {
@@ -332,21 +415,24 @@ export function ProfileSettingsScreen({
         }
       }
       const scripts = await mobileMatchStore.listCustomScripts();
-      const bundleJson = buildMobileBackupBundle(loadedMatches, scripts);
+      const bundleText = buildMobileBackupBundle(loadedMatches, scripts);
       const filename = buildBackupFilename();
-      const downloaded = exportBackupJsonOnWeb(filename, bundleJson);
-      if (downloaded) {
+      const result = await exportBackupJson(filename, bundleText);
+      if (result.ok) {
+        triggerHaptic('success');
         setBackupNotice({
           kind: 'success',
-          text: `已导出本地备份 ${filename}（${loadedMatches.length} 局手札 · ${scripts.length} 套自定义剧本，不含账号凭证与 API Key）。`,
+          text: `${result.message}（${loadedMatches.length} 局手札 · ${scripts.length} 套自定义剧本，不含登录信息与接口密钥）。`,
         });
       } else {
+        triggerHaptic('warning');
         setBackupNotice({
-          kind: 'success',
-          text: `已生成本地备份 JSON（${loadedMatches.length} 局手札 · ${scripts.length} 套自定义剧本，当前环境不支持直接浏览器下载）。`,
+          kind: 'error',
+          text: result.message,
         });
       }
     } catch (err) {
+      triggerHaptic('warning');
       setBackupNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : '导出本地备份失败',
@@ -357,39 +443,59 @@ export function ProfileSettingsScreen({
   };
 
   const handlePickRestoreFile = async () => {
-    const content = await pickJsonFileOnWeb();
+    triggerHaptic('selection');
+    const content = await pickBackupFileOnWeb();
     if (content !== null) {
-      setRestoreJsonText(content);
+      setRestoreBackupText(content);
       setBackupNotice(null);
     }
   };
 
-  const handleRestoreBackup = async () => {
+  const handleRequestRestoreBackup = () => {
     if (restoringBackup) return;
-    const parsed = parseMobileBackupBundle(restoreJsonText);
+    const parsed = parseMobileBackupBundle(restoreBackupText);
     if (!parsed.ok) {
-      setBackupNotice({ kind: 'error', text: parsed.error });
+      triggerHaptic('warning');
+      setBackupNotice({
+        kind: 'error',
+        text: parsed.error.replace(/JSON/gi, '手札备份'),
+      });
       return;
     }
+    triggerHaptic('selection');
+    setBackupNotice(null);
+    setPendingConfirm({
+      kind: 'restore',
+      matches: parsed.matches,
+      customScripts: parsed.customScripts,
+    });
+  };
 
+  const executeRestoreBackup = async (
+    matches: Match[],
+    customScripts: SavedCustomScript[],
+  ) => {
+    setPendingConfirm(null);
     setRestoringBackup(true);
     setBackupNotice(null);
     try {
       await mobileMatchStore.ensureSeeded();
-      for (const script of parsed.customScripts) {
+      for (const script of customScripts) {
         await mobileMatchStore.saveCustomScript(script);
       }
-      for (const match of parsed.matches) {
+      for (const match of matches) {
         await mobileMatchStore.saveMatch(match);
       }
-      setRestoreJsonText('');
+      setRestoreBackupText('');
       setRestorePanelOpen(false);
+      triggerHaptic('success');
       setBackupNotice({
         kind: 'success',
-        text: `已恢复 ${parsed.matches.length} 局手札与 ${parsed.customScripts.length} 套自定义剧本到本地。`,
+        text: `已恢复 ${matches.length} 局手札与 ${customScripts.length} 套自定义剧本到本地。`,
       });
       onBackupRestored?.();
     } catch (err) {
+      triggerHaptic('warning');
       setBackupNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : '写回本地备份失败',
@@ -401,6 +507,7 @@ export function ProfileSettingsScreen({
 
   const handleCheckUpdate = async () => {
     if (checkingUpdate) return;
+    triggerHaptic('selection');
     setCheckingUpdate(true);
     try {
       const release = await authSyncStore.checkAppUpdate({
@@ -410,7 +517,7 @@ export function ProfileSettingsScreen({
         setUpdateCheckResult({
           checked: true,
           error:
-            authSyncStore.getSnapshot().error ||
+            authSyncStore.getSnapshot().lastError ||
             '未能连接更新服务，请稍后重试',
           release: null,
         });
@@ -428,10 +535,22 @@ export function ProfileSettingsScreen({
 
   const handleCheckOta = async () => {
     if (checkingOta) return;
+    triggerHaptic('selection');
     setCheckingOta(true);
+    setOtaReloadError(null);
     try {
       const res = await checkAndFetchOtaUpdate();
       setOtaResult(res);
+    } catch (err) {
+      setOtaResult({
+        supported: false,
+        available: false,
+        downloaded: false,
+        message:
+          err instanceof Error && err.message.trim().length > 0
+            ? `检查应用内更新失败：${err.message.trim()}`
+            : '检查应用内更新失败，请稍后重试。',
+      });
     } finally {
       setCheckingOta(false);
     }
@@ -439,9 +558,18 @@ export function ProfileSettingsScreen({
 
   const handleReloadOta = async () => {
     if (reloadingOta) return;
+    triggerHaptic('light');
     setReloadingOta(true);
+    setOtaReloadError(null);
     try {
       await reloadOtaUpdate();
+    } catch (err) {
+      triggerHaptic('warning');
+      setOtaReloadError(
+        err instanceof Error && err.message.trim().length > 0
+          ? `重启应用失败：${err.message.trim()}`
+          : '重启应用失败，请手动关闭后重新打开。',
+      );
     } finally {
       setReloadingOta(false);
     }
@@ -449,34 +577,32 @@ export function ProfileSettingsScreen({
 
   const syncBadge = getSyncBadgeDisplay(authSync.syncState);
   const activeRelease = updateCheckResult.release ?? authSync.latestRelease;
-  const latestApkInfo =
+  const latestPackageInfo =
     activeRelease?.hasUpdate && activeRelease.latest
       ? activeRelease.latest
       : null;
-  const latestApkForceUpdate = Boolean(
-    activeRelease?.forceUpdate || latestApkInfo?.forceUpdate,
+  const latestPackageForceUpdate = Boolean(
+    activeRelease?.forceUpdate || latestPackageInfo?.forceUpdate,
   );
-  const latestApkSizeLabel = formatApkSizeMb(
-    latestApkInfo?.fileSize || activeRelease?.fileSize,
+  const latestPackageSizeLabel = formatPackageSizeMb(
+    latestPackageInfo?.fileSize || activeRelease?.fileSize,
   );
-  const latestApkNotes =
-    latestApkInfo?.releaseNotes?.trim() ||
+  const latestPackageNotes =
+    latestPackageInfo?.releaseNotes?.trim() ||
     activeRelease?.releaseNotes?.trim() ||
     '';
-  const latestApkDownloadUrl =
-    latestApkInfo?.downloadUrl?.trim() ||
+  const latestPackageDownloadUrl =
+    latestPackageInfo?.downloadUrl?.trim() ||
     activeRelease?.downloadUrl?.trim() ||
     '';
-  const displayedAuthError =
-    authActionError ??
-    (authSync.syncState === 'error' ? authSync.error : null);
-  const displayedSyncError =
-    syncActionError ??
-    (authSync.syncState === 'error' ? authSync.error : null);
+
+  const storeLastError = authSync.lastError ?? authSync.error;
+  const displayedAuthError = authActionError ?? storeLastError;
+  const displayedSyncError = syncActionError ?? storeLastError;
 
   return (
     <View testID={testID} style={styles.root}>
-      {/* Architectural Top Masthead */}
+      {/* Top Masthead */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <ClocktowerCrestIcon size={22} color={COLORS.ink} />
@@ -489,6 +615,14 @@ export function ProfileSettingsScreen({
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={pullRefreshing}
+            onRefresh={() => void handlePullRefresh()}
+            tintColor={COLORS.klein}
+            colors={[COLORS.klein]}
+          />
+        }
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -499,12 +633,12 @@ export function ProfileSettingsScreen({
             meta={authSync.authenticated ? syncBadge.label : '离线可用'}
           />
 
-          {/* One-time Recovery Codes Panel (shown right after registration) */}
+          {/* One-time Recovery Codes Panel */}
           {authSync.recoveryCodes && authSync.recoveryCodes.length > 0 ? (
             <View testID="auth-recovery-codes" style={styles.recoveryCard}>
               <View pointerEvents="none" style={styles.datumBarKlein} />
               <View style={styles.recoveryHead}>
-                <KeyRound size={15} strokeWidth={1.7} color={COLORS.klein} />
+                <KeyRound size={16} strokeWidth={1.6} color={COLORS.klein} />
                 <Text style={styles.recoveryTitle}>
                   一次性账号恢复码（共 {authSync.recoveryCodes.length} 枚）
                 </Text>
@@ -529,9 +663,12 @@ export function ProfileSettingsScreen({
                 label="我已保存"
                 variant="klein"
                 size="sm"
-                icon={<Check size={14} strokeWidth={1.8} color="#FFFFFF" />}
+                icon={<Check size={16} strokeWidth={1.6} color="#FFFFFF" />}
                 fullWidth
-                onPress={authSync.clearRecoveryCodes}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  authSync.clearRecoveryCodes();
+                }}
               />
             </View>
           ) : null}
@@ -573,13 +710,13 @@ export function ProfileSettingsScreen({
                   <View style={styles.syncMetaLeft}>
                     {authSync.syncState === 'offline' ? (
                       <CloudOff
-                        size={14}
+                        size={16}
                         strokeWidth={1.6}
                         color={COLORS.inkMuted}
                       />
                     ) : (
                       <Cloud
-                        size={14}
+                        size={16}
                         strokeWidth={1.6}
                         color={COLORS.klein}
                       />
@@ -603,7 +740,7 @@ export function ProfileSettingsScreen({
                   {authSync.syncState === 'offline' &&
                   authSync.pendingChangesCount > 0
                     ? `离线暂存 ${authSync.pendingChangesCount} 项改动，恢复联网后自动同步`
-                    : '已开启自动同步 · 登录与改动将与网页端双向同步'}
+                    : '已开启自动同步，登录与改动将与网页端双向同步'}
                 </Text>
 
                 {authSync.lastSyncSummary ? (
@@ -623,15 +760,33 @@ export function ProfileSettingsScreen({
                 ) : null}
 
                 {displayedSyncError ? (
-                  <View style={styles.inlineErrorBox}>
+                  <View
+                    testID="cloud-sync-error-box"
+                    style={styles.inlineErrorBox}
+                  >
                     <ShieldAlert
-                      size={14}
-                      strokeWidth={1.7}
+                      size={16}
+                      strokeWidth={1.6}
                       color={COLORS.crimson}
                     />
-                    <Text style={styles.inlineErrorText}>
-                      {displayedSyncError}
-                    </Text>
+                    <View style={styles.inlineErrorContent}>
+                      <Text style={styles.inlineErrorText}>
+                        {displayedSyncError}
+                      </Text>
+                      <Pressable
+                        testID="cloud-sync-retry-btn"
+                        accessibilityRole="button"
+                        accessibilityLabel="重试同步"
+                        disabled={authSync.syncState === 'syncing'}
+                        onPress={() => void handleSyncNow()}
+                        style={({ pressed }) => [
+                          styles.inlineRetryBtn,
+                          pressed ? styles.rowPressed : null,
+                        ]}
+                      >
+                        <Text style={styles.inlineRetryBtnText}>重试同步</Text>
+                      </Pressable>
+                    </View>
                   </View>
                 ) : null}
 
@@ -641,15 +796,15 @@ export function ProfileSettingsScreen({
                     label={
                       authSync.syncState === 'syncing'
                         ? '同步中…'
-                        : '立即刷新'
+                        : '立即同步'
                     }
                     variant="klein"
                     size="sm"
                     disabled={authSync.syncState === 'syncing'}
                     icon={
                       <RefreshCw
-                        size={14}
-                        strokeWidth={1.8}
+                        size={16}
+                        strokeWidth={1.6}
                         color="#FFFFFF"
                       />
                     }
@@ -664,12 +819,12 @@ export function ProfileSettingsScreen({
                     disabled={authSync.loading}
                     icon={
                       <LogOut
-                        size={14}
-                        strokeWidth={1.7}
+                        size={16}
+                        strokeWidth={1.6}
                         color={COLORS.crimson}
                       />
                     }
-                    onPress={() => void handleLogout()}
+                    onPress={handleRequestLogout}
                   />
                 </View>
               </View>
@@ -678,7 +833,6 @@ export function ProfileSettingsScreen({
             <View style={styles.surfaceBlock}>
               <View pointerEvents="none" style={styles.datumBarKlein} />
               <View style={styles.blockInner}>
-                {/* Sharp 0-2px Login / Register Switch */}
                 <View style={styles.modeSwitchRow}>
                   <Pressable
                     testID="auth-mode-login"
@@ -737,28 +891,69 @@ export function ProfileSettingsScreen({
                     placeholder={
                       authMode === 'login'
                         ? '输入账号名或绑定邮箱'
-                        : '3–24 位小写字母、数字或下划线'
+                        : '3–24 位小写字母、数字、下划线或短横线'
                     }
                     placeholderTextColor={COLORS.inkMuted}
                     autoCapitalize="none"
                     autoCorrect={false}
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    onSubmitEditing={() => passwordInputRef.current?.focus()}
                     style={styles.textInput}
                   />
                 </View>
 
                 <View style={styles.fieldGroup}>
                   <Text style={styles.fieldLabel}>密码</Text>
-                  <TextInput
-                    testID="auth-password-input"
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="至少 8 位密码"
-                    placeholderTextColor={COLORS.inkMuted}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={styles.textInput}
-                  />
+                  <View style={styles.passwordInputWrap}>
+                    <TextInput
+                      ref={passwordInputRef}
+                      testID="auth-password-input"
+                      value={password}
+                      onChangeText={setPassword}
+                      placeholder="至少 8 位密码"
+                      placeholderTextColor={COLORS.inkMuted}
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      returnKeyType={authMode === 'login' ? 'done' : 'next'}
+                      blurOnSubmit={authMode === 'login'}
+                      onSubmitEditing={() => {
+                        if (authMode === 'login') {
+                          void handleAuthSubmit();
+                        } else {
+                          displayNameInputRef.current?.focus();
+                        }
+                      }}
+                      style={styles.passwordInput}
+                    />
+                    <Pressable
+                      testID="auth-password-toggle"
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        showPassword ? '隐藏密码' : '显示密码'
+                      }
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setShowPassword((prev) => !prev);
+                      }}
+                      style={styles.passwordToggleBtn}
+                    >
+                      {showPassword ? (
+                        <EyeOff
+                          size={16}
+                          strokeWidth={1.6}
+                          color={COLORS.inkSecondary}
+                        />
+                      ) : (
+                        <Eye
+                          size={16}
+                          strokeWidth={1.6}
+                          color={COLORS.inkSecondary}
+                        />
+                      )}
+                    </Pressable>
+                  </View>
                 </View>
 
                 {authMode === 'register' ? (
@@ -766,12 +961,18 @@ export function ProfileSettingsScreen({
                     <View style={styles.fieldGroup}>
                       <Text style={styles.fieldLabel}>昵称（选填）</Text>
                       <TextInput
+                        ref={displayNameInputRef}
                         testID="auth-displayname-input"
                         value={displayName}
                         onChangeText={setDisplayName}
                         placeholder="展示在广场与手札的说书人昵称"
                         placeholderTextColor={COLORS.inkMuted}
                         maxLength={32}
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                        onSubmitEditing={() =>
+                          inviteCodeInputRef.current?.focus()
+                        }
                         style={styles.textInput}
                       />
                     </View>
@@ -780,41 +981,36 @@ export function ProfileSettingsScreen({
                       <Text style={styles.fieldLabel}>
                         {authSync.capabilities?.registrationMode ===
                         'invite_only'
-                          ? '邀请码（当前站点必填）'
+                          ? '邀请码（必填）'
                           : '邀请码（选填）'}
                       </Text>
                       <TextInput
+                        ref={inviteCodeInputRef}
                         testID="auth-invite-input"
                         value={inviteCode}
                         onChangeText={setInviteCode}
-                        placeholder="如有邀请码请填写"
+                        placeholder={
+                          authSync.capabilities?.registrationMode ===
+                          'invite_only'
+                            ? '请输入站点邀请码'
+                            : '如有邀请码请填写'
+                        }
                         placeholderTextColor={COLORS.inkMuted}
                         autoCapitalize="none"
                         autoCorrect={false}
+                        returnKeyType="done"
+                        onSubmitEditing={() => void handleAuthSubmit()}
                         style={styles.textInput}
                       />
                     </View>
                   </>
                 ) : null}
 
-                {authSync.syncState === 'offline' && !displayedAuthError ? (
-                  <View style={styles.offlineHintRow}>
-                    <CloudOff
-                      size={13}
-                      strokeWidth={1.6}
-                      color={COLORS.inkMuted}
-                    />
-                    <Text style={styles.offlineHintText}>
-                      当前处于离线状态，本地手札仍可正常记录与导出。
-                    </Text>
-                  </View>
-                ) : null}
-
                 {displayedAuthError ? (
                   <View testID="auth-error-box" style={styles.inlineErrorBox}>
                     <ShieldAlert
-                      size={14}
-                      strokeWidth={1.7}
+                      size={16}
+                      strokeWidth={1.6}
                       color={COLORS.crimson}
                     />
                     <Text style={styles.inlineErrorText}>
@@ -844,23 +1040,26 @@ export function ProfileSettingsScreen({
           )}
         </View>
 
-        {/* Section 2: Workbench & Local Backup */}
+        {/* Section 2: Common Tools */}
         <View style={styles.section}>
-          <SectionHeader title="工作台与本地备份" />
+          <SectionHeader title="常用工具" />
 
           <View style={styles.actionList}>
             <Pressable
               testID="profile-open-scripts-btn"
               accessibilityRole="button"
               accessibilityLabel="剧本库管理"
-              onPress={onOpenScriptLibrary}
+              onPress={() => {
+                triggerHaptic('selection');
+                onOpenScriptLibrary();
+              }}
               style={({ pressed }) => [
                 styles.actionRow,
                 styles.actionRowBorder,
                 pressed ? styles.rowPressed : null,
               ]}
             >
-              <BookOpen size={16} strokeWidth={1.65} color={COLORS.ink} />
+              <BookOpen size={16} strokeWidth={1.6} color={COLORS.ink} />
               <View style={styles.actionRowMain}>
                 <Text style={styles.actionRowTitle}>剧本库管理</Text>
                 <Text style={styles.actionRowMeta}>
@@ -868,7 +1067,7 @@ export function ProfileSettingsScreen({
                 </Text>
               </View>
               <ChevronRight
-                size={15}
+                size={16}
                 strokeWidth={1.6}
                 color={COLORS.inkMuted}
               />
@@ -878,22 +1077,25 @@ export function ProfileSettingsScreen({
               testID="profile-open-ai-import-btn"
               accessibilityRole="button"
               accessibilityLabel="相册 AI 搬运"
-              onPress={onOpenAiImport}
+              onPress={() => {
+                triggerHaptic('selection');
+                onOpenAiImport();
+              }}
               style={({ pressed }) => [
                 styles.actionRow,
                 styles.actionRowBorder,
                 pressed ? styles.rowPressed : null,
               ]}
             >
-              <Camera size={16} strokeWidth={1.65} color={COLORS.ink} />
+              <Camera size={16} strokeWidth={1.6} color={COLORS.ink} />
               <View style={styles.actionRowMain}>
                 <Text style={styles.actionRowTitle}>相册 AI 搬运</Text>
                 <Text style={styles.actionRowMeta}>
-                  截图识别或粘贴 JSON 快速导入复盘
+                  截图识别或粘贴复盘文本快速导入
                 </Text>
               </View>
               <ChevronRight
-                size={15}
+                size={16}
                 strokeWidth={1.6}
                 color={COLORS.inkMuted}
               />
@@ -905,14 +1107,16 @@ export function ProfileSettingsScreen({
               accessibilityLabel={
                 canResumeEditor ? '回到进行中魔典' : '新建魔典对局'
               }
-              onPress={onOpenEditor}
+              onPress={() => {
+                triggerHaptic('selection');
+                onOpenEditor();
+              }}
               style={({ pressed }) => [
                 styles.actionRow,
-                styles.actionRowBorder,
                 pressed ? styles.rowPressed : null,
               ]}
             >
-              <ScrollText size={16} strokeWidth={1.65} color={COLORS.ink} />
+              <ScrollText size={16} strokeWidth={1.6} color={COLORS.ink} />
               <View style={styles.actionRowMain}>
                 <Text style={styles.actionRowTitle}>
                   {canResumeEditor ? '回到进行中魔典' : '新建魔典对局'}
@@ -924,16 +1128,23 @@ export function ProfileSettingsScreen({
                 </Text>
               </View>
               <ChevronRight
-                size={15}
+                size={16}
                 strokeWidth={1.6}
                 color={COLORS.inkMuted}
               />
             </Pressable>
+          </View>
+        </View>
 
+        {/* Section 3: Local Backup */}
+        <View style={styles.section}>
+          <SectionHeader title="本地备份" meta="手札备份格式" />
+
+          <View style={styles.actionList}>
             <Pressable
               testID="profile-export-backup-btn"
               accessibilityRole="button"
-              accessibilityLabel="导出本地备份 (.json)"
+              accessibilityLabel="导出手札备份文件"
               disabled={exportingBackup}
               onPress={() => void handleExportBackup()}
               style={({ pressed }) => [
@@ -942,19 +1153,17 @@ export function ProfileSettingsScreen({
                 pressed ? styles.rowPressed : null,
               ]}
             >
-              <Download size={16} strokeWidth={1.65} color={COLORS.klein} />
+              <Download size={16} strokeWidth={1.6} color={COLORS.klein} />
               <View style={styles.actionRowMain}>
                 <Text style={styles.actionRowTitle}>
-                  {exportingBackup
-                    ? '正在生成备份…'
-                    : '导出本地备份 (.json)'}
+                  {exportingBackup ? '正在生成备份文件…' : '导出本地备份'}
                 </Text>
                 <Text style={styles.actionRowMeta}>
-                  全量本地对局与自定义剧本 · 绝不含登录凭证与 API Key
+                  导出全部本地对局与自定义剧本，不含登录信息与接口密钥
                 </Text>
               </View>
               <ChevronRight
-                size={15}
+                size={16}
                 strokeWidth={1.6}
                 color={COLORS.inkMuted}
               />
@@ -963,30 +1172,35 @@ export function ProfileSettingsScreen({
             <Pressable
               testID="profile-restore-backup-btn"
               accessibilityRole="button"
-              accessibilityLabel="恢复 JSON 备份"
-              onPress={() => setRestorePanelOpen((prev) => !prev)}
+              accessibilityLabel="恢复本地备份"
+              onPress={() => {
+                triggerHaptic('selection');
+                setRestorePanelOpen((prev) => !prev);
+              }}
               style={({ pressed }) => [
                 styles.actionRow,
                 restorePanelOpen ? styles.actionRowBorder : null,
                 pressed ? styles.rowPressed : null,
               ]}
             >
-              <Upload size={16} strokeWidth={1.65} color={COLORS.ink} />
+              <Upload size={16} strokeWidth={1.6} color={COLORS.ink} />
               <View style={styles.actionRowMain}>
-                <Text style={styles.actionRowTitle}>恢复 JSON 备份</Text>
+                <Text style={styles.actionRowTitle}>恢复本地备份</Text>
                 <Text style={styles.actionRowMeta}>
-                  导入或粘贴 .json 备份写回本地手札
+                  {Platform.OS === 'web'
+                    ? '导入备份文件或粘贴备份文本写回本地手札'
+                    : '粘贴备份文本写回本地手札'}
                 </Text>
               </View>
               {restorePanelOpen ? (
                 <ChevronUp
-                  size={15}
+                  size={16}
                   strokeWidth={1.6}
                   color={COLORS.inkMuted}
                 />
               ) : (
                 <ChevronDown
-                  size={15}
+                  size={16}
                   strokeWidth={1.6}
                   color={COLORS.inkMuted}
                 />
@@ -994,33 +1208,34 @@ export function ProfileSettingsScreen({
             </Pressable>
 
             {restorePanelOpen ? (
-              <View
-                testID="profile-restore-panel"
-                style={styles.restorePanel}
-              >
+              <View testID="profile-restore-panel" style={styles.restorePanel}>
                 {Platform.OS === 'web' ? (
                   <GhostActionButton
                     testID="profile-restore-file-btn"
-                    label="选择本地 .json 备份文件"
+                    label="选择本地备份文件"
                     tone="klein"
                     size="sm"
                     fullWidth
                     icon={
                       <Upload
-                        size={14}
+                        size={16}
                         strokeWidth={1.6}
                         color={COLORS.klein}
                       />
                     }
                     onPress={() => void handlePickRestoreFile()}
                   />
-                ) : null}
+                ) : (
+                  <Text style={styles.restoreNativeHint}>
+                    请在下方粘贴导出的手札备份文本，解析确认后会合并写入本地记录。
+                  </Text>
+                )}
 
                 <TextInput
                   testID="profile-restore-input"
-                  value={restoreJsonText}
-                  onChangeText={setRestoreJsonText}
-                  placeholder='粘贴 botc-folio-mobile-backup-v1 的完整 JSON 内容…'
+                  value={restoreBackupText}
+                  onChangeText={setRestoreBackupText}
+                  placeholder="粘贴手札备份格式的完整备份文本…"
                   placeholderTextColor={COLORS.inkMuted}
                   multiline
                   numberOfLines={5}
@@ -1033,15 +1248,18 @@ export function ProfileSettingsScreen({
                     label="收起"
                     tone="ink"
                     size="sm"
-                    onPress={() => setRestorePanelOpen(false)}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setRestorePanelOpen(false);
+                    }}
                   />
                   <WaxSealButton
                     testID="profile-restore-submit-btn"
                     label={restoringBackup ? '正在写入…' : '解析并恢复'}
                     variant="klein"
                     size="sm"
-                    disabled={restoringBackup || !restoreJsonText.trim()}
-                    onPress={() => void handleRestoreBackup()}
+                    disabled={restoringBackup || !restoreBackupText.trim()}
+                    onPress={handleRequestRestoreBackup}
                     style={styles.restoreSubmitBtn}
                   />
                 </View>
@@ -1060,12 +1278,12 @@ export function ProfileSettingsScreen({
             >
               {backupNotice.kind === 'error' ? (
                 <ShieldAlert
-                  size={14}
-                  strokeWidth={1.7}
+                  size={16}
+                  strokeWidth={1.6}
                   color={COLORS.crimson}
                 />
               ) : (
-                <Check size={14} strokeWidth={1.8} color={COLORS.klein} />
+                <Check size={16} strokeWidth={1.6} color={COLORS.klein} />
               )}
               <Text
                 style={
@@ -1080,9 +1298,9 @@ export function ProfileSettingsScreen({
           ) : null}
         </View>
 
-        {/* Section 3: App Version & Updates */}
+        {/* Section 4: About & Updates */}
         <View style={styles.section}>
-          <SectionHeader title="版本与更新" meta={APP_VERSION_LABEL} />
+          <SectionHeader title="关于与更新" meta={APP_VERSION_LABEL} />
 
           <View style={styles.surfaceBlock}>
             <View style={styles.blockInner}>
@@ -1099,8 +1317,8 @@ export function ProfileSettingsScreen({
                   disabled={checkingUpdate}
                   icon={
                     <RefreshCw
-                      size={13}
-                      strokeWidth={1.7}
+                      size={16}
+                      strokeWidth={1.6}
                       color={COLORS.klein}
                     />
                   }
@@ -1115,97 +1333,88 @@ export function ProfileSettingsScreen({
                   style={styles.inlineErrorBox}
                 >
                   <ShieldAlert
-                    size={14}
-                    strokeWidth={1.7}
+                    size={16}
+                    strokeWidth={1.6}
                     color={COLORS.crimson}
                   />
                   <Text style={styles.inlineErrorText}>
                     {updateCheckResult.error}
                   </Text>
                 </View>
-              ) : latestApkInfo ? (
+              ) : latestPackageInfo ? (
                 <View
                   testID="settings-update-available-card"
                   style={[
-                    styles.updateAvailableCard,
-                    latestApkForceUpdate
-                      ? styles.updateAvailableCardForce
+                    styles.updateAvailableInset,
+                    latestPackageForceUpdate
+                      ? styles.updateAvailableInsetForce
                       : null,
                   ]}
                 >
-                  <View
-                    pointerEvents="none"
-                    style={
-                      latestApkForceUpdate
-                        ? styles.datumBarCrimson
-                        : styles.datumBarKlein
-                    }
-                  />
-                  <View style={styles.updateAvailableInner}>
-                    <View style={styles.updateTitleRow}>
-                      <Text style={styles.updateVersionTitle}>
-                        v{latestApkInfo.versionName}
-                      </Text>
-                      <View style={styles.updateMetaBadges}>
-                        {latestApkSizeLabel ? (
-                          <Text style={styles.updateSizeTag}>
-                            {latestApkSizeLabel}
-                          </Text>
-                        ) : null}
-                        <GothicBadge
-                          label={latestApkForceUpdate ? '强制更新' : '新版本'}
-                          tone={latestApkForceUpdate ? 'crimson' : 'klein'}
-                          compact
-                        />
-                      </View>
+                  <View style={styles.updateTitleRow}>
+                    <Text style={styles.updateVersionTitle}>
+                      v{latestPackageInfo.versionName}
+                    </Text>
+                    <View style={styles.updateMetaBadges}>
+                      {latestPackageSizeLabel ? (
+                        <Text style={styles.updateSizeTag}>
+                          {latestPackageSizeLabel}
+                        </Text>
+                      ) : null}
+                      <GothicBadge
+                        label={latestPackageForceUpdate ? '强制更新' : '新版本'}
+                        tone={latestPackageForceUpdate ? 'crimson' : 'klein'}
+                        compact
+                      />
                     </View>
+                  </View>
 
-                    {latestApkForceUpdate ? (
-                      <View
-                        testID="settings-force-update-banner"
-                        style={styles.forceUpdateBar}
-                      >
-                        <ShieldAlert
-                          size={13}
-                          strokeWidth={1.8}
+                  {latestPackageForceUpdate ? (
+                    <View
+                      testID="settings-force-update-banner"
+                      style={styles.forceUpdateBar}
+                    >
+                      <ShieldAlert
+                        size={16}
+                        strokeWidth={1.6}
+                        color="#FFFFFF"
+                      />
+                      <Text style={styles.forceUpdateBarText}>
+                        当前版本过低，请先下载安装最新安装包以继续同步。
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {latestPackageNotes ? (
+                    <Text style={styles.updateNotesText}>
+                      {latestPackageNotes}
+                    </Text>
+                  ) : null}
+
+                  {latestPackageDownloadUrl ? (
+                    <WaxSealButton
+                      testID="settings-download-apk-btn"
+                      label="下载新版本安装包"
+                      variant="klein"
+                      size="sm"
+                      fullWidth
+                      icon={
+                        <Download
+                          size={16}
+                          strokeWidth={1.6}
                           color="#FFFFFF"
                         />
-                        <Text style={styles.forceUpdateBarText}>
-                          当前客户端版本过低，请先下载安装最新安装包以继续同步。
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {latestApkNotes ? (
-                      <Text style={styles.updateNotesText}>
-                        {latestApkNotes}
-                      </Text>
-                    ) : null}
-
-                    {latestApkDownloadUrl ? (
-                      <WaxSealButton
-                        testID="settings-download-apk-btn"
-                        label="下载新版本 APK"
-                        variant="klein"
-                        size="sm"
-                        fullWidth
-                        icon={
-                          <Download
-                            size={14}
-                            strokeWidth={1.8}
-                            color="#FFFFFF"
-                          />
-                        }
-                        onPress={() => {
-                          const resolved = resolveApkDownloadUrl(
-                            latestApkDownloadUrl,
-                            authSync.serverBaseUrl,
-                          );
-                          void Linking.openURL(resolved);
-                        }}
-                      />
-                    ) : null}
-                  </View>
+                      }
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        const resolved = resolvePackageDownloadUrl(
+                          latestPackageDownloadUrl,
+                          authSync.serverBaseUrl,
+                        );
+                        void Linking.openURL(resolved);
+                      }}
+                    />
+                  ) : null}
                 </View>
               ) : updateCheckResult.checked || activeRelease ? (
                 <View
@@ -1214,7 +1423,7 @@ export function ProfileSettingsScreen({
                 >
                   <Text style={styles.updateUpToDateText}>
                     {activeRelease?.latest?.versionName
-                      ? `当前已是最新版本（服务端最新 v${activeRelease.latest.versionName}）。`
+                      ? `当前已是最新版本（最新 v${activeRelease.latest.versionName}）。`
                       : '当前已是最新版本，暂未发布更高版本。'}
                   </Text>
                 </View>
@@ -1224,21 +1433,21 @@ export function ProfileSettingsScreen({
 
               <View style={styles.versionRow}>
                 <View style={styles.versionInfo}>
-                  <Text style={styles.versionLabel}>增量热更新</Text>
+                  <Text style={styles.versionLabel}>应用内更新</Text>
                   <Text style={styles.otaSubtitleText}>
-                    无需重装安装包，同步轻量界面与规则修复
+                    无需重新安装，快速获取界面与规则修复
                   </Text>
                 </View>
                 <GhostActionButton
                   testID="settings-check-ota-btn"
-                  label={checkingOta ? '检查中…' : '检查热更新 (OTA)'}
+                  label={checkingOta ? '检查中…' : '检查应用内更新'}
                   tone="klein"
                   size="sm"
                   disabled={checkingOta}
                   icon={
                     <RefreshCw
-                      size={13}
-                      strokeWidth={1.7}
+                      size={16}
+                      strokeWidth={1.6}
                       color={COLORS.klein}
                     />
                   }
@@ -1252,7 +1461,7 @@ export function ProfileSettingsScreen({
                   testID="settings-ota-status"
                   style={
                     otaResult.downloaded
-                      ? styles.otaDownloadedBox
+                      ? styles.otaDownloadedInset
                       : styles.updateStatusBox
                   }
                 >
@@ -1261,8 +1470,11 @@ export function ProfileSettingsScreen({
                   </Text>
                   {otaResult.updateId ? (
                     <Text style={styles.otaUpdateIdText}>
-                      ID: {otaResult.updateId}
+                      账号标识：{otaResult.updateId}
                     </Text>
+                  ) : null}
+                  {otaReloadError ? (
+                    <Text style={styles.inlineErrorText}>{otaReloadError}</Text>
                   ) : null}
                   {otaResult.downloaded ? (
                     <WaxSealButton
@@ -1276,8 +1488,8 @@ export function ProfileSettingsScreen({
                       disabled={reloadingOta}
                       icon={
                         <RotateCcw
-                          size={14}
-                          strokeWidth={1.8}
+                          size={16}
+                          strokeWidth={1.6}
                           color="#FFFFFF"
                         />
                       }
@@ -1290,6 +1502,73 @@ export function ProfileSettingsScreen({
           </View>
         </View>
       </ScrollView>
+
+      {/* Destructive Action Confirmation Modal */}
+      <Modal
+        visible={pendingConfirm !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPendingConfirm(null)}
+      >
+        <View testID="profile-confirm-modal" style={styles.confirmBackdrop}>
+          <View style={styles.confirmCard}>
+            <Text style={styles.confirmTitle}>
+              {pendingConfirm?.kind === 'logout'
+                ? '确认退出登录'
+                : '确认恢复本地备份'}
+            </Text>
+
+            {pendingConfirm?.kind === 'logout' ? (
+              <Text style={styles.confirmBody}>
+                {authSync.pendingChangesCount > 0
+                  ? `当前仍有 ${authSync.pendingChangesCount} 项本地改动尚未同步到云端，退出后将清空待同步队列。本地已保存的对局不会丢失，确定退出吗？`
+                  : '退出后本地已保存的对局不会丢失，下次登录可继续同步。确定要退出当前账号吗？'}
+              </Text>
+            ) : pendingConfirm?.kind === 'restore' ? (
+              <Text style={styles.confirmBody}>
+                即将写入 {pendingConfirm.matches.length} 局手札与{' '}
+                {pendingConfirm.customScripts.length}{' '}
+                套自定义剧本。相同编号的本地记录将被备份内容覆盖，其余本地记录会保留。确定继续吗？
+              </Text>
+            ) : null}
+
+            <View style={styles.confirmActions}>
+              <GhostActionButton
+                testID="confirm-dialog-cancel-btn"
+                label="取消"
+                tone="ink"
+                size="sm"
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setPendingConfirm(null);
+                }}
+                style={styles.confirmBtn}
+              />
+              <WaxSealButton
+                testID="confirm-dialog-confirm-btn"
+                label={
+                  pendingConfirm?.kind === 'logout' ? '确认退出' : '确认恢复'
+                }
+                variant={
+                  pendingConfirm?.kind === 'logout' ? 'danger' : 'klein'
+                }
+                size="sm"
+                onPress={() => {
+                  if (pendingConfirm?.kind === 'logout') {
+                    void executeLogout();
+                  } else if (pendingConfirm?.kind === 'restore') {
+                    void executeRestoreBackup(
+                      pendingConfirm.matches,
+                      pendingConfirm.customScripts,
+                    );
+                  }
+                }}
+                style={styles.confirmBtn}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1305,20 +1584,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderBottomWidth: 1.5,
-    borderBottomColor: COLORS.ink,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACING.sm,
   },
   headerTitle: {
     fontFamily: FONTS.display,
     fontSize: 19,
     fontWeight: '600',
-    letterSpacing: 0.5,
     color: COLORS.ink,
   },
   archiveCount: {
@@ -1340,12 +1618,12 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
 
-  // Architectural sharp surface block (single 1px #0B0C10 frame, zero soft shadow)
+  // Surface block (hairline frame, zero nested dark box-in-box)
   surfaceBlock: {
     position: 'relative',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
     overflow: 'hidden',
   },
@@ -1357,14 +1635,6 @@ const styles = StyleSheet.create({
     width: 3,
     backgroundColor: COLORS.klein,
   },
-  datumBarCrimson: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 3,
-    backgroundColor: COLORS.crimson,
-  },
   blockInner: {
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.lg,
@@ -1375,7 +1645,7 @@ const styles = StyleSheet.create({
   recoveryCard: {
     position: 'relative',
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.klein,
     borderRadius: RADII.sm,
     paddingLeft: SPACING.lg + 3,
@@ -1387,12 +1657,13 @@ const styles = StyleSheet.create({
   recoveryHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   recoveryTitle: {
     fontFamily: FONTS.display,
     fontSize: 15,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     color: COLORS.klein,
   },
   recoveryHint: {
@@ -1411,9 +1682,9 @@ const styles = StyleSheet.create({
     width: '48.5%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.sm,
-    paddingVertical: 7,
+    paddingVertical: SPACING.sm,
     borderWidth: 1,
     borderColor: COLORS.hairline,
     borderRadius: RADII.xs,
@@ -1421,7 +1692,7 @@ const styles = StyleSheet.create({
   },
   recoveryIndex: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 11,
     color: COLORS.inkMuted,
     fontVariant: ['tabular-nums'],
   },
@@ -1441,23 +1712,23 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   crestSeal: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     alignItems: 'center',
     justifyContent: 'center',
   },
   identityMain: {
     flex: 1,
-    gap: 3,
+    gap: SPACING.xs,
   },
   identityNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
     flexWrap: 'wrap',
   },
   identityName: {
@@ -1481,7 +1752,7 @@ const styles = StyleSheet.create({
   syncMetaLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
   },
   syncTimeText: {
     fontFamily: FONTS.mono,
@@ -1491,8 +1762,9 @@ const styles = StyleSheet.create({
   },
   autoSyncCaption: {
     fontFamily: FONTS.body,
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 18,
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkMuted,
   },
   syncSummaryBox: {
@@ -1501,7 +1773,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.kleinTint,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
-    gap: 2,
+    gap: SPACING.xs,
   },
   syncSummaryText: {
     fontFamily: FONTS.mono,
@@ -1529,13 +1801,13 @@ const styles = StyleSheet.create({
   modeSwitchRow: {
     flexDirection: 'row',
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.xs,
     overflow: 'hidden',
   },
   modeSwitchBtn: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.surface,
@@ -1553,7 +1825,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   fieldGroup: {
-    gap: 6,
+    gap: SPACING.xs,
   },
   fieldLabel: {
     fontFamily: FONTS.body,
@@ -1562,21 +1834,45 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   textInput: {
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     paddingHorizontal: SPACING.md,
     fontFamily: FONTS.body,
     fontSize: 14,
     color: COLORS.ink,
   },
+  passwordInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.canvas,
+    paddingLeft: SPACING.md,
+  },
+  passwordInput: {
+    flex: 1,
+    minHeight: 44,
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    color: COLORS.ink,
+    paddingVertical: 0,
+  },
+  passwordToggleBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   multilineInput: {
     minHeight: 112,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
@@ -1585,31 +1881,22 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: COLORS.ink,
   },
-  offlineHintRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  offlineHintText: {
-    flex: 1,
-    fontFamily: FONTS.body,
-    fontSize: 12,
-    color: COLORS.inkSecondary,
-  },
 
   // Feedback boxes
   inlineErrorBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(200, 29, 43, 0.36)',
+    gap: SPACING.sm,
     borderLeftWidth: 3,
     borderLeftColor: COLORS.crimson,
     backgroundColor: COLORS.crimsonTint,
     borderRadius: RADII.xs,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
+  },
+  inlineErrorContent: {
+    flex: 1,
+    gap: SPACING.sm,
   },
   inlineErrorText: {
     flex: 1,
@@ -1618,12 +1905,25 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: COLORS.crimson,
   },
+  inlineRetryBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: SPACING.md,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+  },
+  inlineRetryBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
   inlineSuccessBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: COLORS.kleinHairline,
+    gap: SPACING.sm,
     borderLeftWidth: 3,
     borderLeftColor: COLORS.klein,
     backgroundColor: COLORS.kleinTint,
@@ -1636,14 +1936,15 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 12,
     lineHeight: 18,
+    fontVariant: ['tabular-nums'],
     color: COLORS.ink,
   },
 
-  // Workbench & backup action list
+  // Action lists
   actionList: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
     overflow: 'hidden',
   },
@@ -1652,8 +1953,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.md,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 13,
-    minHeight: 54,
+    paddingVertical: SPACING.md,
+    minHeight: 56,
   },
   actionRowBorder: {
     borderBottomWidth: 1,
@@ -1664,7 +1965,7 @@ const styles = StyleSheet.create({
   },
   actionRowMain: {
     flex: 1,
-    gap: 2,
+    gap: SPACING.xs,
   },
   actionRowTitle: {
     fontFamily: FONTS.body,
@@ -1675,12 +1976,19 @@ const styles = StyleSheet.create({
   actionRowMeta: {
     fontFamily: FONTS.body,
     fontSize: 12,
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkSecondary,
   },
   restorePanel: {
     padding: SPACING.md,
     gap: SPACING.sm,
     backgroundColor: COLORS.surface,
+  },
+  restoreNativeHint: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.inkSecondary,
   },
   restoreActionsRow: {
     flexDirection: 'row',
@@ -1691,7 +1999,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // Version & update block
+  // Version & update block (flattened inset cards with COLORS.elevated, zero nested dark borders)
   blockDivider: {
     height: 1,
     backgroundColor: COLORS.hairline,
@@ -1705,7 +2013,7 @@ const styles = StyleSheet.create({
   versionInfo: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
+    gap: SPACING.xs,
   },
   versionActionBtn: {
     flexShrink: 0,
@@ -1725,27 +2033,22 @@ const styles = StyleSheet.create({
   updateStatusBox: {
     borderLeftWidth: 2,
     borderLeftColor: COLORS.klein,
-    backgroundColor: COLORS.canvas,
+    backgroundColor: COLORS.elevated,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
     gap: SPACING.xs,
   },
-  updateAvailableCard: {
-    position: 'relative',
-    backgroundColor: COLORS.canvas,
-    borderWidth: 1,
-    borderColor: COLORS.ink,
-    borderRadius: RADII.sm,
-    overflow: 'hidden',
-  },
-  updateAvailableCardForce: {
-    borderColor: COLORS.crimson,
-  },
-  updateAvailableInner: {
-    paddingLeft: SPACING.md + 3,
-    paddingRight: SPACING.md,
+  updateAvailableInset: {
+    backgroundColor: COLORS.elevated,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.klein,
+    borderRadius: RADII.xs,
+    paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.md,
     gap: SPACING.sm,
+  },
+  updateAvailableInsetForce: {
+    borderLeftColor: COLORS.crimson,
   },
   updateTitleRow: {
     flexDirection: 'row',
@@ -1775,16 +2078,16 @@ const styles = StyleSheet.create({
   forceUpdateBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
     backgroundColor: COLORS.crimson,
     borderRadius: RADII.xs,
     paddingHorizontal: SPACING.sm,
-    paddingVertical: 6,
+    paddingVertical: SPACING.sm,
   },
   forceUpdateBarText: {
     flex: 1,
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     lineHeight: 16,
     color: '#FFFFFF',
@@ -1799,28 +2102,72 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 12,
     lineHeight: 18,
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkSecondary,
   },
   otaSubtitleText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
     color: COLORS.inkMuted,
   },
-  otaDownloadedBox: {
-    borderWidth: 1,
-    borderColor: COLORS.klein,
+  otaDownloadedInset: {
     borderLeftWidth: 3,
+    borderLeftColor: COLORS.klein,
     borderRadius: RADII.xs,
-    backgroundColor: COLORS.kleinTint,
+    backgroundColor: COLORS.elevated,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    paddingVertical: SPACING.md,
     gap: SPACING.sm,
   },
   otaUpdateIdText: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 11,
     color: COLORS.inkMuted,
     fontVariant: ['tabular-nums'],
+  },
+
+  // Confirmation modal
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: COLORS.scrim,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.xl,
+  },
+  confirmCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    borderTopWidth: 2,
+    borderTopColor: COLORS.klein,
+    borderRadius: RADII.sm,
+    padding: SPACING.lg,
+    gap: SPACING.md,
+  },
+  confirmTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  confirmBody: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    lineHeight: 20,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.inkSecondary,
+  },
+  confirmActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: SPACING.sm,
+    marginTop: SPACING.xs,
+  },
+  confirmBtn: {
+    minWidth: 96,
   },
 });

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  MOBILE_CLIENT_HEADER_NAME,
+  MOBILE_CLIENT_HEADER_VALUE,
   fetchGlobalStats,
   fetchLatestAppRelease,
+  fetchPublicAnnouncements,
   fetchPublicMatches,
   fetchPublicStorytellers,
   fetchSyncBootstrap,
@@ -117,5 +120,58 @@ describe('mobileApiClient Hermes query string safety', () => {
       status: 408,
       code: 'REQUEST_TIMEOUT',
     });
+  });
+
+  it('fetches public announcements from /api/announcements and parses records', async () => {
+    let seenUrl = '';
+    let seenMethod = '';
+    let seenClientHeader: string | null = null;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      seenUrl = String(input);
+      seenMethod = init?.method ?? 'GET';
+      seenClientHeader = new Headers(init?.headers).get(MOBILE_CLIENT_HEADER_NAME);
+      return createJsonResponse({
+        available: true,
+        announcements: [
+          {
+            id: 'ann-1',
+            title: '移动端更新说明',
+            body: {
+              type: 'doc',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: '优化广场与统计体验。' }],
+                },
+              ],
+            },
+            kind: 'changelog',
+            version: 'v1.0.6',
+            showBanner: true,
+            pinned: true,
+            status: 'published',
+            startsAt: null,
+            endsAt: null,
+            createdAt: '2026-12-29T08:00:00.000Z',
+            updatedAt: '2026-12-29T08:00:00.000Z',
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+
+    const res = await fetchPublicAnnouncements('https://botc-replayer.top/', {
+      fetchImpl: mockFetch,
+    });
+
+    expect(seenUrl).toBe('https://botc-replayer.top/api/announcements');
+    expect(seenMethod).toBe('GET');
+    expect(seenClientHeader).toBe(MOBILE_CLIENT_HEADER_VALUE);
+    expect(res.available).toBe(true);
+    expect(res.announcements).toHaveLength(1);
+    expect(res.announcements[0]?.id).toBe('ann-1');
+    expect(res.announcements[0]?.title).toBe('移动端更新说明');
+    expect(res.announcements[0]?.body?.content?.[0]?.content?.[0]?.text).toBe(
+      '优化广场与统计体验。',
+    );
   });
 });

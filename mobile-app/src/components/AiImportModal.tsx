@@ -52,6 +52,7 @@ import {
   mobileMatchStore,
   type MobileMatchStore,
 } from '../storage/matchStore';
+import { triggerHaptic } from '../motion/haptics';
 import {
   ClocktowerCrestIcon,
   GothicBadge,
@@ -254,9 +255,24 @@ function AiImportModalContent({
     [config.baseUrl, config.presetId, config.useServerProxy],
   );
 
+  const handleSwitchMode = useCallback(
+    (nextMode: ImportMode) => {
+      if (nextMode === mode) return;
+      triggerHaptic('selection');
+      setMode(nextMode);
+      setImportResult(null);
+      setEditedTitle('');
+      setCommitError(null);
+      setImageError(null);
+      setJsonError(null);
+    },
+    [mode],
+  );
+
   const handleSelectPreset = useCallback((presetId: VisionProviderPresetId) => {
     const preset = VISION_PROVIDER_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
+    triggerHaptic('selection');
     setConfig((prev) => ({
       ...prev,
       presetId,
@@ -275,12 +291,12 @@ function AiImportModalContent({
       await saveMobileVisionConfig(config);
       setConfigFeedback({
         tone: 'ok',
-        text: '视觉模型配置已保存至本机安全存储。',
+        text: '视觉识别模型设置已保存至本机安全存储。',
       });
     } catch (err) {
       setConfigFeedback({
         tone: 'error',
-        text: err instanceof Error ? err.message : '保存配置失败。',
+        text: err instanceof Error ? err.message : '保存设置失败。',
       });
     } finally {
       setSavingConfig(false);
@@ -339,7 +355,16 @@ function AiImportModalContent({
   );
 
   const handleRemoveImage = useCallback((id: string) => {
-    setSelectedImages((prev) => prev.filter((item) => item.id !== id));
+    triggerHaptic('selection');
+    setSelectedImages((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      if (next.length === 0) {
+        setImportResult(null);
+        setEditedTitle('');
+        setCommitError(null);
+      }
+      return next;
+    });
   }, []);
 
   const handleRecognizeImages = useCallback(async () => {
@@ -386,7 +411,9 @@ function AiImportModalContent({
       setEditedTitle(result.draft.title);
     } catch (err) {
       setJsonError(
-        err instanceof Error ? err.message : 'JSON 解析失败，请检查内容格式。',
+        err instanceof Error
+          ? err.message
+          : '剧本文件解析失败，请检查内容格式。',
       );
     }
   }, [customScripts, jsonText]);
@@ -439,7 +466,7 @@ function AiImportModalContent({
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.backdrop}
     >
       <View
@@ -465,7 +492,7 @@ function AiImportModalContent({
               pressed ? styles.pressed : null,
             ]}
           >
-            <X size={18} strokeWidth={1.7} color={COLORS.ink} />
+            <X size={18} strokeWidth={1.6} color={COLORS.ink} />
           </Pressable>
         </View>
 
@@ -484,7 +511,7 @@ function AiImportModalContent({
               testID="ai-import-mode-image"
               accessibilityRole="tab"
               accessibilityState={{ selected: mode === 'image' }}
-              onPress={() => setMode('image')}
+              onPress={() => handleSwitchMode('image')}
               style={({ pressed }) => [
                 styles.modeTab,
                 mode === 'image' ? styles.modeTabActive : null,
@@ -492,8 +519,8 @@ function AiImportModalContent({
               ]}
             >
               <ImagePlus
-                size={14}
-                strokeWidth={1.75}
+                size={16}
+                strokeWidth={1.6}
                 color={mode === 'image' ? '#FFFFFF' : COLORS.inkSecondary}
               />
               <Text
@@ -510,7 +537,7 @@ function AiImportModalContent({
               testID="ai-import-mode-json"
               accessibilityRole="tab"
               accessibilityState={{ selected: mode === 'json' }}
-              onPress={() => setMode('json')}
+              onPress={() => handleSwitchMode('json')}
               style={({ pressed }) => [
                 styles.modeTab,
                 mode === 'json' ? styles.modeTabActive : null,
@@ -518,8 +545,8 @@ function AiImportModalContent({
               ]}
             >
               <FileJson
-                size={14}
-                strokeWidth={1.75}
+                size={16}
+                strokeWidth={1.6}
                 color={mode === 'json' ? '#FFFFFF' : COLORS.inkSecondary}
               />
               <Text
@@ -528,19 +555,22 @@ function AiImportModalContent({
                   mode === 'json' ? styles.modeTabLabelActive : null,
                 ]}
               >
-                粘贴 JSON 解析
+                粘贴剧本文件解析
               </Text>
             </Pressable>
           </View>
 
-          {/* Collapsible BYOK Vision Model Configuration */}
+          {/* Collapsible Vision Model Configuration */}
           {mode === 'image' ? (
             <View style={styles.configBlock}>
               <Pressable
                 testID="ai-import-config-toggle"
                 accessibilityRole="button"
                 accessibilityState={{ expanded: configExpanded }}
-                onPress={() => setConfigExpanded((prev) => !prev)}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setConfigExpanded((prev) => !prev);
+                }}
                 style={({ pressed }) => [
                   styles.configToggleRow,
                   pressed ? styles.pressed : null,
@@ -548,15 +578,15 @@ function AiImportModalContent({
               >
                 <View style={styles.configToggleLeft}>
                   <SlidersHorizontal
-                    size={15}
-                    strokeWidth={1.7}
+                    size={16}
+                    strokeWidth={1.6}
                     color={COLORS.klein}
                   />
                   <Text style={styles.configToggleTitle}>
-                    视觉模型配置 (BYOK)
+                    视觉识别模型设置
                   </Text>
                   {!configExpanded && config.apiKey.trim().length > 0 ? (
-                    <GothicBadge label="已填 Key" tone="klein" compact />
+                    <GothicBadge label="已填密钥" tone="klein" compact />
                   ) : null}
                 </View>
                 <View style={styles.configToggleRight}>
@@ -566,9 +596,9 @@ function AiImportModalContent({
                     </Text>
                   ) : null}
                   {configExpanded ? (
-                    <ChevronUp size={16} strokeWidth={1.7} color={COLORS.ink} />
+                    <ChevronUp size={16} strokeWidth={1.6} color={COLORS.ink} />
                   ) : (
-                    <ChevronDown size={16} strokeWidth={1.7} color={COLORS.ink} />
+                    <ChevronDown size={16} strokeWidth={1.6} color={COLORS.ink} />
                   )}
                 </View>
               </Pressable>
@@ -608,12 +638,12 @@ function AiImportModalContent({
 
                   {activePreset ? (
                     <Text style={styles.presetNote}>
-                      {activePreset.noteZh}。API Key 仅存于本机隔离安全存储，不会写入本地备份。
+                      {activePreset.noteZh}。接口密钥仅存于本机隔离安全存储，不会写入本地备份。
                     </Text>
                   ) : null}
 
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>Base URL</Text>
+                    <Text style={styles.fieldLabel}>接口地址</Text>
                     <TextInput
                       testID="ai-import-base-url-input"
                       value={config.baseUrl}
@@ -630,7 +660,7 @@ function AiImportModalContent({
                   </View>
 
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>Model</Text>
+                    <Text style={styles.fieldLabel}>模型名称</Text>
                     <TextInput
                       testID="ai-import-model-input"
                       value={config.model}
@@ -647,7 +677,7 @@ function AiImportModalContent({
                   </View>
 
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>API Key</Text>
+                    <Text style={styles.fieldLabel}>接口密钥</Text>
                     <View style={styles.keyInputRow}>
                       <TextInput
                         testID="ai-import-api-key-input"
@@ -656,7 +686,7 @@ function AiImportModalContent({
                           setConfig((prev) => ({ ...prev, apiKey: text }));
                           setConfigFeedback(null);
                         }}
-                        placeholder="请输入模型服务商 API Key"
+                        placeholder="请输入模型服务商接口密钥"
                         placeholderTextColor={COLORS.inkMuted}
                         secureTextEntry={!showApiKey}
                         autoCapitalize="none"
@@ -667,16 +697,19 @@ function AiImportModalContent({
                         testID="ai-import-toggle-key-visibility"
                         accessibilityRole="button"
                         accessibilityLabel={showApiKey ? '隐藏密钥' : '显示密钥'}
-                        onPress={() => setShowApiKey((prev) => !prev)}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setShowApiKey((prev) => !prev);
+                        }}
                         style={({ pressed }) => [
                           styles.keyVisibilityBtn,
                           pressed ? styles.pressed : null,
                         ]}
                       >
                         {showApiKey ? (
-                          <EyeOff size={15} strokeWidth={1.7} color={COLORS.ink} />
+                          <EyeOff size={16} strokeWidth={1.6} color={COLORS.ink} />
                         ) : (
-                          <Eye size={15} strokeWidth={1.7} color={COLORS.ink} />
+                          <Eye size={16} strokeWidth={1.6} color={COLORS.ink} />
                         )}
                       </Pressable>
                     </View>
@@ -688,6 +721,7 @@ function AiImportModalContent({
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: config.useServerProxy }}
                     onPress={() => {
+                      triggerHaptic('selection');
                       setConfig((prev) => ({
                         ...prev,
                         useServerProxy: !prev.useServerProxy,
@@ -707,7 +741,7 @@ function AiImportModalContent({
                       ]}
                     >
                       {config.useServerProxy ? (
-                        <Check size={12} strokeWidth={2.4} color="#FFFFFF" />
+                        <Check size={12} strokeWidth={2} color="#FFFFFF" />
                       ) : null}
                     </View>
                     <View style={styles.proxyToggleTextWrap}>
@@ -726,8 +760,8 @@ function AiImportModalContent({
                       style={styles.overseasWarningBox}
                     >
                       <AlertTriangle
-                        size={15}
-                        strokeWidth={1.8}
+                        size={16}
+                        strokeWidth={1.6}
                         color={COLORS.crimson}
                       />
                       <Text style={styles.overseasWarningText}>
@@ -739,7 +773,7 @@ function AiImportModalContent({
                   <View style={styles.configActionsRow}>
                     <WaxSealButton
                       testID="ai-import-save-config-btn"
-                      label={savingConfig ? '保存中...' : '保存配置'}
+                      label={savingConfig ? '保存中...' : '保存设置'}
                       variant="ink"
                       size="sm"
                       disabled={savingConfig}
@@ -761,8 +795,8 @@ function AiImportModalContent({
                       }
                       icon={
                         <RefreshCw
-                          size={13}
-                          strokeWidth={1.8}
+                          size={14}
+                          strokeWidth={1.6}
                           color={COLORS.ink}
                         />
                       }
@@ -831,8 +865,8 @@ function AiImportModalContent({
                       disabled={compressingImages || recognizing}
                       icon={
                         <ImagePlus
-                          size={14}
-                          strokeWidth={1.8}
+                          size={16}
+                          strokeWidth={1.6}
                           color={COLORS.ink}
                         />
                       }
@@ -847,15 +881,22 @@ function AiImportModalContent({
                         accessibilityRole="button"
                         accessibilityLabel="清空已选图片"
                         disabled={recognizing}
-                        onPress={() => setSelectedImages([])}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setSelectedImages([]);
+                          setImportResult(null);
+                          setEditedTitle('');
+                          setCommitError(null);
+                          setImageError(null);
+                        }}
                         style={({ pressed }) => [
                           styles.clearSmallBtn,
                           pressed ? styles.pressed : null,
                         ]}
                       >
                         <Trash2
-                          size={14}
-                          strokeWidth={1.7}
+                          size={16}
+                          strokeWidth={1.6}
                           color={COLORS.crimson}
                         />
                         <Text style={styles.clearSmallBtnText}>清空</Text>
@@ -866,6 +907,7 @@ function AiImportModalContent({
                   {selectedImages.length > 0 ? (
                     <ScrollView
                       horizontal
+                      keyboardShouldPersistTaps="handled"
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.thumbStrip}
                     >
@@ -885,9 +927,13 @@ function AiImportModalContent({
                             accessibilityRole="button"
                             accessibilityLabel={`移除图片 ${idx + 1}`}
                             onPress={() => handleRemoveImage(item.id)}
-                            style={styles.thumbRemoveBtn}
+                            hitSlop={8}
+                            style={({ pressed }) => [
+                              styles.thumbRemoveBtn,
+                              pressed ? styles.pressed : null,
+                            ]}
                           >
-                            <X size={11} strokeWidth={2.2} color="#FFFFFF" />
+                            <X size={14} strokeWidth={1.6} color="#FFFFFF" />
                           </Pressable>
                           <Text numberOfLines={1} style={styles.thumbMeta}>
                             {item.width}×{item.height}
@@ -898,7 +944,7 @@ function AiImportModalContent({
                   ) : (
                     <View style={styles.emptyUploadHint}>
                       <Text style={styles.emptyUploadHintText}>
-                        支持多选复盘长图或分屏截图，系统将在本地画布压缩至宽度不超过 1080px（JPEG 0.82）后发送至已配置的视觉模型。
+                        支持多选复盘长图或分屏截图，系统将在本地画布压缩至宽度不超过 1080px 后发送至已设置的视觉识别模型。
                       </Text>
                     </View>
                   )}
@@ -926,17 +972,17 @@ function AiImportModalContent({
               ) : (
                 <View style={styles.nativeGuideBox}>
                   <Text style={styles.nativeGuideTitle}>
-                    原生端推荐使用 JSON 粘贴导入
+                    原生端推荐使用剧本文件粘贴导入
                   </Text>
                   <Text style={styles.nativeGuideBody}>
-                    当前移动原生环境尚未接入多图本地相册选择器。你可以在网页端或任意外部大模型中提取 `botc-replay-import/v1` JSON，然后一键切换至离线粘贴解析模式立即入库。
+                    当前移动原生环境尚未接入多图本地相册选择器。你可以在网页端或外部工具中导出复盘剧本文件文本，然后切换至离线粘贴解析模式立即入库。
                   </Text>
                   <WaxSealButton
                     testID="ai-import-switch-to-json-btn"
-                    label="切换至粘贴 JSON 解析"
+                    label="切换至粘贴剧本文件解析"
                     variant="klein"
                     size="sm"
-                    onPress={() => setMode('json')}
+                    onPress={() => handleSwitchMode('json')}
                   />
                 </View>
               )}
@@ -950,8 +996,8 @@ function AiImportModalContent({
           ) : (
             <View style={styles.sectionBlock}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={TYPOGRAPHY.overline}>离线 JSON 文本</Text>
-                <Text style={styles.monoMeta}>零 API 消耗 · 自动识别剧本</Text>
+                <Text style={TYPOGRAPHY.overline}>离线剧本文件文本</Text>
+                <Text style={styles.monoMeta}>零额度消耗 · 自动识别剧本</Text>
               </View>
 
               <TextInput
@@ -960,10 +1006,15 @@ function AiImportModalContent({
                 onChangeText={(text) => {
                   setJsonText(text);
                   setJsonError(null);
+                  if (!text.trim()) {
+                    setImportResult(null);
+                    setEditedTitle('');
+                    setCommitError(null);
+                  }
                 }}
                 multiline
                 textAlignVertical="top"
-                placeholder='请粘贴 botc-replay-import/v1 JSON 对象或包含 ```json 代码块的完整回复内容...'
+                placeholder="请粘贴复盘剧本文件文本或包含代码块的完整回复内容..."
                 placeholderTextColor={COLORS.inkMuted}
                 style={styles.jsonTextArea}
               />
@@ -983,15 +1034,19 @@ function AiImportModalContent({
                     accessibilityRole="button"
                     accessibilityLabel="清空粘贴文本"
                     onPress={() => {
+                      triggerHaptic('selection');
                       setJsonText('');
                       setJsonError(null);
+                      setImportResult(null);
+                      setEditedTitle('');
+                      setCommitError(null);
                     }}
                     style={({ pressed }) => [
                       styles.clearSmallBtn,
                       pressed ? styles.pressed : null,
                     ]}
                   >
-                    <Trash2 size={14} strokeWidth={1.7} color={COLORS.crimson} />
+                    <Trash2 size={16} strokeWidth={1.6} color={COLORS.crimson} />
                     <Text style={styles.clearSmallBtnText}>清空</Text>
                   </Pressable>
                 ) : null}
@@ -1086,8 +1141,8 @@ function AiImportModalContent({
                 >
                   <View style={styles.warningsHeader}>
                     <AlertTriangle
-                      size={14}
-                      strokeWidth={1.8}
+                      size={16}
+                      strokeWidth={1.6}
                       color={COLORS.crimson}
                     />
                     <Text style={styles.warningsTitle}>
@@ -1217,6 +1272,7 @@ export function AiImportModal({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="slide"
       onRequestClose={onClose}
     >
@@ -1253,19 +1309,19 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   header: {
-    height: 52,
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
     backgroundColor: COLORS.surface,
-    borderBottomWidth: 1.5,
+    borderBottomWidth: 1,
     borderBottomColor: COLORS.ink,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACING.sm,
   },
   headerTitle: {
     fontFamily: FONTS.display,
@@ -1275,12 +1331,10 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
+    marginRight: -SPACING.sm,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.lineStrong,
-    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1294,20 +1348,20 @@ const styles = StyleSheet.create({
   },
   modeTrack: {
     flexDirection: 'row',
-    gap: 4,
-    padding: 3,
+    gap: SPACING.xs,
+    padding: SPACING.xs,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.ink,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
   },
   modeTab: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: SPACING.sm,
     borderRadius: RADII.xs,
     backgroundColor: 'transparent',
   },
@@ -1327,7 +1381,7 @@ const styles = StyleSheet.create({
   configBlock: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
     overflow: 'hidden',
   },
@@ -1343,7 +1397,7 @@ const styles = StyleSheet.create({
   configToggleLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
     flexShrink: 1,
   },
   configToggleTitle: {
@@ -1355,7 +1409,7 @@ const styles = StyleSheet.create({
   configToggleRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.xs,
     maxWidth: '45%',
   },
   configModelMeta: {
@@ -1373,15 +1427,17 @@ const styles = StyleSheet.create({
   presetChipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: SPACING.sm,
   },
   presetChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   presetChipActive: {
     borderColor: COLORS.klein,
@@ -1389,7 +1445,7 @@ const styles = StyleSheet.create({
   },
   presetChipText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     color: COLORS.inkSecondary,
   },
@@ -1404,7 +1460,7 @@ const styles = StyleSheet.create({
     color: COLORS.inkMuted,
   },
   fieldGroup: {
-    gap: 4,
+    gap: SPACING.xs,
   },
   fieldLabel: {
     fontFamily: FONTS.body,
@@ -1413,10 +1469,10 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   textInput: {
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     paddingHorizontal: SPACING.md,
     fontFamily: FONTS.body,
@@ -1428,30 +1484,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
   },
   keyInput: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: SPACING.md,
     fontFamily: FONTS.mono,
     fontSize: 12,
     color: COLORS.ink,
   },
   keyVisibilityBtn: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
     borderLeftWidth: 1,
     borderLeftColor: COLORS.hairline,
   },
   proxyToggleRow: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    padding: SPACING.sm,
+    gap: SPACING.sm,
+    padding: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.hairline,
@@ -1495,11 +1552,11 @@ const styles = StyleSheet.create({
   overseasWarningBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
+    gap: SPACING.sm,
     padding: SPACING.sm,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.crimson,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
     backgroundColor: COLORS.crimsonTint,
   },
   overseasWarningText: {
@@ -1519,37 +1576,37 @@ const styles = StyleSheet.create({
   },
   feedbackOk: {
     paddingHorizontal: SPACING.sm,
-    paddingVertical: 7,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.klein,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.klein,
     backgroundColor: COLORS.kleinTint,
   },
   feedbackTextOk: {
     fontFamily: FONTS.body,
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
     color: COLORS.klein,
   },
   feedbackError: {
     paddingHorizontal: SPACING.sm,
-    paddingVertical: 7,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.crimson,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
     backgroundColor: COLORS.crimsonTint,
   },
   feedbackTextError: {
     fontFamily: FONTS.body,
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
     color: COLORS.crimson,
   },
   sectionBlock: {
     gap: SPACING.sm,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
     padding: SPACING.md,
   },
@@ -1571,8 +1628,8 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   clearSmallBtn: {
-    minHeight: 38,
-    paddingHorizontal: 12,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.crimson,
@@ -1580,7 +1637,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: SPACING.xs,
   },
   clearSmallBtnText: {
     fontFamily: FONTS.body,
@@ -1590,28 +1647,28 @@ const styles = StyleSheet.create({
   },
   thumbStrip: {
     gap: SPACING.sm,
-    paddingVertical: 2,
+    paddingVertical: SPACING.xs,
   },
   thumbCard: {
-    width: 84,
+    width: 96,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.elevated,
     overflow: 'hidden',
     position: 'relative',
   },
   thumbImage: {
-    width: 82,
-    height: 108,
+    width: 94,
+    height: 112,
     backgroundColor: COLORS.elevated,
   },
   thumbIndexTag: {
     position: 'absolute',
-    top: 4,
-    left: 4,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
+    top: SPACING.xs,
+    left: SPACING.xs,
+    paddingHorizontal: SPACING.xs,
+    paddingVertical: 2,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.ink,
   },
@@ -1620,13 +1677,14 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
   },
   thumbRemoveBtn: {
     position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 20,
-    height: 20,
+    top: SPACING.xs,
+    right: SPACING.xs,
+    width: 32,
+    height: 32,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.crimson,
     alignItems: 'center',
@@ -1637,15 +1695,14 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: COLORS.inkSecondary,
     textAlign: 'center',
-    paddingVertical: 3,
+    paddingVertical: SPACING.xs,
     backgroundColor: COLORS.surface,
+    fontVariant: ['tabular-nums'],
   },
   emptyUploadHint: {
     padding: SPACING.md,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.elevated,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
   },
   emptyUploadHintText: {
     fontFamily: FONTS.body,
@@ -1655,11 +1712,9 @@ const styles = StyleSheet.create({
   },
   nativeGuideBox: {
     gap: SPACING.sm,
-    padding: SPACING.sm,
+    padding: SPACING.md,
     backgroundColor: COLORS.elevated,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
   },
   nativeGuideTitle: {
     fontFamily: FONTS.display,
@@ -1678,7 +1733,7 @@ const styles = StyleSheet.create({
     maxHeight: 240,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     padding: SPACING.md,
     fontFamily: FONTS.mono,
@@ -1688,7 +1743,7 @@ const styles = StyleSheet.create({
   },
   reviewPane: {
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.ink,
     borderRadius: RADII.sm,
     padding: SPACING.md,
@@ -1709,7 +1764,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-    paddingTop: 2,
+    paddingTop: SPACING.xs,
   },
   reviewTitleGroup: {
     flex: 1,
@@ -1726,12 +1781,13 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.mono,
     fontSize: 11,
     color: COLORS.inkSecondary,
-    marginTop: -6,
+    marginTop: -SPACING.xs,
+    fontVariant: ['tabular-nums'],
   },
   metricsStrip: {
     flexDirection: 'row',
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.canvas,
   },
@@ -1739,7 +1795,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
     gap: 2,
   },
   metricCellBorder: {
@@ -1767,15 +1823,15 @@ const styles = StyleSheet.create({
   warningsBox: {
     padding: SPACING.sm,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.crimson,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
     backgroundColor: COLORS.crimsonTint,
-    gap: 4,
+    gap: SPACING.xs,
   },
   warningsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
   },
   warningsTitle: {
     fontFamily: FONTS.body,
@@ -1800,7 +1856,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
   },
   seatRowDivider: {
     borderBottomWidth: 1,
@@ -1809,7 +1865,7 @@ const styles = StyleSheet.create({
   seatInfoCol: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
+    gap: SPACING.xs,
   },
   seatPlayerName: {
     fontFamily: FONTS.body,
@@ -1821,7 +1877,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: SPACING.sm,
   },
   seatRoleText: {
     fontFamily: FONTS.body,

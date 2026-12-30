@@ -1,13 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Award,
   BookOpen,
@@ -50,6 +54,7 @@ import {
   type RoleDef,
   type StatusPatch,
 } from '../core/sharedEngine';
+import { triggerHaptic } from '../motion/haptics';
 import { RoleMedallion, WaxSealButton } from './TarotPrimitives';
 import {
   COLORS,
@@ -155,12 +160,16 @@ function buildStatusPatchesForAction(
   }
 }
 
+const INITIAL_ROLE_LIMIT = 36;
+const HIT_SLOP_SM = { top: 4, bottom: 4, left: 4, right: 4 } as const;
+
 export function StorytellerActionSheet(props: StorytellerActionSheetProps) {
   if (!props.visible) return null;
   return (
     <Modal
       visible={props.visible}
       transparent
+      statusBarTranslucent
       animationType="fade"
       onRequestClose={props.onClose}
     >
@@ -178,6 +187,9 @@ function StorytellerActionSheetBody({
   onLaunchAbilityAction,
   onOpenSeatManage,
 }: StorytellerActionSheetProps) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+
   const [activeAction, setActiveAction] = useState<GroupSubAction | null>(null);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [selectedRecipientId, setSelectedRecipientId] = useState<string | null>(
@@ -190,6 +202,13 @@ function StorytellerActionSheetBody({
   const [noteInput, setNoteInput] = useState<string>('');
   const [roleSearch, setRoleSearch] = useState<string>('');
   const [useAllOfficial, setUseAllOfficial] = useState<boolean>(false);
+  const [showAllRoles, setShowAllRoles] = useState<boolean>(false);
+
+  const sheetMaxWidth = Math.min(windowWidth, 460);
+  const sheetMaxHeight = Math.min(windowHeight * 0.72, 560) + insets.bottom;
+  const contentInnerWidth = Math.max(280, sheetMaxWidth - SPACING.lg * 2);
+  const seatChipWidth = Math.floor((contentInnerWidth - SPACING.sm * 2) / 3);
+  const roleChipWidth = Math.floor((contentInnerWidth - SPACING.sm) / 2);
 
   const allOfficialRoles = useMemo(
     () => officialRoleLibrary.listSync('zh-CN'),
@@ -237,6 +256,7 @@ function StorytellerActionSheetBody({
   }, [pickedUseAbilityRole, phase.kind, phase.index, match.script.roles]);
 
   const resetStep = () => {
+    triggerHaptic('selection');
     setActiveAction(null);
     setSelectedPlayerId(null);
     setSelectedRecipientId(null);
@@ -244,6 +264,7 @@ function StorytellerActionSheetBody({
     setNoteInput('');
     setRoleSearch('');
     setUseAllOfficial(false);
+    setShowAllRoles(false);
   };
 
   const commitInstantMinions = (action: GroupSubAction) => {
@@ -278,15 +299,18 @@ function StorytellerActionSheetBody({
   };
 
   const handleSelectMenuAction = (action: GroupSubAction) => {
+    triggerHaptic('selection');
     setActiveAction(action);
     setSelectedPlayerId(null);
     setSelectedRecipientId(null);
     setSelectedRoleIds([]);
     setNoteInput('');
     setRoleSearch('');
+    setShowAllRoles(false);
   };
 
   const toggleMultiRole = (roleId: string, max: number) => {
+    triggerHaptic('selection');
     setSelectedRoleIds((prev) => {
       if (prev.includes(roleId)) return prev.filter((id) => id !== roleId);
       if (max === 1) return [roleId];
@@ -506,463 +530,582 @@ function StorytellerActionSheetBody({
     }
   })();
 
+  const isSearchingRoles = roleSearch.trim().length > 0;
+  const visibleRoles =
+    isSearchingRoles || showAllRoles
+      ? filteredRoles
+      : filteredRoles.slice(0, INITIAL_ROLE_LIMIT);
+  const hiddenRoleCount = filteredRoles.length - visibleRoles.length;
+
   return (
-    <View testID="storyteller-action-sheet" style={styles.backdrop}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View style={styles.sheetCard}>
-        {/* Quiet Header */}
-        <View style={styles.header}>
-          {activeAction ? (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={styles.keyboardWrap}
+    >
+      <View testID="storyteller-action-sheet" style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
+          style={[
+            styles.sheetCard,
+            { maxWidth: sheetMaxWidth, maxHeight: sheetMaxHeight },
+          ]}
+        >
+          {/* Quiet Header */}
+          <View style={styles.header}>
+            {activeAction ? (
+              <Pressable
+                testID="st-step-back"
+                accessibilityRole="button"
+                accessibilityLabel="返回上一级"
+                onPress={resetStep}
+                style={({ pressed }) => [
+                  styles.iconBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <ChevronLeft
+                  size={18}
+                  strokeWidth={1.6}
+                  color={COLORS.silver}
+                />
+              </Pressable>
+            ) : null}
+
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {activeAction ? activeAction.label : '说书人记录'}
+            </Text>
+
             <Pressable
-              testID="st-step-back"
+              testID="st-sheet-close"
               accessibilityRole="button"
-              accessibilityLabel="返回上一级"
-              onPress={resetStep}
-              style={styles.iconBtn}
+              accessibilityLabel="关闭说书人菜单"
+              onPress={() => {
+                triggerHaptic('selection');
+                onClose();
+              }}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                pressed ? styles.pressed : null,
+              ]}
             >
-              <ChevronLeft size={17} strokeWidth={1.6} color={COLORS.silver} />
+              <X size={18} strokeWidth={1.6} color={COLORS.silver} />
             </Pressable>
-          ) : null}
+          </View>
 
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {activeAction ? activeAction.label : '说书人记录'}
-          </Text>
-
-          <Pressable
-            testID="st-sheet-close"
-            accessibilityRole="button"
-            accessibilityLabel="关闭说书人菜单"
-            onPress={onClose}
-            style={styles.iconBtn}
-          >
-            <X size={16} strokeWidth={1.6} color={COLORS.silver} />
-          </Pressable>
-        </View>
-
-        {!activeAction ? (
-          <ScrollView
-            style={styles.bodyScroll}
-            contentContainerStyle={styles.bodyScrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {STORYTELLER_RECORD_SECTIONS.map((section) => (
-              <View key={section.id} style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>{section.label}</Text>
-
-                <View style={styles.openList}>
-                  {section.actions.map((action, idx) => {
-                    const isHighlighted = action.id === 'st-use-role-ability';
-                    const isLast = idx === section.actions.length - 1;
-                    return (
-                      <Pressable
-                        key={action.id}
-                        testID={action.id}
-                        accessibilityRole="button"
-                        onPress={() => handleSelectMenuAction(action)}
-                        style={({ pressed }) => [
-                          styles.actionRow,
-                          !isLast ? styles.actionRowBorder : null,
-                          isHighlighted ? styles.actionRowHighlighted : null,
-                          pressed ? styles.pressed : null,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.actionLeadRail,
-                            isHighlighted ? styles.actionLeadRailActive : null,
-                          ]}
-                        />
-                        {renderActionIcon(action, isHighlighted)}
-                        <Text
-                          style={[
-                            styles.actionLabel,
-                            isHighlighted ? styles.actionLabelHighlighted : null,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {action.label}
-                        </Text>
-                        <ChevronRight
-                          size={15}
-                          strokeWidth={1.6}
-                          color={
-                            isHighlighted ? COLORS.klein : COLORS.inkMuted
-                          }
-                        />
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            ))}
-          </ScrollView>
-        ) : (
-          <>
+          {!activeAction ? (
             <ScrollView
               style={styles.bodyScroll}
-              contentContainerStyle={styles.bodyScrollContent}
+              contentContainerStyle={[
+                styles.bodyScrollContent,
+                { paddingBottom: Math.max(insets.bottom, SPACING.lg) },
+              ]}
               showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              {/* Optional Recipient Selector */}
-              {activeAction.supportsRecipient ? (
-                <View style={styles.sectionBlock}>
-                  <Text style={TYPOGRAPHY.overline}>
-                    告知对象（可选，默认「玩家」）
-                  </Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.chipRow}
-                  >
-                    <Pressable
-                      onPress={() => setSelectedRecipientId(null)}
-                      style={[
-                        styles.smallChip,
-                        selectedRecipientId === null
-                          ? styles.smallChipActive
-                          : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.smallChipText,
-                          selectedRecipientId === null
-                            ? styles.smallChipTextActive
-                            : null,
-                        ]}
-                      >
-                        默认玩家
-                      </Text>
-                    </Pressable>
-                    {allPlayers.map((p) => {
-                      const active = selectedRecipientId === p.id;
-                      return (
-                        <Pressable
-                          key={p.id}
-                          onPress={() => setSelectedRecipientId(p.id)}
-                          style={[
-                            styles.smallChip,
-                            active ? styles.smallChipActive : null,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.smallChipText,
-                              active ? styles.smallChipTextActive : null,
-                            ]}
-                          >
-                            {p.seatIndex + 1}号·{p.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              ) : null}
+              {STORYTELLER_RECORD_SECTIONS.map((section) => (
+                <View key={section.id} style={styles.sectionBlock}>
+                  <Text style={styles.sectionTitle}>{section.label}</Text>
 
-              {/* Player Grid */}
-              {activeAction.kind === 'pick-player' ||
-              activeAction.kind === 'pick-player-then-role' ||
-              activeAction.kind === 'grant-award' ? (
-                <View style={styles.sectionBlock}>
-                  <Text style={TYPOGRAPHY.overline}>
-                    {activeAction.playerPrompt ?? '选择目标玩家'}
-                  </Text>
-                  <View style={styles.seatGrid}>
-                    {allPlayers.map((p) => {
-                      const active = selectedPlayerId === p.id;
-                      const resolved = resolveSeatRoles(
-                        p,
-                        match.script.roles,
-                        'zh-CN',
-                      );
+                  <View style={styles.openList}>
+                    {section.actions.map((action, idx) => {
+                      const isHighlighted = action.id === 'st-use-role-ability';
+                      const isLast = idx === section.actions.length - 1;
                       return (
                         <Pressable
-                          key={p.id}
-                          testID={`st-seat-${p.id}`}
-                          onPress={() => setSelectedPlayerId(p.id)}
-                          style={[
-                            styles.seatChip,
-                            active ? styles.seatChipActive : null,
+                          key={action.id}
+                          testID={action.id}
+                          accessibilityRole="button"
+                          onPress={() => handleSelectMenuAction(action)}
+                          style={({ pressed }) => [
+                            styles.actionRow,
+                            !isLast ? styles.actionRowBorder : null,
+                            isHighlighted ? styles.actionRowHighlighted : null,
+                            pressed ? styles.pressed : null,
                           ]}
                         >
-                          <Text style={styles.seatNum}>{p.seatIndex + 1}号</Text>
-                          <Text style={styles.seatName} numberOfLines={1}>
-                            {p.name}
-                          </Text>
+                          <View
+                            style={[
+                              styles.actionLeadRail,
+                              isHighlighted
+                                ? styles.actionLeadRailActive
+                                : null,
+                            ]}
+                          />
+                          {renderActionIcon(action, isHighlighted)}
                           <Text
                             style={[
-                              styles.seatRole,
-                              {
-                                color: getFactionColor(
-                                  resolved.trueRole?.faction,
-                                ),
-                              },
+                              styles.actionLabel,
+                              isHighlighted
+                                ? styles.actionLabelHighlighted
+                                : null,
                             ]}
                             numberOfLines={1}
                           >
-                            {resolved.mainRole?.name ?? '未指派'}
+                            {action.label}
                           </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              ) : null}
-
-              {/* Award Picker */}
-              {activeAction.kind === 'grant-award' ? (
-                <View style={styles.sectionBlock}>
-                  <Text style={TYPOGRAPHY.overline}>选择颁发成就</Text>
-                  <View style={styles.openList}>
-                    {DEFAULT_CUSTOM_AWARDS.map((award, idx) => {
-                      const active = selectedAwardId === award.id;
-                      const isLast = idx === DEFAULT_CUSTOM_AWARDS.length - 1;
-                      return (
-                        <Pressable
-                          key={award.id}
-                          onPress={() => setSelectedAwardId(award.id)}
-                          style={[
-                            styles.awardRow,
-                            !isLast ? styles.actionRowBorder : null,
-                            active ? styles.awardRowActive : null,
-                          ]}
-                        >
-                          <Text style={styles.awardName}>{award.name}</Text>
-                          <Text style={styles.awardDesc} numberOfLines={1}>
-                            {award.description}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  <TextInput
-                    value={noteInput}
-                    onChangeText={setNoteInput}
-                    placeholder="颁奖词 / 备注（可选）"
-                    placeholderTextColor={COLORS.inkMuted}
-                    style={styles.textInput}
-                  />
-                </View>
-              ) : null}
-
-              {/* Role Picker */}
-              {activeAction.kind === 'pick-role' ||
-              activeAction.kind === 'pick-player-then-role' ||
-              activeAction.kind === 'pick-multi-roles' ? (
-                <View style={styles.sectionBlock}>
-                  <View style={styles.roleHeadRow}>
-                    <Text style={TYPOGRAPHY.overline}>
-                      {activeAction.rolePrompt ?? '选择角色'}
-                    </Text>
-                    <Pressable
-                      onPress={() => setUseAllOfficial((prev) => !prev)}
-                      style={styles.catalogToggle}
-                    >
-                      <Text style={styles.catalogToggleText}>
-                        {useAllOfficial ? '切回本局剧本' : '205官方全库'}
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  <View style={styles.searchBox}>
-                    <Search size={14} color={COLORS.inkMuted} />
-                    <TextInput
-                      testID="st-role-search"
-                      value={roleSearch}
-                      onChangeText={setRoleSearch}
-                      placeholder="搜索角色名..."
-                      placeholderTextColor={COLORS.inkMuted}
-                      style={styles.searchInput}
-                    />
-                  </View>
-
-                  <View style={styles.roleGrid}>
-                    {filteredRoles.slice(0, 48).map((r) => {
-                      const isPicked = selectedRoleIds.includes(r.id);
-                      const zh = localizeRoleName(r, 'zh-CN');
-                      const max =
-                        activeAction.kind === 'pick-multi-roles'
-                          ? (activeAction.maxRoles ?? 3)
-                          : 1;
-                      return (
-                        <Pressable
-                          key={r.id}
-                          testID={`st-role-${r.id}`}
-                          onPress={() => toggleMultiRole(r.id, max)}
-                          style={[
-                            styles.roleChip,
-                            isPicked ? styles.roleChipActive : null,
-                          ]}
-                        >
-                          <RoleMedallion
-                            size={26}
-                            roleName={zh}
-                            faction={r.faction}
-                            imageUrl={r.imageUrl}
-                            selected={isPicked}
-                            onDarkDial={false}
+                          <ChevronRight
+                            size={16}
+                            strokeWidth={1.6}
+                            color={
+                              isHighlighted ? COLORS.klein : COLORS.inkMuted
+                            }
                           />
-                          <View style={styles.roleChipTexts}>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          ) : (
+            <>
+              <ScrollView
+                style={styles.bodyScroll}
+                contentContainerStyle={styles.bodyScrollContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                {/* Optional Recipient Selector */}
+                {activeAction.supportsRecipient ? (
+                  <View style={styles.sectionBlock}>
+                    <Text style={TYPOGRAPHY.overline}>
+                      告知对象（可选，默认「玩家」）
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerStyle={styles.chipRow}
+                    >
+                      <Pressable
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setSelectedRecipientId(null);
+                        }}
+                        style={({ pressed }) => [
+                          styles.smallChip,
+                          selectedRecipientId === null
+                            ? styles.smallChipActive
+                            : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.smallChipText,
+                            selectedRecipientId === null
+                              ? styles.smallChipTextActive
+                              : null,
+                          ]}
+                        >
+                          默认玩家
+                        </Text>
+                      </Pressable>
+                      {allPlayers.map((p) => {
+                        const active = selectedRecipientId === p.id;
+                        return (
+                          <Pressable
+                            key={p.id}
+                            hitSlop={HIT_SLOP_SM}
+                            onPress={() => {
+                              triggerHaptic('selection');
+                              setSelectedRecipientId(p.id);
+                            }}
+                            style={({ pressed }) => [
+                              styles.smallChip,
+                              active ? styles.smallChipActive : null,
+                              pressed ? styles.pressed : null,
+                            ]}
+                          >
                             <Text
                               style={[
-                                styles.roleChipName,
-                                { color: getFactionColor(r.faction) },
+                                styles.smallChipText,
+                                active ? styles.smallChipTextActive : null,
+                              ]}
+                            >
+                              {p.seatIndex + 1}号·{p.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                ) : null}
+
+                {/* Player Grid */}
+                {activeAction.kind === 'pick-player' ||
+                activeAction.kind === 'pick-player-then-role' ||
+                activeAction.kind === 'grant-award' ? (
+                  <View style={styles.sectionBlock}>
+                    <Text style={TYPOGRAPHY.overline}>
+                      {activeAction.playerPrompt ?? '选择目标玩家'}
+                    </Text>
+                    <View style={styles.seatGrid}>
+                      {allPlayers.map((p) => {
+                        const active = selectedPlayerId === p.id;
+                        const resolved = resolveSeatRoles(
+                          p,
+                          match.script.roles,
+                          'zh-CN',
+                        );
+                        return (
+                          <Pressable
+                            key={p.id}
+                            testID={`st-seat-${p.id}`}
+                            onPress={() => {
+                              triggerHaptic('selection');
+                              setSelectedPlayerId(p.id);
+                            }}
+                            style={({ pressed }) => [
+                              styles.seatChip,
+                              { width: seatChipWidth },
+                              active ? styles.seatChipActive : null,
+                              pressed ? styles.pressed : null,
+                            ]}
+                          >
+                            <Text style={styles.seatNum}>
+                              {p.seatIndex + 1}号
+                            </Text>
+                            <Text style={styles.seatName} numberOfLines={1}>
+                              {p.name}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.seatRole,
+                                {
+                                  color: getFactionColor(
+                                    resolved.trueRole?.faction,
+                                  ),
+                                },
                               ]}
                               numberOfLines={1}
                             >
-                              {zh}
+                              {resolved.mainRole?.name ?? '未指派'}
                             </Text>
-                            <Text style={styles.roleChipFaction}>
-                              {getFactionLabel(r.faction)}
-                            </Text>
-                          </View>
-                        </Pressable>
-                      );
-                    })}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
                   </View>
+                ) : null}
 
-                  {/* Official Quick Abilities Expansion for st-use-role-ability */}
-                  {activeAction.id === 'st-use-role-ability' &&
-                  pickedUseAbilityRole ? (
-                    <View
-                      testID="st-role-abilities-panel"
-                      style={styles.roleAbilityPanel}
-                    >
-                      <View style={styles.roleAbilityHead}>
-                        <Text style={TYPOGRAPHY.overline}>
-                          {localizeRoleName(pickedUseAbilityRole, 'zh-CN')}{' '}
-                          官方快捷能力
+                {/* Award Picker */}
+                {activeAction.kind === 'grant-award' ? (
+                  <View style={styles.sectionBlock}>
+                    <Text style={TYPOGRAPHY.overline}>选择颁发成就</Text>
+                    <View style={styles.openList}>
+                      {DEFAULT_CUSTOM_AWARDS.map((award, idx) => {
+                        const active = selectedAwardId === award.id;
+                        const isLast = idx === DEFAULT_CUSTOM_AWARDS.length - 1;
+                        return (
+                          <Pressable
+                            key={award.id}
+                            onPress={() => {
+                              triggerHaptic('selection');
+                              setSelectedAwardId(award.id);
+                            }}
+                            style={({ pressed }) => [
+                              styles.awardRow,
+                              !isLast ? styles.actionRowBorder : null,
+                              active ? styles.awardRowActive : null,
+                              pressed ? styles.pressed : null,
+                            ]}
+                          >
+                            <Text style={styles.awardName}>{award.name}</Text>
+                            <Text style={styles.awardDesc} numberOfLines={1}>
+                              {award.description}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <TextInput
+                      value={noteInput}
+                      onChangeText={setNoteInput}
+                      placeholder="颁奖词 / 备注（可选）"
+                      placeholderTextColor={COLORS.inkMuted}
+                      style={styles.textInput}
+                    />
+                  </View>
+                ) : null}
+
+                {/* Role Picker */}
+                {activeAction.kind === 'pick-role' ||
+                activeAction.kind === 'pick-player-then-role' ||
+                activeAction.kind === 'pick-multi-roles' ? (
+                  <View style={styles.sectionBlock}>
+                    <View style={styles.roleHeadRow}>
+                      <Text style={TYPOGRAPHY.overline}>
+                        {activeAction.rolePrompt ?? '选择角色'}
+                      </Text>
+                      <Pressable
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setUseAllOfficial((prev) => !prev);
+                          setShowAllRoles(false);
+                        }}
+                        style={({ pressed }) => [
+                          styles.catalogToggle,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text style={styles.catalogToggleText}>
+                          {useAllOfficial ? '切回本局剧本' : '205官方全库'}
                         </Text>
-                        <Text style={styles.roleAbilityCount}>
-                          {useAbilitySuggestions.length} 项
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.searchBox}>
+                      <Search
+                        size={14}
+                        strokeWidth={1.6}
+                        color={COLORS.inkMuted}
+                      />
+                      <TextInput
+                        testID="st-role-search"
+                        value={roleSearch}
+                        onChangeText={setRoleSearch}
+                        placeholder="搜索全部角色名..."
+                        placeholderTextColor={COLORS.inkMuted}
+                        style={styles.searchInput}
+                      />
+                      {roleSearch ? (
+                        <Pressable
+                          hitSlop={HIT_SLOP_SM}
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setRoleSearch('');
+                          }}
+                          style={styles.clearSearchBtn}
+                        >
+                          <X
+                            size={14}
+                            strokeWidth={1.6}
+                            color={COLORS.inkMuted}
+                          />
+                        </Pressable>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.roleGrid}>
+                      {visibleRoles.map((r) => {
+                        const isPicked = selectedRoleIds.includes(r.id);
+                        const zh = localizeRoleName(r, 'zh-CN');
+                        const max =
+                          activeAction.kind === 'pick-multi-roles'
+                            ? (activeAction.maxRoles ?? 3)
+                            : 1;
+                        return (
+                          <Pressable
+                            key={r.id}
+                            testID={`st-role-${r.id}`}
+                            onPress={() => toggleMultiRole(r.id, max)}
+                            style={({ pressed }) => [
+                              styles.roleChip,
+                              { width: roleChipWidth },
+                              isPicked ? styles.roleChipActive : null,
+                              pressed ? styles.pressed : null,
+                            ]}
+                          >
+                            <RoleMedallion
+                              size={26}
+                              roleName={zh}
+                              faction={r.faction}
+                              imageUrl={r.imageUrl}
+                              selected={isPicked}
+                              onDarkDial={false}
+                            />
+                            <View style={styles.roleChipTexts}>
+                              <Text
+                                style={[
+                                  styles.roleChipName,
+                                  { color: getFactionColor(r.faction) },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {zh}
+                              </Text>
+                              <Text style={styles.roleChipFaction}>
+                                {getFactionLabel(r.faction)}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    {hiddenRoleCount > 0 ? (
+                      <Pressable
+                        testID="st-role-expand-all"
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setShowAllRoles(true);
+                        }}
+                        style={({ pressed }) => [
+                          styles.expandAllBtn,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text style={styles.expandAllBtnText}>
+                          显示全部 {filteredRoles.length} 个角色
                         </Text>
-                      </View>
-                      <View style={styles.openList}>
-                        {useAbilitySuggestions.map((sug, idx) => {
-                          const isLast =
-                            idx === useAbilitySuggestions.length - 1;
-                          return (
-                            <Pressable
-                              key={sug.id}
-                              testID={`st-role-ability-item-${idx}`}
-                              onPress={() => {
-                                if (sug.action.kind === 'instant-snippet') {
-                                  const text = `${sug.action.buildSnippet('说书人')}。`;
-                                  onCommitEvent({
-                                    id: makeEventId('st-role'),
-                                    typeId: 'custom',
-                                    phaseId: phase.id,
-                                    at: new Date().toISOString(),
-                                    payload: {
-                                      storytellerActionId:
-                                        'st-use-role-ability',
-                                      roleId: pickedUseAbilityRole.id,
-                                      quickActionId: sug.id,
-                                    },
-                                    text,
-                                  });
-                                  onClose();
-                                } else {
-                                  onClose();
-                                  onLaunchAbilityAction?.({
-                                    role: pickedUseAbilityRole,
-                                    suggestion: sug,
-                                  });
-                                }
-                              }}
-                              style={[
-                                styles.roleAbilityItem,
-                                !isLast ? styles.actionRowBorder : null,
-                              ]}
-                            >
-                              <View style={styles.roleAbilityTexts}>
-                                <Text
-                                  style={styles.roleAbilityLabel}
-                                  numberOfLines={1}
-                                >
-                                  {sug.label}
-                                </Text>
-                                {sug.hint ? (
+                      </Pressable>
+                    ) : null}
+
+                    {/* Official Quick Abilities Expansion for st-use-role-ability */}
+                    {activeAction.id === 'st-use-role-ability' &&
+                    pickedUseAbilityRole ? (
+                      <View
+                        testID="st-role-abilities-panel"
+                        style={styles.roleAbilityPanel}
+                      >
+                        <View style={styles.roleAbilityHead}>
+                          <Text style={TYPOGRAPHY.overline}>
+                            {localizeRoleName(pickedUseAbilityRole, 'zh-CN')}{' '}
+                            官方快捷能力
+                          </Text>
+                          <Text style={styles.roleAbilityCount}>
+                            {useAbilitySuggestions.length} 项
+                          </Text>
+                        </View>
+                        <View style={styles.openList}>
+                          {useAbilitySuggestions.map((sug, idx) => {
+                            const isLast =
+                              idx === useAbilitySuggestions.length - 1;
+                            return (
+                              <Pressable
+                                key={sug.id}
+                                testID={`st-role-ability-item-${idx}`}
+                                onPress={() => {
+                                  triggerHaptic('light');
+                                  if (sug.action.kind === 'instant-snippet') {
+                                    const text = `${sug.action.buildSnippet('说书人')}。`;
+                                    onCommitEvent({
+                                      id: makeEventId('st-role'),
+                                      typeId: 'custom',
+                                      phaseId: phase.id,
+                                      at: new Date().toISOString(),
+                                      payload: {
+                                        storytellerActionId:
+                                          'st-use-role-ability',
+                                        roleId: pickedUseAbilityRole.id,
+                                        quickActionId: sug.id,
+                                      },
+                                      text,
+                                    });
+                                    onClose();
+                                  } else {
+                                    onClose();
+                                    onLaunchAbilityAction?.({
+                                      role: pickedUseAbilityRole,
+                                      suggestion: sug,
+                                    });
+                                  }
+                                }}
+                                style={({ pressed }) => [
+                                  styles.roleAbilityItem,
+                                  !isLast ? styles.actionRowBorder : null,
+                                  pressed ? styles.pressed : null,
+                                ]}
+                              >
+                                <View style={styles.roleAbilityTexts}>
                                   <Text
-                                    style={styles.roleAbilityHint}
+                                    style={styles.roleAbilityLabel}
                                     numberOfLines={1}
                                   >
-                                    {sug.hint}
+                                    {sug.label}
                                   </Text>
-                                ) : null}
-                              </View>
-                              <ChevronRight
-                                size={14}
-                                strokeWidth={1.6}
-                                color={COLORS.inkMuted}
-                              />
-                            </Pressable>
-                          );
-                        })}
+                                  {sug.hint ? (
+                                    <Text
+                                      style={styles.roleAbilityHint}
+                                      numberOfLines={1}
+                                    >
+                                      {sug.hint}
+                                    </Text>
+                                  ) : null}
+                                </View>
+                                <ChevronRight
+                                  size={14}
+                                  strokeWidth={1.6}
+                                  color={COLORS.inkMuted}
+                                />
+                              </Pressable>
+                            );
+                          })}
+                        </View>
                       </View>
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
+                    ) : null}
+                  </View>
+                ) : null}
 
-              {/* Minions Auto Preview */}
-              {activeAction.kind === 'instant-minions' ? (
-                <View style={styles.infoNote}>
-                  <Text style={styles.infoNoteText}>
-                    将自动列举当前场上全部爪牙座位，并记入「说书人告知爪牙名单」。
-                  </Text>
-                </View>
-              ) : null}
+                {/* Minions Auto Preview */}
+                {activeAction.kind === 'instant-minions' ? (
+                  <View style={styles.infoNote}>
+                    <Text style={styles.infoNoteText}>
+                      将自动列举当前场上全部爪牙座位，并记入「说书人告知爪牙名单」。
+                    </Text>
+                  </View>
+                ) : null}
 
-              {/* Freeform Custom Storyteller Log */}
-              {activeAction.kind === 'custom-composer' ? (
-                <View style={styles.sectionBlock}>
-                  <Text style={TYPOGRAPHY.overline}>自定义说书人事件</Text>
-                  <TextInput
-                    testID="st-custom-input"
-                    value={noteInput}
-                    onChangeText={setNoteInput}
-                    placeholder="输入说书人裁决或事件说明..."
-                    placeholderTextColor={COLORS.inkMuted}
-                    multiline
-                    style={[styles.textInput, styles.textArea]}
-                  />
-                </View>
-              ) : null}
-            </ScrollView>
+                {/* Freeform Custom Storyteller Log */}
+                {activeAction.kind === 'custom-composer' ? (
+                  <View style={styles.sectionBlock}>
+                    <Text style={TYPOGRAPHY.overline}>自定义说书人事件</Text>
+                    <TextInput
+                      testID="st-custom-input"
+                      value={noteInput}
+                      onChangeText={setNoteInput}
+                      placeholder="输入说书人裁决或事件说明..."
+                      placeholderTextColor={COLORS.inkMuted}
+                      multiline
+                      style={[styles.textInput, styles.textArea]}
+                    />
+                  </View>
+                ) : null}
+              </ScrollView>
 
-            <View style={styles.footer}>
-              <WaxSealButton
-                testID={
-                  activeAction.id === 'st-use-role-ability'
-                    ? 'st-use-role-direct-commit'
-                    : 'st-step-commit'
-                }
-                label={
-                  activeAction.id === 'st-change-player-role'
-                    ? '打开该座角色调整'
-                    : activeAction.id === 'st-use-role-ability' &&
-                        pickedUseAbilityRole
-                      ? `直接记下：使用了 ${localizeRoleName(pickedUseAbilityRole, 'zh-CN')} 的能力`
-                      : '确认写入日志'
-                }
-                variant={
-                  activeAction.statusEffect === 'dead' ? 'danger' : 'klein'
-                }
-                fullWidth
-                disabled={!canCommitCurrentStep}
-                onPress={handleCommitStep}
-              />
-            </View>
-          </>
-        )}
+              <View
+                style={[
+                  styles.footer,
+                  { paddingBottom: Math.max(insets.bottom, SPACING.lg) },
+                ]}
+              >
+                <WaxSealButton
+                  testID={
+                    activeAction.id === 'st-use-role-ability'
+                      ? 'st-use-role-direct-commit'
+                      : 'st-step-commit'
+                  }
+                  label={
+                    activeAction.id === 'st-change-player-role'
+                      ? '打开该座角色调整'
+                      : activeAction.id === 'st-use-role-ability' &&
+                          pickedUseAbilityRole
+                        ? `直接记下：使用了 ${localizeRoleName(pickedUseAbilityRole, 'zh-CN')} 的能力`
+                        : '确认写入日志'
+                  }
+                  variant={
+                    activeAction.statusEffect === 'dead' ? 'danger' : 'klein'
+                  }
+                  fullWidth
+                  disabled={!canCommitCurrentStep}
+                  onPress={handleCommitStep}
+                />
+              </View>
+            </>
+          )}
+        </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardWrap: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: COLORS.scrim,
@@ -971,8 +1114,6 @@ const styles = StyleSheet.create({
   },
   sheetCard: {
     width: '100%',
-    maxWidth: 390,
-    maxHeight: '86%',
     backgroundColor: COLORS.surface,
     borderTopLeftRadius: RADII.sm,
     borderTopRightRadius: RADII.sm,
@@ -985,15 +1126,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 12,
+    gap: SPACING.sm,
+    paddingLeft: SPACING.lg,
+    paddingRight: SPACING.sm,
+    paddingVertical: SPACING.sm,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.ink,
+    borderBottomColor: COLORS.hairline,
   },
   iconBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1006,7 +1148,7 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   bodyScroll: {
-    maxHeight: 500,
+    flexShrink: 1,
   },
   bodyScrollContent: {
     paddingHorizontal: SPACING.lg,
@@ -1014,7 +1156,7 @@ const styles = StyleSheet.create({
     gap: SPACING.lg,
   },
   sectionBlock: {
-    gap: 8,
+    gap: SPACING.sm,
   },
   sectionTitle: {
     fontFamily: FONTS.body,
@@ -1030,9 +1172,9 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 12,
-    paddingRight: 2,
+    gap: SPACING.md,
+    paddingVertical: SPACING.md,
+    paddingRight: SPACING.xs,
     minHeight: 44,
   },
   actionRowBorder: {
@@ -1043,8 +1185,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.kleinTint,
   },
   actionLeadRail: {
-    width: 2.5,
-    height: 18,
+    width: 2,
+    height: 20,
     borderRadius: RADII.xs,
     backgroundColor: 'transparent',
   },
@@ -1063,15 +1205,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   chipRow: {
-    gap: 6,
+    gap: SPACING.sm,
   },
   smallChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: SPACING.md,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   smallChipActive: {
     backgroundColor: COLORS.kleinTint,
@@ -1079,8 +1223,9 @@ const styles = StyleSheet.create({
   },
   smallChipText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
   },
   smallChipTextActive: {
     color: COLORS.klein,
@@ -1089,16 +1234,17 @@ const styles = StyleSheet.create({
   seatGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: SPACING.sm,
   },
   seatChip: {
-    width: '31.5%',
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    minHeight: 44,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
+    justifyContent: 'center',
     gap: 2,
   },
   seatChipActive: {
@@ -1129,7 +1275,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   catalogToggle: {
-    paddingVertical: 2,
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.xs,
   },
   catalogToggleText: {
     fontFamily: FONTS.body,
@@ -1140,36 +1288,43 @@ const styles = StyleSheet.create({
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    height: 36,
+    gap: SPACING.sm,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    minHeight: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   searchInput: {
     flex: 1,
     fontFamily: FONTS.body,
-    fontSize: 12,
+    fontSize: 13,
     color: COLORS.ink,
+  },
+  clearSearchBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   roleGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: SPACING.sm,
   },
   roleChip: {
-    width: '48.5%',
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   roleChipActive: {
     backgroundColor: COLORS.kleinTint,
@@ -1177,7 +1332,7 @@ const styles = StyleSheet.create({
   },
   roleChipTexts: {
     flex: 1,
-    gap: 1,
+    gap: 2,
   },
   roleChipName: {
     fontFamily: FONTS.body,
@@ -1189,9 +1344,25 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: COLORS.inkSecondary,
   },
+  expandAllBtn: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.kleinHairline,
+  },
+  expandAllBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.klein,
+    fontVariant: ['tabular-nums'],
+  },
   roleAbilityPanel: {
-    marginTop: 8,
-    gap: 6,
+    marginTop: SPACING.sm,
+    gap: SPACING.sm,
   },
   roleAbilityHead: {
     flexDirection: 'row',
@@ -1205,10 +1376,11 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   roleAbilityItem: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
+    gap: SPACING.sm,
+    paddingVertical: SPACING.md,
   },
   roleAbilityTexts: {
     flex: 1,
@@ -1226,8 +1398,10 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   awardRow: {
-    paddingVertical: 10,
-    paddingHorizontal: 6,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.sm,
     gap: 2,
   },
   awardRowActive: {
@@ -1247,40 +1421,40 @@ const styles = StyleSheet.create({
   infoNote: {
     borderLeftWidth: 2,
     borderLeftColor: COLORS.klein,
-    paddingLeft: 10,
-    paddingVertical: 2,
+    paddingLeft: SPACING.md,
+    paddingVertical: SPACING.xs,
   },
   infoNoteText: {
     fontFamily: FONTS.body,
     fontSize: 12,
-    lineHeight: 19,
+    lineHeight: 20,
     color: COLORS.inkSecondary,
   },
   textInput: {
-    height: 38,
-    paddingHorizontal: 10,
+    height: 40,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     color: COLORS.ink,
     fontFamily: FONTS.body,
     fontSize: 13,
   },
   textArea: {
-    height: 92,
-    paddingTop: 10,
+    height: 96,
+    paddingTop: SPACING.md,
     textAlignVertical: 'top',
   },
   footer: {
     paddingHorizontal: SPACING.lg,
-    paddingTop: 10,
+    paddingTop: SPACING.md,
     paddingBottom: SPACING.lg,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
   },
   pressed: {
-    opacity: 0.78,
+    opacity: 0.72,
   },
 });

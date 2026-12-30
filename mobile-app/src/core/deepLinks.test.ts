@@ -94,6 +94,59 @@ describe('parseMobileDeepLink', () => {
     });
   });
 
+  it('does not let empty/trailing share shadow explicit handle and keeps first valid duplicate query key', () => {
+    expect(parseMobileDeepLink('?share=&handle=Laolin_99')).toEqual({
+      kind: 'profile',
+      handle: 'laolin_99',
+    });
+
+    expect(
+      parseMobileDeepLink('https://botc-replayer.top/?handle=Laolin_99&share=ShareSlug01'),
+    ).toEqual({
+      kind: 'profile',
+      handle: 'laolin_99',
+    });
+
+    expect(
+      parseMobileDeepLink('https://botc-replayer.top/?share=ShareSlug01&handle=Laolin_99'),
+    ).toEqual({
+      kind: 'share',
+      slug: 'ShareSlug01',
+    });
+
+    expect(
+      parseMobileDeepLink('?share=FirstSlug&share=SecondSlug'),
+    ).toEqual({
+      kind: 'share',
+      slug: 'FirstSlug',
+    });
+
+    expect(
+      parseMobileDeepLink('?share=&share=SecondSlug&share=ThirdSlug'),
+    ).toEqual({
+      kind: 'share',
+      slug: 'SecondSlug',
+    });
+
+    expect(
+      parseMobileDeepLink('?handle=FirstUser&handle=SecondUser'),
+    ).toEqual({
+      kind: 'profile',
+      handle: 'firstuser',
+    });
+
+    expect(
+      parseMobileDeepLink('?handle=&handle=ValidUser&handle=OtherUser'),
+    ).toEqual({
+      kind: 'profile',
+      handle: 'validuser',
+    });
+
+    expect(
+      parseMobileDeepLink('?share=FirstValid&share=..'),
+    ).toBeNull();
+  });
+
   it('strictly rejects path traversal, encoded dots/slashes, nested segments, and illegal characters', () => {
     const invalidInputs = [
       '',

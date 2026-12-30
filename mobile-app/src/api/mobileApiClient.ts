@@ -311,6 +311,32 @@ export interface MobileAppLatestResponse {
   latest: MobileAppReleaseInfo | null;
 }
 
+export interface PublicAnnouncementDocNode {
+  type?: string;
+  text?: string;
+  content?: PublicAnnouncementDocNode[];
+}
+
+export interface PublicAnnouncementRecord {
+  id: string;
+  title: string;
+  body: PublicAnnouncementDocNode | null;
+  kind: 'changelog' | 'maintenance' | 'notice' | string;
+  version: string | null;
+  showBanner: boolean;
+  pinned: boolean;
+  status: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicAnnouncementsResponse {
+  available: boolean;
+  announcements: PublicAnnouncementRecord[];
+}
+
 export class MobileApiError extends Error {
   status: number;
   code?: string;
@@ -1171,6 +1197,20 @@ export function fetchLatestAppRelease(
     path: `/api/app/latest?${buildQueryString(entries)}`,
     method: 'GET',
     options: reqOptions,
+  });
+}
+
+// ---------- Site Announcements ----------
+
+export function fetchPublicAnnouncements(
+  baseUrl: string,
+  options?: MobileApiRequestOptions,
+): Promise<PublicAnnouncementsResponse> {
+  return mobileRequest<PublicAnnouncementsResponse>({
+    baseUrl,
+    path: '/api/announcements',
+    method: 'GET',
+    options,
   });
 }
 

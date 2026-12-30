@@ -136,6 +136,7 @@ export type LongImageDrawCommand =
       fontSize: number;
       fontWeight?: 'normal' | 'semibold' | 'bold';
       fontFamily?: 'serif' | 'sans' | 'mono';
+      tabularNums?: boolean;
       color: string;
       align?: 'left' | 'center' | 'right';
       maxWidth?: number;
@@ -1036,6 +1037,7 @@ function pushSectionHeading(
       fontSize: 18,
       fontWeight: 'normal',
       fontFamily: 'sans',
+      tabularNums: true,
       color: palette.inkSecondary,
       align: 'right',
       section,
@@ -1202,6 +1204,7 @@ export function buildMobileLongImagePlan(
     fontSize: 19,
     fontWeight: 'normal',
     fontFamily: 'sans',
+    tabularNums: true,
     color: palette.inkMuted,
     align: 'center',
     section: 'header',
@@ -1616,6 +1619,7 @@ export function buildMobileLongImagePlan(
       fontSize: 14,
       fontWeight: 'bold',
       fontFamily: 'mono',
+      tabularNums: true,
       color: palette.seatBadgeText,
       align: 'center',
       section: 'seats',
@@ -2044,6 +2048,7 @@ export function buildMobileLongImagePlan(
       fontSize: 17,
       fontWeight: 'normal',
       fontFamily: 'sans',
+      tabularNums: true,
       color: palette.inkMuted,
       align: 'right',
       section: 'timeline',
@@ -2120,6 +2125,7 @@ export function buildMobileLongImagePlan(
         fontSize: 17,
         fontWeight: 'bold',
         fontFamily: 'mono',
+        tabularNums: true,
         color: palette.gold,
         align: 'left',
         section: 'timeline',
@@ -2232,7 +2238,7 @@ export function buildMobileLongImagePlan(
     section: 'footer',
   });
 
-  const themeTag = isArchitectural ? '建筑结构白版' : '经典亮色版';
+  const themeTag = isArchitectural ? '建筑结构白版' : '暖羊皮纸版';
   bodyCommands.push({
     kind: 'text',
     text: `血染钟楼复盘长图 · ${themeTag} · ${dateLabel}`,
@@ -2241,6 +2247,7 @@ export function buildMobileLongImagePlan(
     fontSize: 16,
     fontWeight: 'normal',
     fontFamily: 'sans',
+    tabularNums: true,
     color: palette.inkMuted,
     align: 'center',
     section: 'footer',

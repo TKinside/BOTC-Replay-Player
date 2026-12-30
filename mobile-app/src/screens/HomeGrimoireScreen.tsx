@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -21,6 +21,11 @@ import {
   X,
 } from 'lucide-react-native';
 import {
+  fetchPublicAnnouncements,
+  type PublicAnnouncementDocNode,
+  type PublicAnnouncementRecord,
+} from '../api/mobileApiClient';
+import {
   deriveLivePlayerStatuses,
   derivePlayerTimeline,
   localizeScriptName,
@@ -28,7 +33,9 @@ import {
   type Match,
   type MatchSummary,
 } from '../core/sharedEngine';
-import { useMobileMatches } from '../storage/matchStore';
+import { triggerHaptic } from '../motion/haptics';
+import { useAuthSync } from '../storage/authSyncStore';
+import { mobileMatchStore, useMobileMatches } from '../storage/matchStore';
 import {
   ClocktowerCrestIcon,
   LunarPhaseStrip,
@@ -44,6 +51,70 @@ import {
   getFactionColor,
 } from '../theme/gothicTarot';
 
+const READ_ANNOUNCEMENT_IDS_PREF_KEY = 'mobile.readAnnouncementIds.v1';
+
+function collectInlineText(
+  node: PublicAnnouncementDocNode | null | undefined,
+): string {
+  if (!node) return '';
+  if (node.type === 'hardBreak') return '\n';
+  let out = typeof node.text === 'string' ? node.text : '';
+  if (Array.isArray(node.content)) {
+    for (const child of node.content) {
+      out += collectInlineText(child);
+    }
+  }
+  return out;
+}
+
+function extractAnnouncementLines(
+  body: PublicAnnouncementDocNode | null,
+): string[] {
+  if (!body) return [];
+  const lines: string[] = [];
+
+  const walk = (node: PublicAnnouncementDocNode, inListItem = false): void => {
+    const type = node.type ?? '';
+    if (type === 'paragraph' || type === 'heading') {
+      const raw = collectInlineText(node).trim();
+      if (raw) {
+        for (const part of raw.split('\n')) {
+          const trimmed = part.trim();
+          if (trimmed) {
+            lines.push(inListItem ? `· ${trimmed}` : trimmed);
+          }
+        }
+      }
+      return;
+    }
+    if (type === 'listItem') {
+      if (Array.isArray(node.content) && node.content.length > 0) {
+        for (const child of node.content) {
+          walk(child, true);
+        }
+      } else {
+        const raw = collectInlineText(node).trim();
+        if (raw) {
+          lines.push(`· ${raw}`);
+        }
+      }
+      return;
+    }
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) {
+        walk(child, inListItem);
+      }
+      return;
+    }
+    if (typeof node.text === 'string' && node.text.trim()) {
+      lines.push(inListItem ? `· ${node.text.trim()}` : node.text.trim());
+    }
+  };
+
+  walk(body);
+  return lines;
+}
+
 export interface HomeGrimoireScreenProps {
   activeMatch?: Match | null;
   onContinueMatch: (match: Match) => void;
@@ -56,21 +127,6 @@ export interface HomeGrimoireScreenProps {
   syncStatusLabel?: string;
   testID?: string;
 }
-
-const NOTICES = [
-  {
-    id: 'n-1',
-    date: '03-14',
-    title: '离线手札已接入本地持久存储，记局修改自动落盘',
-    unread: true,
-  },
-  {
-    id: 'n-2',
-    date: '03-11',
-    title: '支持 205 角色多步能力录入、圆桌星轨回放与长图导出',
-    unread: true,
-  },
-] as const;
 
 const MINI_DIAL_SIZE = 108;
 const MINI_DIAL_CENTER = MINI_DIAL_SIZE / 2;
@@ -320,12 +376,91 @@ export function HomeGrimoireScreen({
     getMatch,
     deleteMatch,
   } = useMobileMatches();
+  const authSync = useAuthSync();
   const [noticeOpen, setNoticeOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState<number>(2);
+  const [announcements, setAnnouncements] = useState<
+    PublicAnnouncementRecord[]
+  >([]);
+  const [announcementsLoading, setAnnouncementsLoading] = useState(false);
+  const [readAnnouncementIds, setReadAnnouncementIds] = useState<string[]>([]);
+  const [readIdsLoaded, setReadIdsLoaded] = useState(false);
   const [utilityNote, setUtilityNote] = useState<string | null>(null);
   const [featuredMatch, setFeaturedMatch] = useState<Match | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MatchSummary | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const persistReadAnnouncementIds = useCallback(
+    (incomingIds: readonly string[]) => {
+      if (incomingIds.length === 0) return;
+      setReadAnnouncementIds((prev) => {
+        const merged = Array.from(new Set([...prev, ...incomingIds]));
+        if (merged.length === prev.length) {
+          return prev;
+        }
+        void mobileMatchStore
+          .setPreference(READ_ANNOUNCEMENT_IDS_PREF_KEY, merged)
+          .catch(() => {});
+        return merged;
+      });
+    },
+    [],
+  );
+
+  // Load persisted read announcement IDs once on mount.
+  useEffect(() => {
+    let cancelled = false;
+    void mobileMatchStore
+      .getPreference<string[]>(READ_ANNOUNCEMENT_IDS_PREF_KEY)
+      .then((stored) => {
+        if (cancelled) return;
+        const clean = Array.isArray(stored)
+          ? stored.filter((id): id is string => typeof id === 'string')
+          : [];
+        setReadAnnouncementIds(clean);
+        setReadIdsLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setReadIdsLoaded(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Fetch public announcements from server on mount / serverBaseUrl change.
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPublicAnnouncements(authSync.serverBaseUrl)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.available && Array.isArray(res.announcements)) {
+          setAnnouncements(res.announcements);
+        } else {
+          setAnnouncements([]);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable: keep quiet and show honest empty state when opened.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authSync.serverBaseUrl]);
+
+  const unreadCount = useMemo(() => {
+    if (!readIdsLoaded || announcements.length === 0) return 0;
+    const readSet = new Set(readAnnouncementIds);
+    let count = 0;
+    for (const item of announcements) {
+      if (!readSet.has(item.id)) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [announcements, readAnnouncementIds, readIdsLoaded]);
 
   // Prefer the most recently updated ongoing match; otherwise fall back to the latest record.
   const featuredSummary = useMemo(
@@ -390,10 +525,25 @@ export function HomeGrimoireScreen({
       resolvedFeaturedMatch.script,
       'zh-CN',
     );
+    const rawTitle = resolvedFeaturedMatch.title?.trim() ?? '';
+    const shortDate = formatShortDate(resolvedFeaturedMatch.updatedAt);
+    const isRepeatedTitle =
+      !rawTitle ||
+      rawTitle === scriptName ||
+      rawTitle.startsWith(scriptName);
+    const subtitleLine = isRepeatedTitle
+      ? `${total} 人局 · ${shortDate}`
+      : rawTitle;
+    const lunarPhaseIndex = Math.min(
+      4,
+      Math.max(0, resolvedFeaturedMatch.phases.length - 1),
+    );
 
     return {
       scriptName,
+      subtitleLine,
       phaseLabel,
+      lunarPhaseIndex,
       alive,
       total,
       eventCount: resolvedFeaturedMatch.events.length,
@@ -401,35 +551,82 @@ export function HomeGrimoireScreen({
   }, [resolvedFeaturedMatch]);
 
   const handleToggleNotice = () => {
-    setNoticeOpen((prev) => !prev);
-    setUnreadCount(0);
+    triggerHaptic('selection');
+    if (noticeOpen) {
+      setNoticeOpen(false);
+      return;
+    }
+    setNoticeOpen(true);
+    if (announcements.length > 0) {
+      persistReadAnnouncementIds(announcements.map((item) => item.id));
+    }
+    setAnnouncementsLoading(true);
+    void fetchPublicAnnouncements(authSync.serverBaseUrl)
+      .then((res) => {
+        const list =
+          res.available && Array.isArray(res.announcements)
+            ? res.announcements
+            : [];
+        setAnnouncements(list);
+        if (list.length > 0) {
+          persistReadAnnouncementIds(list.map((item) => item.id));
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable: retain current state / empty fallback.
+      })
+      .finally(() => {
+        setAnnouncementsLoading(false);
+      });
   };
 
   const handleOpenSummaryMatch = async (
     summary: MatchSummary,
     mode: 'editor' | 'replay',
   ) => {
-    const loaded = await getMatch(summary.id);
-    if (!loaded) {
-      setUtilityNote('未能从本地手札加载该对局。');
-      return;
+    try {
+      const loaded = await getMatch(summary.id);
+      if (!loaded) {
+        triggerHaptic('warning');
+        setUtilityNote('未能从本地手札加载该对局。');
+        return;
+      }
+      triggerHaptic('selection');
+      if (mode === 'replay' && onOpenReplay) {
+        onOpenReplay(loaded);
+      } else {
+        onSelectArchiveMatch(loaded);
+      }
+    } catch (err) {
+      triggerHaptic('warning');
+      setUtilityNote(
+        err instanceof Error ? err.message : '加载本地手札失败，请稍后重试。',
+      );
     }
-    if (mode === 'replay' && onOpenReplay) {
-      onOpenReplay(loaded);
-    } else {
-      onSelectArchiveMatch(loaded);
-    }
+  };
+
+  const handleRequestDelete = (summary: MatchSummary) => {
+    triggerHaptic('selection');
+    setDeleteError(null);
+    setPendingDelete(summary);
   };
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete || deleting) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       await deleteMatch(pendingDelete.id);
+      triggerHaptic('selection');
       setUtilityNote(
         `已删除手札「${pendingDelete.title ?? pendingDelete.scriptNameZh}」`,
       );
       setPendingDelete(null);
+    } catch (err) {
+      triggerHaptic('warning');
+      setDeleteError(
+        err instanceof Error ? err.message : '删除本地手札失败，请重试。',
+      );
     } finally {
       setDeleting(false);
     }
@@ -440,29 +637,28 @@ export function HomeGrimoireScreen({
 
   return (
     <View testID={testID} style={styles.root}>
-      {/* Architectural Masthead: Triglyph + Wordmark + LunarPhaseStrip on left, Notice Bell on right */}
+      {/* Architectural Masthead: Triglyph + Wordmark + Sync status on left, Notice Bell on right */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <ClocktowerCrestIcon size={22} color={COLORS.ink} />
           <View style={styles.headerTitleCluster}>
             <Text style={styles.headerTitle}>说书人手札</Text>
-            <View style={styles.headerTriglyphRow}>
-              <View style={styles.headerTriglyphGroup} pointerEvents="none">
-                <View style={styles.headerTriglyphBar} />
-                <View style={styles.headerTriglyphBar} />
-                <View style={styles.headerTriglyphBar} />
-              </View>
-              <LunarPhaseStrip size={8} activeIndex={2} gap={4} />
-              {trimmedSyncStatusLabel ? (
+            {trimmedSyncStatusLabel ? (
+              <View style={styles.headerTriglyphRow}>
+                <View style={styles.headerTriglyphGroup} pointerEvents="none">
+                  <View style={styles.headerTriglyphBar} />
+                  <View style={styles.headerTriglyphBar} />
+                  <View style={styles.headerTriglyphBar} />
+                </View>
                 <Text
                   testID="home-sync-status-label"
                   style={styles.headerSyncStatus}
                   numberOfLines={1}
                 >
-                  · {trimmedSyncStatusLabel}
+                  {trimmedSyncStatusLabel}
                 </Text>
-              ) : null}
-            </View>
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -478,7 +674,7 @@ export function HomeGrimoireScreen({
         >
           <Bell size={18} strokeWidth={1.6} color={COLORS.ink} />
           {unreadCount > 0 ? (
-            <View style={styles.bellBadge}>
+            <View testID="home-notice-unread-badge" style={styles.bellBadge}>
               <Text style={styles.bellBadgeText}>{unreadCount}</Text>
             </View>
           ) : null}
@@ -492,26 +688,62 @@ export function HomeGrimoireScreen({
       >
         {/* Expandable Notice Strip */}
         {noticeOpen ? (
-          <View style={styles.noticePanel}>
+          <View testID="home-notice-panel" style={styles.noticePanel}>
             <View style={styles.noticePanelHead}>
               <Text style={TYPOGRAPHY.overline}>站内公告</Text>
               <Pressable
+                testID="home-notice-close"
                 accessibilityRole="button"
                 accessibilityLabel="关闭公告"
                 onPress={() => setNoticeOpen(false)}
-                style={styles.noticeClose}
+                style={({ pressed }) => [
+                  styles.noticeClose,
+                  pressed ? styles.pressed : null,
+                ]}
               >
-                <X size={15} color={COLORS.inkSecondary} />
+                <X size={16} strokeWidth={1.6} color={COLORS.inkSecondary} />
               </Pressable>
             </View>
-            {NOTICES.map((item) => (
-              <View key={item.id} style={styles.noticeRow}>
-                <Text style={styles.noticeDate}>{item.date}</Text>
-                <Text style={styles.noticeTitle} numberOfLines={2}>
-                  {item.title}
-                </Text>
-              </View>
-            ))}
+            {announcementsLoading && announcements.length === 0 ? (
+              <Text style={styles.noticeEmpty}>正在获取站内公告…</Text>
+            ) : announcements.length === 0 ? (
+              <Text testID="home-notice-empty" style={styles.noticeEmpty}>
+                暂无新公告
+              </Text>
+            ) : (
+              announcements.map((item, idx) => {
+                const bodyLines = extractAnnouncementLines(item.body);
+                const dateLabel = formatShortDate(
+                  item.startsAt ?? item.createdAt,
+                );
+                const isLast = idx === announcements.length - 1;
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.noticeItem,
+                      !isLast ? styles.noticeItemDivider : null,
+                    ]}
+                  >
+                    <View style={styles.noticeRow}>
+                      <Text style={styles.noticeDate}>{dateLabel}</Text>
+                      <Text style={styles.noticeTitle} numberOfLines={2}>
+                        {item.title}
+                      </Text>
+                    </View>
+                    {bodyLines.length > 0 ? (
+                      <View style={styles.noticeBodyBlock}>
+                        {bodyLines.map((line, lineIdx) => (
+                          <Text key={lineIdx} style={styles.noticeBodyLine}>
+                            {line}
+                          </Text>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })
+            )}
           </View>
         ) : null}
 
@@ -532,20 +764,24 @@ export function HomeGrimoireScreen({
                   <Text style={styles.heroScriptName} numberOfLines={1}>
                     {activeStats.scriptName}
                   </Text>
-                  {resolvedFeaturedMatch.title &&
-                  resolvedFeaturedMatch.title !== activeStats.scriptName ? (
-                    <Text style={styles.heroMatchTitle} numberOfLines={1}>
-                      {resolvedFeaturedMatch.title}
-                    </Text>
-                  ) : null}
-                  <Text
-                    testID="home-active-status-badge"
-                    style={styles.heroMetaLine}
-                    numberOfLines={1}
-                  >
-                    {activeStats.phaseLabel} · 存活 {activeStats.alive}/
-                    {activeStats.total} · {activeStats.eventCount} 条
+                  <Text style={styles.heroMatchTitle} numberOfLines={1}>
+                    {activeStats.subtitleLine}
                   </Text>
+                  <View style={styles.heroPhaseRow}>
+                    <LunarPhaseStrip
+                      size={8}
+                      activeIndex={activeStats.lunarPhaseIndex}
+                      gap={4}
+                    />
+                    <Text
+                      testID="home-active-status-badge"
+                      style={styles.heroMetaLine}
+                      numberOfLines={1}
+                    >
+                      {activeStats.phaseLabel} · 存活 {activeStats.alive}/
+                      {activeStats.total} · {activeStats.eventCount} 条
+                    </Text>
+                  </View>
                 </View>
 
                 <MiniHorologyDial match={resolvedFeaturedMatch} />
@@ -557,7 +793,7 @@ export function HomeGrimoireScreen({
                   label={featuredSummary.isFinished ? '查看魔典' : '继续记局'}
                   variant="klein"
                   size="sm"
-                  icon={<Moon size={14} strokeWidth={1.7} color="#FFFFFF" />}
+                  icon={<Moon size={14} strokeWidth={1.6} color="#FFFFFF" />}
                   onPress={() => onContinueMatch(resolvedFeaturedMatch)}
                   style={styles.heroPrimaryBtn}
                 />
@@ -566,7 +802,7 @@ export function HomeGrimoireScreen({
                   label="回放"
                   variant="gold"
                   size="sm"
-                  icon={<Play size={13} strokeWidth={1.7} color={COLORS.ink} />}
+                  icon={<Play size={14} strokeWidth={1.6} color={COLORS.ink} />}
                   onPress={() =>
                     onOpenReplay
                       ? onOpenReplay(resolvedFeaturedMatch)
@@ -578,14 +814,14 @@ export function HomeGrimoireScreen({
                   testID="delete-featured-match"
                   accessibilityRole="button"
                   accessibilityLabel={`删除 ${featuredSummary.title || activeStats.scriptName}`}
-                  onPress={() => setPendingDelete(featuredSummary)}
+                  onPress={() => handleRequestDelete(featuredSummary)}
                   style={({ pressed }) => [
                     styles.heroDeleteBtn,
                     pressed ? styles.pressed : null,
                   ]}
                 >
                   <Trash2
-                    size={15}
+                    size={16}
                     strokeWidth={1.6}
                     color={COLORS.inkMuted}
                   />
@@ -600,11 +836,16 @@ export function HomeGrimoireScreen({
               <Text style={styles.heroScriptName} numberOfLines={1}>
                 {featuredSummary.scriptNameZh || featuredSummary.scriptName}
               </Text>
-              {featuredSummary.title ? (
-                <Text style={styles.heroMatchTitle} numberOfLines={1}>
-                  {featuredSummary.title}
-                </Text>
-              ) : null}
+              <Text style={styles.heroMatchTitle} numberOfLines={1}>
+                {(() => {
+                  const sName =
+                    featuredSummary.scriptNameZh || featuredSummary.scriptName;
+                  const raw = featuredSummary.title?.trim() ?? '';
+                  return !raw || raw === sName || raw.startsWith(sName)
+                    ? `${featuredSummary.playerCount} 人局 · ${formatShortDate(featuredSummary.updatedAt)}`
+                    : raw;
+                })()}
+              </Text>
               <Text style={styles.heroMetaLine} numberOfLines={1}>
                 {featuredSummary.playerCount} 人 · {featuredSummary.eventCount} 条 · 正在载入…
               </Text>
@@ -622,7 +863,7 @@ export function HomeGrimoireScreen({
                 testID="home-empty-new-match"
                 label="新建第一局魔典"
                 variant="klein"
-                icon={<Plus size={15} color="#FFFFFF" />}
+                icon={<Plus size={16} strokeWidth={1.6} color="#FFFFFF" />}
                 onPress={onCreateMatch}
                 fullWidth
               />
@@ -630,13 +871,14 @@ export function HomeGrimoireScreen({
           </View>
         )}
 
-        {/* Open Single-Row Utility Bar (zero boxed frames, 1px silver center hairline) */}
+        {/* Open Single-Row Utility Bar (hairline dividers, zero boxed double borders) */}
         <View style={styles.utilityOpenBar}>
           <Pressable
             testID="home-util-ai-import"
             accessibilityRole="button"
             accessibilityLabel="相册 AI 搬运"
             onPress={() => {
+              triggerHaptic('selection');
               if (onOpenAiImport) {
                 onOpenAiImport();
               } else {
@@ -650,7 +892,7 @@ export function HomeGrimoireScreen({
               pressed ? styles.pressed : null,
             ]}
           >
-            <Camera size={15} strokeWidth={1.6} color={COLORS.silver} />
+            <Camera size={16} strokeWidth={1.6} color={COLORS.silver} />
             <Text style={styles.utilityLabel} numberOfLines={1}>
               相册 AI 搬运
             </Text>
@@ -663,6 +905,7 @@ export function HomeGrimoireScreen({
             accessibilityRole="button"
             accessibilityLabel="剧本库"
             onPress={() => {
+              triggerHaptic('selection');
               if (onOpenScriptLibrary) {
                 onOpenScriptLibrary();
               } else {
@@ -676,7 +919,7 @@ export function HomeGrimoireScreen({
               pressed ? styles.pressed : null,
             ]}
           >
-            <BookOpen size={15} strokeWidth={1.6} color={COLORS.silver} />
+            <BookOpen size={16} strokeWidth={1.6} color={COLORS.silver} />
             <Text style={styles.utilityLabel} numberOfLines={1}>
               剧本库 ·{' '}
               <Text style={styles.utilityNum}>{totalScriptsCount}</Text>
@@ -686,7 +929,7 @@ export function HomeGrimoireScreen({
 
         {utilityNote ? (
           <View style={styles.utilityFeedback}>
-            <ScrollText size={13} strokeWidth={1.6} color={COLORS.silver} />
+            <ScrollText size={14} strokeWidth={1.6} color={COLORS.silver} />
             <Text style={styles.utilityFeedbackText} numberOfLines={2}>
               {utilityNote}
             </Text>
@@ -694,128 +937,144 @@ export function HomeGrimoireScreen({
               accessibilityRole="button"
               accessibilityLabel="关闭提示"
               onPress={() => setUtilityNote(null)}
-              style={styles.noticeClose}
+              style={({ pressed }) => [
+                styles.noticeClose,
+                pressed ? styles.pressed : null,
+              ]}
             >
-              <X size={13} color={COLORS.inkSecondary} />
+              <X size={14} strokeWidth={1.6} color={COLORS.inkSecondary} />
             </Pressable>
           </View>
         ) : null}
 
-        {/* Archive Folio Open Ledger with Triglyph SectionHeader */}
-        <SectionHeader
-          title="往期手札"
-          meta={`${archiveSummaries.length} 局`}
-        />
+        {/* Archive Folio Open Ledger with Triglyph SectionHeader (hidden when empty) */}
+        {archiveSummaries.length > 0 ? (
+          <>
+            <SectionHeader
+              title="往期手札"
+              meta={`${archiveSummaries.length} 局`}
+            />
 
-        {archiveSummaries.length === 0 ? (
-          <View style={styles.emptyArchiveWrap}>
-            <Text style={styles.emptyArchiveText}>
-              暂无更多往期手札，新建对局后会按更新时间排列在此处。
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.archiveOpenList}>
-            {archiveSummaries.map((summary, idx) => {
-              const outcome = getOutcomeDisplay(summary);
-              const isLast = idx === archiveSummaries.length - 1;
-              const displayScript = summary.scriptNameZh || summary.scriptName;
-              const displayTitle =
-                summary.title || `${displayScript} ${summary.playerCount}人局`;
+            <View style={styles.archiveOpenList}>
+              {archiveSummaries.map((summary, idx) => {
+                const outcome = getOutcomeDisplay(summary);
+                const isLast = idx === archiveSummaries.length - 1;
+                const displayScript = summary.scriptNameZh || summary.scriptName;
+                const rawTitle = summary.title?.trim() ?? '';
+                const displayTitle =
+                  !rawTitle || rawTitle === displayScript
+                    ? `${summary.playerCount} 人局`
+                    : rawTitle.startsWith(displayScript)
+                      ? rawTitle.slice(displayScript.length).trim() ||
+                        `${summary.playerCount} 人局`
+                      : rawTitle;
 
-              return (
-                <View
-                  key={summary.id}
-                  style={[
-                    styles.archiveRowWrap,
-                    !isLast ? styles.archiveRowBorder : null,
-                  ]}
-                >
-                  <Pressable
-                    testID={`archive-match-${summary.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={displayTitle}
-                    onPress={() =>
-                      void handleOpenSummaryMatch(summary, 'editor')
-                    }
-                    style={({ pressed }) => [
-                      styles.archiveRow,
-                      pressed ? styles.archiveRowPressed : null,
+                return (
+                  <View
+                    key={summary.id}
+                    style={[
+                      styles.archiveRowWrap,
+                      !isLast ? styles.archiveRowBorder : null,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.archiveAccentBar,
-                        { backgroundColor: outcome.barColor },
+                    <Pressable
+                      testID={`archive-match-${summary.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${displayScript} ${displayTitle}`}
+                      onPress={() =>
+                        void handleOpenSummaryMatch(summary, 'editor')
+                      }
+                      style={({ pressed }) => [
+                        styles.archiveRow,
+                        pressed ? styles.archiveRowPressed : null,
                       ]}
-                    />
+                    >
+                      <View
+                        style={[
+                          styles.archiveAccentBar,
+                          { backgroundColor: outcome.barColor },
+                        ]}
+                      />
 
-                    <View style={styles.archiveMain}>
-                      <View style={styles.archiveTitleLine}>
-                        <Text style={styles.archiveScript} numberOfLines={1}>
-                          {displayScript}
-                        </Text>
-                        <Text style={styles.archiveTitle} numberOfLines={1}>
-                          {displayTitle}
+                      <View style={styles.archiveMain}>
+                        <View style={styles.archiveTitleLine}>
+                          <Text style={styles.archiveScript} numberOfLines={1}>
+                            {displayScript}
+                          </Text>
+                          <Text style={styles.archiveTitle} numberOfLines={1}>
+                            {displayTitle}
+                          </Text>
+                        </View>
+                        <Text style={styles.archiveMetaNum} numberOfLines={1}>
+                          {formatShortDate(summary.updatedAt)} ·{' '}
+                          {summary.playerCount}人 · {summary.eventCount}条
                         </Text>
                       </View>
-                      <Text style={styles.archiveMetaNum} numberOfLines={1}>
-                        {formatShortDate(summary.updatedAt)} ·{' '}
-                        {summary.playerCount}人 · {summary.eventCount}条
-                      </Text>
-                    </View>
 
-                    <View style={styles.archiveRight}>
-                      <Text
-                        style={[
-                          styles.archiveOutcomeLabel,
-                          { color: outcome.textColor },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {outcome.label}
-                      </Text>
-                      <ChevronRight
-                        size={14}
+                      <View style={styles.archiveRight}>
+                        <Text
+                          style={[
+                            styles.archiveOutcomeLabel,
+                            { color: outcome.textColor },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {outcome.label}
+                        </Text>
+                        <ChevronRight
+                          size={16}
+                          strokeWidth={1.6}
+                          color={COLORS.inkMuted}
+                        />
+                      </View>
+                    </Pressable>
+
+                    <Pressable
+                      testID={`delete-match-${summary.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`删除 ${displayScript} ${displayTitle}`}
+                      onPress={() => handleRequestDelete(summary)}
+                      style={({ pressed }) => [
+                        styles.archiveDeleteBtn,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Trash2
+                        size={16}
                         strokeWidth={1.6}
                         color={COLORS.inkMuted}
                       />
-                    </View>
-                  </Pressable>
-
-                  <Pressable
-                    testID={`delete-match-${summary.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`删除 ${displayTitle}`}
-                    onPress={() => setPendingDelete(summary)}
-                    style={({ pressed }) => [
-                      styles.archiveDeleteBtn,
-                      pressed ? styles.pressed : null,
-                    ]}
-                  >
-                    <Trash2
-                      size={14}
-                      strokeWidth={1.6}
-                      color={COLORS.inkMuted}
-                    />
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
-        )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
       </ScrollView>
 
       {/* Two-Step Delete Confirmation Modal */}
       <Modal
         visible={Boolean(pendingDelete)}
         transparent
+        statusBarTranslucent
         animationType="fade"
-        onRequestClose={() => setPendingDelete(null)}
+        onRequestClose={() => {
+          if (!deleting) {
+            setDeleteError(null);
+            setPendingDelete(null);
+          }
+        }}
       >
         <View testID="delete-confirm-modal" style={styles.confirmBackdrop}>
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => setPendingDelete(null)}
+            onPress={() => {
+              if (!deleting) {
+                setDeleteError(null);
+                setPendingDelete(null);
+              }
+            }}
           />
           <View style={styles.confirmCard}>
             <Text style={styles.confirmTitle}>确认删除本地手札</Text>
@@ -826,13 +1085,25 @@ export function HomeGrimoireScreen({
                 '未命名对局'}
               」，删除后该局日志与圆桌记录无法恢复。
             </Text>
+            {deleteError ? (
+              <View
+                testID="delete-confirm-error"
+                style={styles.confirmErrorBox}
+              >
+                <Text style={styles.confirmErrorText}>{deleteError}</Text>
+              </View>
+            ) : null}
             <View style={styles.confirmActions}>
               <WaxSealButton
                 testID="cancel-delete-match-btn"
                 label="取消"
                 variant="ghost"
                 size="sm"
-                onPress={() => setPendingDelete(null)}
+                disabled={deleting}
+                onPress={() => {
+                  setDeleteError(null);
+                  setPendingDelete(null);
+                }}
                 style={styles.confirmBtnFlex}
               />
               <WaxSealButton
@@ -863,14 +1134,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderBottomWidth: 1.5,
+    borderBottomWidth: 1,
     borderBottomColor: COLORS.ink,
     backgroundColor: COLORS.surface,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACING.sm,
   },
   headerTitleCluster: {
     gap: 2,
@@ -880,13 +1151,13 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 22,
     fontWeight: '600',
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
     color: COLORS.ink,
   },
   headerTriglyphRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.xs,
   },
   headerTriglyphGroup: {
     flexDirection: 'row',
@@ -895,33 +1166,31 @@ const styles = StyleSheet.create({
   },
   headerTriglyphBar: {
     width: 1.5,
-    height: 7,
+    height: 8,
     backgroundColor: COLORS.klein,
   },
   headerSyncStatus: {
     fontFamily: FONTS.mono,
     fontSize: 10,
-    lineHeight: 13,
+    lineHeight: 14,
     color: COLORS.inkSecondary,
   },
   bellButton: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
+    marginRight: -SPACING.xs,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
-    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
   bellBadge: {
     position: 'absolute',
-    top: 2,
-    right: 2,
-    minWidth: 14,
-    height: 14,
-    paddingHorizontal: 3,
+    top: 4,
+    right: 4,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.klein,
     alignItems: 'center',
@@ -929,7 +1198,7 @@ const styles = StyleSheet.create({
   },
   bellBadgeText: {
     fontFamily: FONTS.mono,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '600',
     color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
@@ -947,7 +1216,9 @@ const styles = StyleSheet.create({
     borderLeftWidth: 2,
     borderLeftColor: COLORS.klein,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
+    borderTopWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
     borderColor: COLORS.hairline,
     borderRadius: RADII.xs,
     paddingHorizontal: SPACING.md,
@@ -958,9 +1229,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 44,
+    marginVertical: -SPACING.xs,
   },
   noticeClose: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    marginRight: -SPACING.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noticeEmpty: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.inkSecondary,
+    paddingVertical: SPACING.xs,
+  },
+  noticeItem: {
+    gap: SPACING.xs,
+    paddingBottom: SPACING.sm,
+  },
+  noticeItemDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.hairline,
   },
   noticeRow: {
     flexDirection: 'row',
@@ -970,16 +1262,27 @@ const styles = StyleSheet.create({
   noticeDate: {
     fontFamily: FONTS.mono,
     fontSize: 11,
+    lineHeight: 18,
     color: COLORS.inkSecondary,
     fontVariant: ['tabular-nums'],
-    marginTop: 2,
   },
   noticeTitle: {
     flex: 1,
     fontFamily: FONTS.body,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 19,
+    fontWeight: '600',
     color: COLORS.ink,
+  },
+  noticeBodyBlock: {
+    paddingLeft: 44,
+    gap: SPACING.xs,
+  },
+  noticeBodyLine: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.inkSecondary,
   },
 
   // Architectural Hero Facade Card (0-2px sharp white marble, 1px charcoal frame, 3px Klein Blue datum bar)
@@ -1000,7 +1303,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.klein,
   },
   heroCardContent: {
-    paddingLeft: SPACING.lg + 3,
+    paddingLeft: SPACING.lg + 4,
     paddingRight: SPACING.lg,
     paddingVertical: SPACING.lg,
     gap: SPACING.md,
@@ -1013,7 +1316,7 @@ const styles = StyleSheet.create({
   },
   heroLeftCol: {
     flex: 1,
-    gap: 6,
+    gap: SPACING.xs,
   },
   heroScriptName: {
     fontFamily: FONTS.display,
@@ -1026,9 +1329,14 @@ const styles = StyleSheet.create({
   heroMatchTitle: {
     fontFamily: FONTS.body,
     fontSize: 13,
-    lineHeight: 19,
+    lineHeight: 20,
     fontWeight: '400',
     color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  heroPhaseRow: {
+    gap: SPACING.xs,
+    marginTop: SPACING.xs,
   },
   heroMetaLine: {
     fontFamily: FONTS.mono,
@@ -1037,7 +1345,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.klein,
     fontVariant: ['tabular-nums'],
-    marginTop: 2,
   },
   miniDialWrap: {
     width: MINI_DIAL_SIZE,
@@ -1061,7 +1368,7 @@ const styles = StyleSheet.create({
     flex: 0.85,
   },
   heroDeleteBtn: {
-    width: 40,
+    width: 44,
     height: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
@@ -1072,7 +1379,7 @@ const styles = StyleSheet.create({
   },
   emptyHero: {
     alignItems: 'center',
-    paddingLeft: SPACING.lg + 3,
+    paddingLeft: SPACING.lg + 4,
     paddingRight: SPACING.lg,
     paddingVertical: SPACING.lg,
     gap: SPACING.md,
@@ -1085,15 +1392,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  // Open Single-Row Utility Strip
+  // Open Single-Row Utility Strip (hairline dividers, zero boxed outer border)
   utilityOpenBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: COLORS.ink,
-    paddingVertical: 2,
+    borderColor: COLORS.hairline,
   },
   utilityOpenSlot: {
     flex: 1,
@@ -1101,13 +1407,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.sm,
   },
   utilityCenterDivider: {
     width: 1,
-    height: 18,
-    backgroundColor: COLORS.ink,
+    height: 20,
+    backgroundColor: COLORS.hairline,
   },
   utilityLabel: {
     fontFamily: FONTS.body,
@@ -1137,33 +1443,24 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
 
-  // Archive Architectural Ledger
-  emptyArchiveWrap: {
-    paddingVertical: SPACING.lg,
-    alignItems: 'center',
-  },
-  emptyArchiveText: {
-    fontFamily: FONTS.body,
-    fontSize: 12,
-    lineHeight: 19,
-    color: COLORS.inkSecondary,
-    textAlign: 'center',
-  },
+  // Archive Architectural Ledger (flat hairline rows, zero box-in-box border)
   archiveOpenList: {
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
     borderColor: COLORS.hairline,
-    borderRadius: RADII.xs,
   },
   archiveRowWrap: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 56,
   },
   archiveRow: {
     flex: 1,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 13,
+    paddingVertical: SPACING.md,
     paddingLeft: SPACING.md,
     paddingRight: SPACING.xs,
     gap: SPACING.md,
@@ -1176,18 +1473,18 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.kleinTint,
   },
   archiveAccentBar: {
-    width: 2.5,
-    height: 30,
+    width: 2,
+    height: 32,
     borderRadius: RADII.xs,
   },
   archiveMain: {
     flex: 1,
-    gap: 3,
+    gap: SPACING.xs,
   },
   archiveTitleLine: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 8,
+    gap: SPACING.sm,
   },
   archiveScript: {
     fontFamily: FONTS.display,
@@ -1212,7 +1509,7 @@ const styles = StyleSheet.create({
   archiveRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.xs,
   },
   archiveOutcomeLabel: {
     fontFamily: FONTS.body,
@@ -1220,13 +1517,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   archiveDeleteBtn: {
-    width: 36,
+    width: 44,
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  // Delete Confirm Modal (sharp 0-2px architectural block, 1.5px charcoal frame, zero soft shadow)
+  // Delete Confirm Modal (sharp 0-2px architectural block, 1px charcoal frame, zero soft shadow)
   confirmBackdrop: {
     flex: 1,
     backgroundColor: COLORS.scrim,
@@ -1239,7 +1536,7 @@ const styles = StyleSheet.create({
     maxWidth: 340,
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.ink,
     padding: SPACING.lg,
     gap: SPACING.md,
@@ -1256,10 +1553,23 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.inkSecondary,
   },
+  confirmErrorBox: {
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
+    backgroundColor: COLORS.crimsonTint,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
+  },
+  confirmErrorText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.crimson,
+  },
   confirmActions: {
     flexDirection: 'row',
     gap: SPACING.sm,
-    marginTop: 4,
+    marginTop: SPACING.xs,
   },
   confirmBtnFlex: {
     flex: 1,

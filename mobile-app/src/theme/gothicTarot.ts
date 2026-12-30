@@ -132,6 +132,9 @@ export const RADII = {
   pill: 2,
 } as const;
 
+const ANDROID_FONT_PADDING_FIX: TextStyle =
+  Platform.OS === 'android' ? { includeFontPadding: false } : {};
+
 export const TYPOGRAPHY: Record<
   | 'display'
   | 'h1'
@@ -147,6 +150,7 @@ export const TYPOGRAPHY: Record<
   TextStyle
 > = {
   display: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.display,
     fontSize: 24,
     lineHeight: 34,
@@ -156,6 +160,7 @@ export const TYPOGRAPHY: Record<
     color: COLORS.ink,
   },
   h1: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.display,
     fontSize: 20,
     lineHeight: 28,
@@ -165,6 +170,7 @@ export const TYPOGRAPHY: Record<
     color: COLORS.ink,
   },
   h2: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.display,
     fontSize: 17,
     lineHeight: 25,
@@ -174,6 +180,7 @@ export const TYPOGRAPHY: Record<
     color: COLORS.ink,
   },
   h3: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.body,
     fontSize: 15,
     lineHeight: 22,
@@ -182,6 +189,7 @@ export const TYPOGRAPHY: Record<
     color: COLORS.ink,
   },
   cardTitle: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.display,
     fontSize: 16,
     lineHeight: 24,
@@ -191,6 +199,7 @@ export const TYPOGRAPHY: Record<
     color: COLORS.ink,
   },
   body: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.body,
     fontSize: 14,
     lineHeight: 22,
@@ -199,6 +208,7 @@ export const TYPOGRAPHY: Record<
     color: COLORS.ink,
   },
   bodyMuted: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.body,
     fontSize: 13,
     lineHeight: 21,
@@ -207,6 +217,7 @@ export const TYPOGRAPHY: Record<
     color: COLORS.inkSecondary,
   },
   caption: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.body,
     fontSize: 12,
     lineHeight: 18,
@@ -215,6 +226,7 @@ export const TYPOGRAPHY: Record<
     color: COLORS.inkSecondary,
   },
   micro: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.body,
     fontSize: 11,
     lineHeight: 16,
@@ -223,15 +235,17 @@ export const TYPOGRAPHY: Record<
     color: COLORS.inkMuted,
   },
   overline: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.body,
     fontSize: 11,
     lineHeight: 16,
     fontWeight: '500',
     fontStyle: 'normal',
-    letterSpacing: 1.1,
+    letterSpacing: 0.4,
     color: COLORS.silverMuted,
   },
   numeric: {
+    ...ANDROID_FONT_PADDING_FIX,
     fontFamily: FONTS.mono,
     fontSize: 15,
     lineHeight: 21,

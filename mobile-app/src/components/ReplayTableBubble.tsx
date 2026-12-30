@@ -3,6 +3,7 @@ import {
   Animated,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -284,11 +285,11 @@ function getPointerStyle(
 
   if (side === 'top') {
     return {
-      top: -6,
+      top: -5,
       left: pctStr,
-      marginLeft: -4.5,
-      borderTopWidth: 1.5,
-      borderLeftWidth: 1.5,
+      marginLeft: -4,
+      borderTopWidth: 1,
+      borderLeftWidth: 1,
       borderTopColor: borderColor,
       borderLeftColor: borderColor,
       transform: [{ rotate: '45deg' }],
@@ -296,11 +297,11 @@ function getPointerStyle(
   }
   if (side === 'bottom') {
     return {
-      bottom: -5.5,
+      bottom: -5,
       left: pctStr,
-      marginLeft: -4.5,
-      borderBottomWidth: 1.5,
-      borderRightWidth: 1.5,
+      marginLeft: -4,
+      borderBottomWidth: 1,
+      borderRightWidth: 1,
       borderBottomColor: borderColor,
       borderRightColor: borderColor,
       transform: [{ rotate: '45deg' }],
@@ -308,22 +309,22 @@ function getPointerStyle(
   }
   if (side === 'left') {
     return {
-      left: -5.5,
+      left: -5,
       top: pctStr,
-      marginTop: -4.5,
-      borderLeftWidth: 1.5,
-      borderBottomWidth: 1.5,
+      marginTop: -4,
+      borderLeftWidth: 1,
+      borderBottomWidth: 1,
       borderLeftColor: borderColor,
       borderBottomColor: borderColor,
       transform: [{ rotate: '45deg' }],
     };
   }
   return {
-    right: -5.5,
+    right: -5,
     top: pctStr,
-    marginTop: -4.5,
-    borderRightWidth: 1.5,
-    borderTopWidth: 1.5,
+    marginTop: -4,
+    borderRightWidth: 1,
+    borderTopWidth: 1,
     borderRightColor: borderColor,
     borderTopColor: borderColor,
     transform: [{ rotate: '45deg' }],
@@ -340,8 +341,8 @@ function resolveOutcomeSealMeta(timeline: ReplayTimeline): {
   const outcome = timeline.outcome;
   if (outcome?.kind === 'good') {
     return {
-      title: '善良胜',
-      subtitle: '钟楼晨光既明',
+      title: '善良阵营获胜',
+      subtitle: '',
       borderColor: COLORS.klein,
       accentColor: COLORS.klein,
       badgeBg: COLORS.kleinTint,
@@ -349,8 +350,8 @@ function resolveOutcomeSealMeta(timeline: ReplayTimeline): {
   }
   if (outcome?.kind === 'evil') {
     return {
-      title: '邪恶胜',
-      subtitle: '长夜钟声归寂',
+      title: '邪恶阵营获胜',
+      subtitle: '',
       borderColor: COLORS.crimson,
       accentColor: COLORS.crimson,
       badgeBg: COLORS.crimsonTint,
@@ -359,7 +360,7 @@ function resolveOutcomeSealMeta(timeline: ReplayTimeline): {
   if (outcome?.kind === 'draw') {
     return {
       title: '平局',
-      subtitle: '善恶势均力敌',
+      subtitle: '',
       borderColor: COLORS.ink,
       accentColor: COLORS.ink,
       badgeBg: COLORS.elevated,
@@ -367,16 +368,16 @@ function resolveOutcomeSealMeta(timeline: ReplayTimeline): {
   }
   if (outcome?.kind === 'custom' && outcome.customLabel) {
     return {
-      title: `${outcome.customLabel}胜`,
-      subtitle: '第三方阵营终局',
+      title: `${outcome.customLabel}获胜`,
+      subtitle: '第三方阵营',
       borderColor: COLORS.ink,
       accentColor: COLORS.ink,
       badgeBg: COLORS.elevated,
     };
   }
   return {
-    title: '回放终章',
-    subtitle: outcome?.kind === 'ended' ? '对局已落幕' : '本局尚未定胜负',
+    title: outcome?.kind === 'ended' ? '对局结束' : '回放结束',
+    subtitle: outcome?.kind === 'ended' ? '' : '本局尚未定胜负',
     borderColor: COLORS.ink,
     accentColor: COLORS.ink,
     badgeBg: COLORS.elevated,
@@ -418,7 +419,7 @@ export function ReplayTableBubble({
   testID = 'replay-table-bubble',
 }: ReplayTableBubbleProps) {
   const reducedMotion = useReducedMotionPref();
-  const [held, setHeld] = useState(false);
+  const [heldSignature, setHeldSignature] = useState<string | null>(null);
 
   const layout: ReplayBubbleLayout = useMemo(
     () =>
@@ -438,16 +439,16 @@ export function ReplayTableBubble({
   );
 
   const isVisible = layout.mode !== 'none';
-  if (!isVisible && held) {
-    setHeld(false);
-  }
+  const contentSignature = `${segmentKind}:${frame.stepIndex}:${frame.event?.id ?? ''}`;
+  const isHoldActive = isVisible && heldSignature === contentSignature;
 
-  const targetDx = Math.round(layout.offsetXRatio * tableDiameter);
-  const targetDy = Math.round(layout.offsetYRatio * tableDiameter);
-  const maxWidthPx = Math.max(
-    144,
-    Math.min(220, Math.round(layout.maxWidthRatio * tableDiameter)),
-  );
+  const overlayBoxSize = Math.max(204, Math.round(tableDiameter * 0.72));
+  const maxWidthPx = Math.min(Math.max(overlayBoxSize - 24, 180), 260);
+  const maxSafeOffset = Math.max(0, Math.floor((overlayBoxSize - maxWidthPx) / 2));
+  const rawDx = Math.round(layout.offsetXRatio * tableDiameter);
+  const rawDy = Math.round(layout.offsetYRatio * tableDiameter);
+  const targetDx = Math.max(-maxSafeOffset, Math.min(maxSafeOffset, rawDx));
+  const targetDy = Math.max(-maxSafeOffset, Math.min(maxSafeOffset, rawDy));
 
   const [animX] = useState(() => new Animated.Value(targetDx));
   const [animY] = useState(() => new Animated.Value(targetDy));
@@ -459,8 +460,6 @@ export function ReplayTableBubble({
   );
   const wasVisibleRef = useRef(isVisible);
   const animRef = useRef<Animated.CompositeAnimation | null>(null);
-
-  const contentSignature = `${segmentKind}:${frame.stepIndex}:${frame.event?.id ?? ''}`;
 
   useEffect(() => {
     animRef.current?.stop();
@@ -572,18 +571,18 @@ export function ReplayTableBubble({
   const isCentered = layout.mode === 'centered';
   const isEnding = segmentKind === 'ending';
   const topAccentColor = isEnding ? outcomeMeta.accentColor : phaseAccent;
+  const eventText = frame.event?.text ?? '';
+  const isLongEventText = eventText.length > 64;
 
   const handleHoldStart = () => {
-    setHeld(true);
+    setHeldSignature(contentSignature);
     onHoldChange?.(true);
   };
 
   const handleHoldEnd = () => {
-    setHeld(false);
+    setHeldSignature(null);
     onHoldChange?.(false);
   };
-
-  const overlayBoxSize = Math.max(240, Math.round(tableDiameter * 0.72));
 
   return (
     <View
@@ -647,7 +646,6 @@ export function ReplayTableBubble({
 
           {isEnding ? (
             <View style={styles.endingBody} testID="replay-ending-seal">
-              <Text style={styles.endingOverline}>终局印记</Text>
               <View
                 style={[
                   styles.outcomeEmblem,
@@ -666,7 +664,11 @@ export function ReplayTableBubble({
                   {outcomeMeta.title}
                 </Text>
               </View>
-              <Text style={styles.endingSubtitle}>{outcomeMeta.subtitle}</Text>
+              {outcomeMeta.subtitle ? (
+                <Text style={styles.endingSubtitle}>
+                  {outcomeMeta.subtitle}
+                </Text>
+              ) : null}
               <Text style={styles.endingMeta}>
                 {match.players.length} 人局 · 共 {timeline.totalSteps} 步
               </Text>
@@ -692,7 +694,7 @@ export function ReplayTableBubble({
                 <Text style={styles.phaseLabelText} numberOfLines={1}>
                   {frame.phaseLabel}
                 </Text>
-                {held && playing ? (
+                {isHoldActive && playing ? (
                   <View style={styles.holdBadge} testID="replay-bubble-hold">
                     <Text style={styles.holdBadgeText}>已暂缓</Text>
                   </View>
@@ -700,14 +702,32 @@ export function ReplayTableBubble({
                 <Text style={styles.stepNumText}>#{frame.stepIndex}</Text>
               </View>
 
-              <ReplayRichLogText
-                text={frame.event?.text ?? ''}
-                players={frame.playersBefore}
-                roles={match.script.roles}
-                perspective={perspective}
-                deadPlayerIds={deadPlayerIds}
-                style={styles.bubbleText}
-              />
+              {isLongEventText ? (
+                <ScrollView
+                  style={styles.bubbleTextScroll}
+                  nestedScrollEnabled
+                  showsVerticalScrollIndicator={false}
+                >
+                  <ReplayRichLogText
+                    text={eventText}
+                    players={frame.playersBefore}
+                    roles={match.script.roles}
+                    perspective={perspective}
+                    deadPlayerIds={deadPlayerIds}
+                    style={styles.bubbleText}
+                  />
+                </ScrollView>
+              ) : (
+                <ReplayRichLogText
+                  text={eventText}
+                  players={frame.playersBefore}
+                  roles={match.script.roles}
+                  perspective={perspective}
+                  deadPlayerIds={deadPlayerIds}
+                  numberOfLines={4}
+                  style={styles.bubbleText}
+                />
+              )}
             </View>
           )}
         </Pressable>
@@ -731,35 +751,35 @@ const styles = StyleSheet.create({
     position: 'relative',
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.ink,
-    borderTopWidth: 3,
+    borderTopWidth: 2,
   },
   cardAnchored: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
   },
   cardCentered: {
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
   },
   pointerDiamond: {
     position: 'absolute',
-    width: 9,
-    height: 9,
+    width: 8,
+    height: 8,
     backgroundColor: COLORS.surface,
   },
   eventBody: {
-    gap: 5,
+    gap: SPACING.xs,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: SPACING.xs,
   },
   phaseCodeBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    paddingHorizontal: SPACING.xs,
+    paddingVertical: 2,
     borderRadius: RADII.xs,
     borderWidth: 1,
     backgroundColor: COLORS.surface,
@@ -779,8 +799,8 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   holdBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    paddingHorizontal: SPACING.xs,
+    paddingVertical: 2,
     borderRadius: RADII.xs,
     borderWidth: 1,
     borderColor: COLORS.kleinHairline,
@@ -788,7 +808,7 @@ const styles = StyleSheet.create({
   },
   holdBadgeText: {
     fontFamily: FONTS.body,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
     color: COLORS.klein,
   },
@@ -813,6 +833,9 @@ const styles = StyleSheet.create({
     textDecorationLine: 'line-through',
     opacity: 0.72,
   },
+  bubbleTextScroll: {
+    maxHeight: 108,
+  },
   bubbleText: {
     fontSize: 12,
     lineHeight: 19,
@@ -821,22 +844,15 @@ const styles = StyleSheet.create({
   endingBody: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.sm,
-    paddingVertical: 2,
-  },
-  endingOverline: {
-    fontFamily: FONTS.body,
-    fontSize: 10,
-    fontWeight: '500',
-    letterSpacing: 1.4,
-    color: COLORS.silverMuted,
+    paddingVertical: SPACING.xs,
   },
   outcomeEmblem: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
-    borderWidth: 1.5,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -844,7 +860,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.display,
     fontSize: 16,
     fontWeight: '600',
-    letterSpacing: 1,
+    letterSpacing: 0.4,
   },
   endingSubtitle: {
     fontFamily: FONTS.body,

@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Ellipse, Line, Polygon } from 'react-native-svg';
 import {
   ArrowDown,
@@ -62,6 +66,7 @@ import {
 import { SeatManageSheet } from '../components/SeatManageSheet';
 import { StorytellerActionSheet } from '../components/StorytellerActionSheet';
 import { QuickLogModal } from '../components/QuickLogModal';
+import { triggerHaptic } from '../motion/haptics';
 import {
   HOROLOGY_DURATION,
   HOROLOGY_EASE_OUT,
@@ -145,7 +150,13 @@ interface UndoDeleteSnapshot {
   event: GameEvent;
   phaseId: string;
   indexInPhase: number;
+  deletedAt: number;
 }
+
+const MAX_UNDO_STACK = 5;
+const UNDO_WINDOW_MS = 6000;
+const HIT_SLOP_SM = { top: 4, bottom: 4, left: 4, right: 4 } as const;
+const HIT_SLOP_MD = { top: 8, bottom: 8, left: 8, right: 8 } as const;
 
 function shortPhaseChipLabel(phase: Phase): string {
   if (phase.kind === 'setup') return '准备';
@@ -282,6 +293,8 @@ export function MatchGrimoireScreen({
   initialSelectedSeatId = null,
   testID = 'match-grimoire-screen',
 }: MatchGrimoireScreenProps) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotionPref();
   const [drawerSnap, setDrawerSnap] = useState<DrawerSnap>(initialDrawerSnap);
   const [selectedSeatId, setSelectedSeatId] = useState<string | null>(
@@ -290,9 +303,17 @@ export function MatchGrimoireScreen({
   const [exitingSeatId, setExitingSeatId] = useState<string | null>(null);
   const [isBlind, setIsBlind] = useState<boolean>(false);
   const [activePhaseId, setActivePhaseId] = useState<string>(
-    () => match.phases[match.phases.length - 1]?.id ?? 'phase-n2',
+    () => match.phases[match.phases.length - 1]?.id ?? '',
   );
   const [toastText, setToastText] = useState<string | null>(null);
+
+  const resolvedActivePhaseId = useMemo(
+    () =>
+      match.phases.some((p) => p.id === activePhaseId)
+        ? activePhaseId
+        : (match.phases[match.phases.length - 1]?.id ?? ''),
+    [match.phases, activePhaseId],
+  );
 
   // Interactive sheets & modals
   const [pendingAbility, setPendingAbility] =
@@ -304,16 +325,19 @@ export function MatchGrimoireScreen({
     useState<boolean>(false);
   const [quickLogOpen, setQuickLogOpen] = useState<boolean>(false);
 
-  // Log item expand / inline edit / 5-second undo delete
+  // Log item expand / inline edit / 6-second multi-item undo stack (up to 5)
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editingLogDraft, setEditingLogDraft] = useState<string>('');
-  const [undoDelete, setUndoDelete] = useState<UndoDeleteSnapshot | null>(null);
+  const [undoStack, setUndoStack] = useState<UndoDeleteSnapshot[]>([]);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Mechanical damped hand angle for the center horological dial
   const [handAngleAnim] = useState(
-    () => new Animated.Value(phaseDialAngleDeg(match.phases, activePhaseId)),
+    () =>
+      new Animated.Value(
+        phaseDialAngleDeg(match.phases, resolvedActivePhaseId),
+      ),
   );
   const handSpringRef = useRef<Animated.CompositeAnimation | null>(null);
 
@@ -334,8 +358,8 @@ export function MatchGrimoireScreen({
   }, []);
 
   const targetHandDeg = useMemo(
-    () => phaseDialAngleDeg(match.phases, activePhaseId),
-    [match.phases, activePhaseId],
+    () => phaseDialAngleDeg(match.phases, resolvedActivePhaseId),
+    [match.phases, resolvedActivePhaseId],
   );
 
   useEffect(() => {
@@ -388,7 +412,13 @@ export function MatchGrimoireScreen({
     return () => {
       anim.stop();
     };
-  }, [activePhaseId, drawerOffsetY, drawerOpacity, drawerSnap, reducedMotion]);
+  }, [
+    resolvedActivePhaseId,
+    drawerOffsetY,
+    drawerOpacity,
+    drawerSnap,
+    reducedMotion,
+  ]);
 
   const handRotate = handAngleAnim.interpolate({
     inputRange: [0, 360],
@@ -407,10 +437,10 @@ export function MatchGrimoireScreen({
 
   const activePhase = useMemo(() => {
     return (
-      match.phases.find((p) => p.id === activePhaseId) ??
+      match.phases.find((p) => p.id === resolvedActivePhaseId) ??
       match.phases[match.phases.length - 1]!
     );
-  }, [match.phases, activePhaseId]);
+  }, [match.phases, resolvedActivePhaseId]);
 
   const aliveStats = useMemo(() => {
     let alive = 0;
@@ -449,11 +479,13 @@ export function MatchGrimoireScreen({
     nightOrderActors.length > 0;
 
   const openSeatCard = (seatId: string) => {
+    triggerHaptic('selection');
     setExitingSeatId(null);
     setSelectedSeatId(seatId);
   };
 
   const closeSeatCard = () => {
+    triggerHaptic('selection');
     if (selectedSeatId) {
       setExitingSeatId(selectedSeatId);
     }
@@ -546,6 +578,7 @@ export function MatchGrimoireScreen({
     statusKey: 'dead' | 'poisoned' | 'drunk' | 'mad',
   ) => {
     if (!selectedPlayer) return;
+    triggerHaptic('light');
     const nextOverrides = togglePlayerStatusOverride(
       match,
       liveStatusSync,
@@ -569,6 +602,7 @@ export function MatchGrimoireScreen({
     if (!selectedPlayer || !selectedResolved) return;
 
     if (isDirectStaticSuggestion(suggestion)) {
+      triggerHaptic('light');
       const actorToken = `@#${selectedPlayer.id}`;
       const snippet =
         suggestion.action.kind === 'instant-snippet'
@@ -592,6 +626,7 @@ export function MatchGrimoireScreen({
       return;
     }
 
+    triggerHaptic('selection');
     setPendingAbility({
       actor: selectedPlayer,
       role: selectedResolved.trueRole ?? selectedResolved.mainRole ?? null,
@@ -603,6 +638,7 @@ export function MatchGrimoireScreen({
     text: string,
     meta: AbilityActionCommitMeta,
   ) => {
+    triggerHaptic('light');
     const eventId = `ev-ab-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const statusApply: StatusPatch[] | undefined =
       meta.statusApply && meta.statusApply.length > 0
@@ -634,12 +670,14 @@ export function MatchGrimoireScreen({
     ev: GameEvent,
     nextMatchOverride?: Match,
   ) => {
+    triggerHaptic('light');
     const base = nextMatchOverride ?? match;
     onChangeMatch(appendEvent(base, ev));
     setToastText('已写入本阶段日志');
   };
 
   const handleAdvancePhase = () => {
+    triggerHaptic('light');
     const next = advancePhase(match);
     onChangeMatch(next);
     const latest = next.phases[next.phases.length - 1];
@@ -650,6 +688,7 @@ export function MatchGrimoireScreen({
   };
 
   const handleStartEditLog = (ev: GameEvent) => {
+    triggerHaptic('selection');
     setEditingLogId(ev.id);
     setEditingLogDraft(ev.text ?? '');
   };
@@ -657,6 +696,7 @@ export function MatchGrimoireScreen({
   const handleSaveEditLog = (eventId: string) => {
     const clean = editingLogDraft.trim();
     if (!clean) return;
+    triggerHaptic('light');
     onChangeMatch(updateEvent(match, eventId, { text: clean }));
     setEditingLogId(null);
     setEditingLogDraft('');
@@ -670,70 +710,169 @@ export function MatchGrimoireScreen({
   ) => {
     if (dir === 'up' && currentIndex <= 0) return;
     if (dir === 'down' && currentIndex >= phaseEvents.length - 1) return;
+    triggerHaptic('selection');
     const targetIndex = dir === 'up' ? currentIndex - 1 : currentIndex + 2;
     onChangeMatch(reorderEvents(match, ev.id, activePhase.id, targetIndex));
   };
 
-  const handleDeleteLog = (ev: GameEvent, indexInPhase: number) => {
+  const scheduleUndoClear = () => {
     if (undoTimerRef.current) {
       clearTimeout(undoTimerRef.current);
     }
-    setUndoDelete({
-      event: ev,
-      phaseId: activePhase.id,
-      indexInPhase,
+    undoTimerRef.current = setTimeout(() => {
+      setUndoStack([]);
+      undoTimerRef.current = null;
+    }, UNDO_WINDOW_MS);
+  };
+
+  const handleDeleteLog = (ev: GameEvent, indexInPhase: number) => {
+    triggerHaptic('warning');
+    const now = Date.now();
+    setUndoStack((prev) => {
+      const fresh = prev.filter((item) => now - item.deletedAt < UNDO_WINDOW_MS);
+      const next = [
+        ...fresh,
+        {
+          event: ev,
+          phaseId: activePhase.id,
+          indexInPhase,
+          deletedAt: now,
+        },
+      ];
+      return next.slice(-MAX_UNDO_STACK);
     });
     setExpandedLogId(null);
     setEditingLogId(null);
     onChangeMatch(removeEvent(match, ev.id));
-
-    undoTimerRef.current = setTimeout(() => {
-      setUndoDelete(null);
-      undoTimerRef.current = null;
-    }, 5000);
+    scheduleUndoClear();
   };
 
   const handleUndoDelete = () => {
-    if (!undoDelete) return;
-    if (undoTimerRef.current) {
-      clearTimeout(undoTimerRef.current);
-      undoTimerRef.current = null;
+    if (undoStack.length === 0) return;
+    triggerHaptic('light');
+    const latest = undoStack[undoStack.length - 1]!;
+    const remaining = undoStack.slice(0, -1);
+    if (remaining.length === 0) {
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+    } else {
+      scheduleUndoClear();
     }
-    const appended = appendEvent(match, undoDelete.event);
+    const appended = appendEvent(match, latest.event);
     const restored = reorderEvents(
       appended,
-      undoDelete.event.id,
-      undoDelete.phaseId,
-      undoDelete.indexInPhase,
+      latest.event.id,
+      latest.phaseId,
+      latest.indexInPhase,
     );
     onChangeMatch(restored);
-    setUndoDelete(null);
-    setToastText('已恢复删除的日志');
+    setUndoStack(remaining);
+    setToastText(
+      remaining.length > 0
+        ? `已恢复 1 条日志（剩余 ${remaining.length} 条可恢复）`
+        : '已恢复删除的日志',
+    );
   };
 
-  // STRICTLY PRESERVED ZERO-OVERLAP GEOMETRY (half snap guarantees rx=148/ry=148, height=388, cy=182, medallionSize=32)
+  // Dynamic viewport-width round table + 13-20 player adaptive non-overlapping layout
+  const stageWidth = Math.min(Math.max(windowWidth, 340), 460);
+  const playerCount = timeline.latestPlayers.length;
+  const bottomSafePad = Math.max(insets.bottom, SPACING.md);
+
   const tableConfig = useMemo(() => {
-    if (drawerSnap === 'collapsed') {
-      return {
-        height: showNightStrip ? 492 : 528,
-        cx: 195,
-        cy: showNightStrip ? 236 : 252,
-        rx: 148,
-        ry: showNightStrip ? 164 : 176,
-        medallionSize: 36,
-        crystalSize: 116,
-      };
+    const medallionSize =
+      playerCount <= 10
+        ? 50
+        : playerCount <= 12
+          ? 46
+          : playerCount <= 15
+            ? 40
+            : 34;
+    const seatBoxWidth = playerCount >= 15 ? 54 : 64;
+    const medOuter = medallionSize + 4;
+    const labelBlockHeight = 24;
+    const cx = stageWidth / 2;
+    const maxRxOuter = Math.floor(stageWidth / 2 - seatBoxWidth / 2 - 4);
+    const crystalSize =
+      playerCount >= 16
+        ? 86
+        : playerCount >= 13
+          ? 94
+          : drawerSnap === 'collapsed'
+            ? 112
+            : showNightStrip
+              ? 104
+              : 110;
+
+    let staggerRx = 0;
+    let staggerRy = 0;
+    let rx = Math.min(maxRxOuter, Math.round(stageWidth * 0.39));
+    let ry =
+      drawerSnap === 'collapsed'
+        ? showNightStrip
+          ? 168
+          : 180
+        : showNightStrip
+          ? 144
+          : 156;
+
+    if (playerCount >= 16) {
+      staggerRx = Math.min(
+        27,
+        Math.max(
+          16,
+          Math.floor((maxRxOuter - crystalSize / 2 - seatBoxWidth / 2 - 2) / 2),
+        ),
+      );
+      staggerRy = playerCount >= 19 ? 32 : 30;
+      rx = maxRxOuter - staggerRx;
+      ry =
+        drawerSnap === 'collapsed'
+          ? playerCount >= 19
+            ? 204
+            : 188
+          : playerCount >= 19
+            ? 184
+            : 176;
+    } else if (playerCount >= 13) {
+      staggerRx = Math.min(
+        26,
+        Math.max(
+          14,
+          Math.floor((maxRxOuter - crystalSize / 2 - seatBoxWidth / 2 - 2) / 2),
+        ),
+      );
+      staggerRy = 30;
+      rx = maxRxOuter - staggerRx;
+      ry = drawerSnap === 'collapsed' ? 192 : 176;
     }
+
+    const cy = ry + staggerRy + medOuter / 2 + 8;
+    const height = Math.ceil(cy + ry + staggerRy + medOuter / 2 + labelBlockHeight + 8);
+
     return {
-      height: showNightStrip ? 356 : 388,
-      cx: 195,
-      cy: showNightStrip ? 174 : 182,
-      rx: 148,
-      ry: showNightStrip ? 138 : 148,
-      medallionSize: 32,
-      crystalSize: showNightStrip ? 106 : 112,
+      width: stageWidth,
+      height,
+      cx,
+      cy,
+      rx,
+      ry,
+      staggerRx,
+      staggerRy,
+      medallionSize,
+      seatBoxWidth,
+      crystalSize,
     };
-  }, [drawerSnap, showNightStrip]);
+  }, [drawerSnap, playerCount, showNightStrip, stageWidth]);
+
+  const maxHalfStageHeight = Math.min(
+    Math.max(Math.round(windowHeight * 0.52), 360),
+    460,
+  );
+  const stageNeedsScroll =
+    drawerSnap === 'half' && tableConfig.height > maxHalfStageHeight;
 
   // 36 crisp charcoal radial compass graduations along the orbital ellipse
   const dialGraduations = useMemo(() => {
@@ -769,16 +908,369 @@ export function MatchGrimoireScreen({
       selectedTruthHint &&
       selectedTruthHint.interferenceWarnings.length > 0,
   );
+  const oddStaggerSeam = 2 * Math.max(1, Math.round(playerCount / 8));
+
+  const renderRoundTableCanvas = () => (
+    <View
+      style={[
+        styles.tableStage,
+        { width: tableConfig.width, height: tableConfig.height },
+      ]}
+      testID="grimoire-round-table"
+    >
+      {/* Pure Marble Architectural Round-Table Stage: Concentric Rings, 36 Charcoal Compass Ticks, Klein Blue Crosshair & Rim Notch */}
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Svg
+          width={tableConfig.width}
+          height={tableConfig.height}
+          viewBox={`0 0 ${tableConfig.width} ${tableConfig.height}`}
+          fill="none"
+        >
+          {/* Concentric orbital rings */}
+          <Ellipse
+            cx={tableConfig.cx}
+            cy={tableConfig.cy}
+            rx={tableConfig.rx + tableConfig.staggerRx + 14}
+            ry={tableConfig.ry + tableConfig.staggerRy + 12}
+            stroke={COLORS.hairline}
+            strokeWidth={0.8}
+          />
+          <Ellipse
+            cx={tableConfig.cx}
+            cy={tableConfig.cy}
+            rx={tableConfig.rx}
+            ry={tableConfig.ry}
+            stroke={COLORS.ink}
+            strokeWidth={1.05}
+          />
+          <Ellipse
+            cx={tableConfig.cx}
+            cy={tableConfig.cy}
+            rx={Math.max(40, tableConfig.rx - 44)}
+            ry={Math.max(40, tableConfig.ry - 40)}
+            stroke={COLORS.hairline}
+            strokeWidth={0.8}
+          />
+
+          {/* Ultra-fine Klein Blue horizontal calibration datum & meridian crosshair */}
+          <Line
+            x1={Math.max(4, tableConfig.cx - tableConfig.rx - tableConfig.staggerRx - 16)}
+            y1={tableConfig.cy}
+            x2={Math.min(
+              tableConfig.width - 4,
+              tableConfig.cx + tableConfig.rx + tableConfig.staggerRx + 16,
+            )}
+            y2={tableConfig.cy}
+            stroke={COLORS.klein}
+            strokeWidth={0.85}
+            strokeOpacity={0.55}
+          />
+          <Line
+            x1={tableConfig.cx}
+            y1={Math.max(4, tableConfig.cy - tableConfig.ry - tableConfig.staggerRy - 12)}
+            x2={tableConfig.cx}
+            y2={Math.min(
+              tableConfig.height - 4,
+              tableConfig.cy + tableConfig.ry + tableConfig.staggerRy + 12,
+            )}
+            stroke={COLORS.klein}
+            strokeWidth={0.65}
+            strokeOpacity={0.32}
+          />
+
+          {/* 36 crisp charcoal radial compass graduations */}
+          {dialGraduations.map((tick) => (
+            <Line
+              key={tick.idx}
+              x1={tick.x1}
+              y1={tick.y1}
+              x2={tick.x2}
+              y2={tick.y2}
+              stroke={COLORS.ink}
+              strokeWidth={
+                tick.isCardinal ? 1.35 : tick.isMajor ? 1.0 : 0.65
+              }
+              strokeOpacity={
+                tick.isCardinal ? 0.95 : tick.isMajor ? 0.72 : 0.36
+              }
+            />
+          ))}
+
+          {/* 12 o'clock Klein Blue outer rim pointer notch */}
+          <Polygon
+            points={`${tableConfig.cx},${tableConfig.cy - tableConfig.ry - 11.5} ${tableConfig.cx + 4},${tableConfig.cy - tableConfig.ry - 18.5} ${tableConfig.cx - 4},${tableConfig.cy - tableConfig.ry - 18.5}`}
+            fill={COLORS.klein}
+          />
+        </Svg>
+      </View>
+
+      {/* Center Architectural White-Marble Disc (Script Name + Compact LunarPhaseStrip + Damped Mechanical Pointer) */}
+      <View
+        style={[
+          styles.centerDial,
+          {
+            width: tableConfig.crystalSize,
+            height: tableConfig.crystalSize,
+            borderRadius: crystalHalf,
+            left: tableConfig.cx - crystalHalf,
+            top: tableConfig.cy - crystalHalf,
+          },
+        ]}
+      >
+        {/* Mechanical damped peripheral bezel pointer strictly centered at (crystalHalf, crystalHalf) */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.centerDialHandLayer,
+            {
+              width: tableConfig.crystalSize,
+              height: tableConfig.crystalSize,
+              transform: [{ rotate: handRotate }],
+            },
+          ]}
+        >
+          <Svg
+            width={tableConfig.crystalSize}
+            height={tableConfig.crystalSize}
+            viewBox={`0 0 ${tableConfig.crystalSize} ${tableConfig.crystalSize}`}
+            fill="none"
+          >
+            <Circle
+              cx={crystalHalf}
+              cy={crystalHalf}
+              r={crystalHalf - 5.5}
+              stroke={COLORS.hairline}
+              strokeWidth={0.75}
+            />
+            <Polygon
+              points={`${crystalHalf},2.6 ${crystalHalf + 3.2},9.4 ${crystalHalf - 3.2},9.4`}
+              fill={COLORS.klein}
+            />
+            <Line
+              x1={crystalHalf}
+              y1={9.4}
+              x2={crystalHalf}
+              y2={13.2}
+              stroke={COLORS.ink}
+              strokeWidth={1.1}
+            />
+            <Circle
+              cx={crystalHalf}
+              cy={tableConfig.crystalSize - 5.5}
+              r={1.4}
+              fill={COLORS.ink}
+              fillOpacity={0.55}
+            />
+          </Svg>
+        </Animated.View>
+
+        <Text style={styles.crystalScript} numberOfLines={1}>
+          {scriptName}
+        </Text>
+
+        <LunarPhaseStrip
+          size={7}
+          gap={4}
+          activeIndex={activeLunarIndex}
+          color={COLORS.ink}
+          activeColor={COLORS.klein}
+        />
+
+        <Pressable
+          testID="perspective-toggle"
+          accessibilityRole="button"
+          accessibilityLabel={
+            isBlind ? '切换为上帝视角' : '切换为盲视模式'
+          }
+          hitSlop={HIT_SLOP_MD}
+          onPress={() => {
+            triggerHaptic('selection');
+            setIsBlind((prev) => !prev);
+          }}
+          style={({ pressed }) => [
+            styles.perspectiveToggle,
+            isBlind ? styles.perspectiveToggleBlind : null,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          {isBlind ? (
+            <EyeOff size={10} strokeWidth={1.6} color={COLORS.crimson} />
+          ) : (
+            <Eye size={10} strokeWidth={1.6} color={COLORS.klein} />
+          )}
+          <Text
+            style={[
+              styles.perspectiveText,
+              isBlind ? styles.perspectiveTextBlind : null,
+            ]}
+          >
+            {isBlind ? '盲视' : '上帝视角'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Adaptive Untinted Circular RoleMedallion Hour Markers (5-20 seats zero-overlap) */}
+      {timeline.latestPlayers.map((player, index) => {
+        const total = Math.max(timeline.latestPlayers.length, 1);
+        const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
+        let radialSign = 0;
+        if (total >= 13) {
+          if (total % 2 === 1) {
+            radialSign =
+              index <= oddStaggerSeam
+                ? index % 2 === 0
+                  ? 1
+                  : -1
+                : (index + 1) % 2 === 0
+                  ? 1
+                  : -1;
+          } else {
+            radialSign = index % 2 === 0 ? 1 : -1;
+          }
+        }
+        const seatX =
+          tableConfig.cx +
+          Math.cos(angle) * (tableConfig.rx + radialSign * tableConfig.staggerRx);
+        const seatY =
+          tableConfig.cy +
+          Math.sin(angle) * (tableConfig.ry + radialSign * tableConfig.staggerRy);
+        const resolved = resolveSeatRoles(player, match.script.roles, 'zh-CN');
+        const live = liveStatusSync.byPlayerId.get(player.id);
+        const isSelected = selectedSeatId === player.id;
+        const seatRankInfo = nightPlan.tableRanks.byPlayerId.get(player.id);
+        const nightRank =
+          !isBlind && nightKind === 'first'
+            ? seatRankInfo?.firstNightRank
+            : !isBlind && nightKind === 'other'
+              ? seatRankInfo?.otherNightRank
+              : undefined;
+
+        const boxWidth = tableConfig.seatBoxWidth;
+        const medallionHalf =
+          (tableConfig.medallionSize + (isSelected ? 6 : 4)) / 2;
+
+        return (
+          <Pressable
+            key={player.id}
+            testID={`seat-node-${player.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${player.seatIndex + 1}号 ${player.name}`}
+            hitSlop={HIT_SLOP_SM}
+            onPress={() => openSeatCard(player.id)}
+            style={({ pressed }) => [
+              styles.seatNode,
+              {
+                width: boxWidth,
+                left: seatX - boxWidth / 2,
+                top: seatY - medallionHalf,
+              },
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <View style={styles.medallionAnchor}>
+              <RoleMedallion
+                size={tableConfig.medallionSize}
+                seatNumber={player.seatIndex + 1}
+                roleName={isBlind ? '？' : (resolved.mainRole?.name ?? '未知')}
+                faction={isBlind ? undefined : resolved.mainRole?.faction}
+                imageUrl={isBlind ? undefined : resolved.mainRole?.imageUrl}
+                overrideRoleName={
+                  isBlind ? undefined : resolved.overrideRole?.name
+                }
+                overrideImageUrl={
+                  isBlind ? undefined : resolved.overrideRole?.imageUrl
+                }
+                overrideFaction={
+                  isBlind ? undefined : resolved.overrideRole?.faction
+                }
+                nightRank={nightRank}
+                nightKind={nightKind ?? undefined}
+                onDarkDial={false}
+                selected={isSelected}
+                dead={Boolean(live?.dead)}
+              />
+
+              {!isBlind &&
+              live &&
+              (live.conditions.length > 0 || live.customStatuses.length > 0) ? (
+                <View pointerEvents="none" style={styles.conditionDotsBadge}>
+                  {live.conditions.map((cond) => (
+                    <View
+                      key={cond}
+                      style={[
+                        styles.conditionDot,
+                        {
+                          backgroundColor:
+                            cond === 'poisoned'
+                              ? COLORS.poisoned
+                              : cond === 'drunk'
+                                ? COLORS.drunk
+                                : COLORS.loric,
+                        },
+                      ]}
+                    />
+                  ))}
+                  {live.customStatuses.length > 0 ? (
+                    <View
+                      style={[
+                        styles.conditionDot,
+                        { backgroundColor: COLORS.klein },
+                      ]}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.seatNickname,
+                live?.dead ? styles.seatTextDead : null,
+              ]}
+            >
+              {player.name}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.seatRoleName,
+                {
+                  color: isBlind
+                    ? COLORS.inkMuted
+                    : getFactionColor(resolved.trueRole?.faction),
+                },
+                live?.dead ? styles.seatTextDead : null,
+              ]}
+            >
+              {isBlind
+                ? '身份隐藏'
+                : resolved.overrideRole
+                  ? `${resolved.mainRole?.name ?? ''}·${resolved.overrideRole.name}`
+                  : (resolved.mainRole?.name ?? '未指派')}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 
   return (
-    <View testID={testID} style={styles.root}>
+    <KeyboardAvoidingView
+      testID={testID}
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       {/* Compact Quiet Top Bar */}
       <View style={styles.topBar}>
         <Pressable
           testID="editor-back-btn"
           accessibilityRole="button"
           accessibilityLabel="返回手札"
-          onPress={onBack}
+          onPress={() => {
+            triggerHaptic('selection');
+            onBack();
+          }}
           style={({ pressed }) => [
             styles.backBtn,
             pressed ? styles.pressed : null,
@@ -802,6 +1294,7 @@ export function MatchGrimoireScreen({
             accessibilityRole="button"
             accessibilityLabel="回放"
             onPress={() => {
+              triggerHaptic('selection');
               if (onOpenReplay) {
                 onOpenReplay();
               } else {
@@ -813,7 +1306,7 @@ export function MatchGrimoireScreen({
               pressed ? styles.pressed : null,
             ]}
           >
-            <Play size={12} strokeWidth={1.6} color={COLORS.silver} />
+            <Play size={14} strokeWidth={1.6} color={COLORS.silver} />
             <Text style={styles.topActionText}>回放</Text>
           </Pressable>
           <View style={styles.topActionSep} />
@@ -822,6 +1315,7 @@ export function MatchGrimoireScreen({
             accessibilityRole="button"
             accessibilityLabel="导出"
             onPress={() => {
+              triggerHaptic('selection');
               if (onOpenExport) {
                 onOpenExport();
               } else {
@@ -833,7 +1327,7 @@ export function MatchGrimoireScreen({
               pressed ? styles.pressed : null,
             ]}
           >
-            <Download size={12} strokeWidth={1.6} color={COLORS.silver} />
+            <Download size={14} strokeWidth={1.6} color={COLORS.silver} />
             <Text style={styles.topActionText}>导出</Text>
           </Pressable>
         </View>
@@ -851,6 +1345,7 @@ export function MatchGrimoireScreen({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             style={styles.nightOrderScrollView}
             contentContainerStyle={styles.nightOrderScroll}
           >
@@ -865,11 +1360,13 @@ export function MatchGrimoireScreen({
                   key={actor.slotKey}
                   testID={`night-order-chip-${actor.player.id}`}
                   accessibilityRole="button"
+                  hitSlop={HIT_SLOP_SM}
                   onPress={() => openSeatCard(actor.player.id)}
-                  style={[
+                  style={({ pressed }) => [
                     styles.nightTrackItem,
                     isSelected ? styles.nightTrackItemSelected : null,
                     live?.dead ? styles.nightChipDead : null,
+                    pressed ? styles.pressed : null,
                   ]}
                 >
                   <View
@@ -915,6 +1412,7 @@ export function MatchGrimoireScreen({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.compactSeatRibbonContent}
           >
             {timeline.latestPlayers.map((player) => {
@@ -929,8 +1427,12 @@ export function MatchGrimoireScreen({
                 <Pressable
                   key={player.id}
                   testID={`seat-node-${player.id}`}
+                  hitSlop={HIT_SLOP_SM}
                   onPress={() => openSeatCard(player.id)}
-                  style={styles.ribbonSeatItem}
+                  style={({ pressed }) => [
+                    styles.ribbonSeatItem,
+                    pressed ? styles.pressed : null,
+                  ]}
                 >
                   <RoleMedallion
                     size={36}
@@ -961,322 +1463,21 @@ export function MatchGrimoireScreen({
             })}
           </ScrollView>
         </View>
-      ) : (
-        <View
-          style={[styles.tableStage, { height: tableConfig.height }]}
-          testID="grimoire-round-table"
+      ) : stageNeedsScroll ? (
+        <ScrollView
+          style={{ maxHeight: maxHalfStageHeight }}
+          contentContainerStyle={styles.tableScrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* Pure Marble Architectural Round-Table Stage: Concentric Rings, 36 Charcoal Compass Ticks, Klein Blue Crosshair & Rim Notch */}
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <Svg
-              width={390}
-              height={tableConfig.height}
-              viewBox={`0 0 390 ${tableConfig.height}`}
-              fill="none"
-            >
-              {/* Concentric orbital rings */}
-              <Ellipse
-                cx={tableConfig.cx}
-                cy={tableConfig.cy}
-                rx={tableConfig.rx + 15}
-                ry={tableConfig.ry + 13}
-                stroke={COLORS.hairline}
-                strokeWidth={0.8}
-              />
-              <Ellipse
-                cx={tableConfig.cx}
-                cy={tableConfig.cy}
-                rx={tableConfig.rx}
-                ry={tableConfig.ry}
-                stroke={COLORS.ink}
-                strokeWidth={1.05}
-              />
-              <Ellipse
-                cx={tableConfig.cx}
-                cy={tableConfig.cy}
-                rx={tableConfig.rx - 44}
-                ry={tableConfig.ry - 40}
-                stroke={COLORS.hairline}
-                strokeWidth={0.8}
-              />
-
-              {/* Ultra-fine Klein Blue horizontal calibration datum & meridian crosshair */}
-              <Line
-                x1={tableConfig.cx - tableConfig.rx - 18}
-                y1={tableConfig.cy}
-                x2={tableConfig.cx + tableConfig.rx + 18}
-                y2={tableConfig.cy}
-                stroke={COLORS.klein}
-                strokeWidth={0.85}
-                strokeOpacity={0.55}
-              />
-              <Line
-                x1={tableConfig.cx}
-                y1={tableConfig.cy - tableConfig.ry - 14}
-                x2={tableConfig.cx}
-                y2={tableConfig.cy + tableConfig.ry + 14}
-                stroke={COLORS.klein}
-                strokeWidth={0.65}
-                strokeOpacity={0.32}
-              />
-
-              {/* 36 crisp charcoal radial compass graduations */}
-              {dialGraduations.map((tick) => (
-                <Line
-                  key={tick.idx}
-                  x1={tick.x1}
-                  y1={tick.y1}
-                  x2={tick.x2}
-                  y2={tick.y2}
-                  stroke={COLORS.ink}
-                  strokeWidth={
-                    tick.isCardinal ? 1.35 : tick.isMajor ? 1.0 : 0.65
-                  }
-                  strokeOpacity={
-                    tick.isCardinal ? 0.95 : tick.isMajor ? 0.72 : 0.36
-                  }
-                />
-              ))}
-
-              {/* 12 o'clock Klein Blue outer rim pointer notch */}
-              <Polygon
-                points={`${tableConfig.cx},${tableConfig.cy - tableConfig.ry - 11.5} ${tableConfig.cx + 4},${tableConfig.cy - tableConfig.ry - 18.5} ${tableConfig.cx - 4},${tableConfig.cy - tableConfig.ry - 18.5}`}
-                fill={COLORS.klein}
-              />
-            </Svg>
-          </View>
-
-          {/* Center Architectural White-Marble Disc (Script Name + Compact LunarPhaseStrip + Damped Mechanical Pointer) */}
-          <View
-            style={[
-              styles.centerDial,
-              {
-                width: tableConfig.crystalSize,
-                height: tableConfig.crystalSize,
-                borderRadius: crystalHalf,
-                left: tableConfig.cx - crystalHalf,
-                top: tableConfig.cy - crystalHalf,
-              },
-            ]}
-          >
-            {/* Mechanical damped peripheral bezel pointer strictly centered at (crystalHalf, crystalHalf) */}
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.centerDialHandLayer,
-                {
-                  width: tableConfig.crystalSize,
-                  height: tableConfig.crystalSize,
-                  transform: [{ rotate: handRotate }],
-                },
-              ]}
-            >
-              <Svg
-                width={tableConfig.crystalSize}
-                height={tableConfig.crystalSize}
-                viewBox={`0 0 ${tableConfig.crystalSize} ${tableConfig.crystalSize}`}
-                fill="none"
-              >
-                <Circle
-                  cx={crystalHalf}
-                  cy={crystalHalf}
-                  r={crystalHalf - 5.5}
-                  stroke={COLORS.hairline}
-                  strokeWidth={0.75}
-                />
-                <Polygon
-                  points={`${crystalHalf},2.6 ${crystalHalf + 3.2},9.4 ${crystalHalf - 3.2},9.4`}
-                  fill={COLORS.klein}
-                />
-                <Line
-                  x1={crystalHalf}
-                  y1={9.4}
-                  x2={crystalHalf}
-                  y2={13.2}
-                  stroke={COLORS.ink}
-                  strokeWidth={1.1}
-                />
-                <Circle
-                  cx={crystalHalf}
-                  cy={tableConfig.crystalSize - 5.5}
-                  r={1.4}
-                  fill={COLORS.ink}
-                  fillOpacity={0.55}
-                />
-              </Svg>
-            </Animated.View>
-
-            <Text style={styles.crystalScript} numberOfLines={1}>
-              {scriptName}
-            </Text>
-
-            <LunarPhaseStrip
-              size={7}
-              gap={3}
-              activeIndex={activeLunarIndex}
-              color={COLORS.ink}
-              activeColor={COLORS.klein}
-            />
-
-            <Pressable
-              testID="perspective-toggle"
-              accessibilityRole="button"
-              accessibilityLabel={
-                isBlind ? '切换为上帝视角' : '切换为盲视模式'
-              }
-              onPress={() => setIsBlind((prev) => !prev)}
-              style={({ pressed }) => [
-                styles.perspectiveToggle,
-                isBlind ? styles.perspectiveToggleBlind : null,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              {isBlind ? (
-                <EyeOff
-                  size={10}
-                  strokeWidth={1.6}
-                  color={COLORS.crimson}
-                />
-              ) : (
-                <Eye size={10} strokeWidth={1.6} color={COLORS.klein} />
-              )}
-              <Text
-                style={[
-                  styles.perspectiveText,
-                  isBlind ? styles.perspectiveTextBlind : null,
-                ]}
-              >
-                {isBlind ? '盲视' : '上帝视角'}
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* 12 Untinted Circular RoleMedallion Hour Markers */}
-          {timeline.latestPlayers.map((player, index) => {
-            const total = Math.max(timeline.latestPlayers.length, 1);
-            const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
-            const seatX = tableConfig.cx + Math.cos(angle) * tableConfig.rx;
-            const seatY = tableConfig.cy + Math.sin(angle) * tableConfig.ry;
-            const resolved = resolveSeatRoles(
-              player,
-              match.script.roles,
-              'zh-CN',
-            );
-            const live = liveStatusSync.byPlayerId.get(player.id);
-            const isSelected = selectedSeatId === player.id;
-            const seatRankInfo = nightPlan.tableRanks.byPlayerId.get(player.id);
-            const nightRank =
-              !isBlind && nightKind === 'first'
-                ? seatRankInfo?.firstNightRank
-                : !isBlind && nightKind === 'other'
-                  ? seatRankInfo?.otherNightRank
-                  : undefined;
-
-            const boxWidth = 64;
-            const medallionHalf =
-              (tableConfig.medallionSize + (isSelected ? 6 : 4)) / 2;
-
-            return (
-              <Pressable
-                key={player.id}
-                testID={`seat-node-${player.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${player.seatIndex + 1}号 ${player.name}`}
-                onPress={() => openSeatCard(player.id)}
-                style={[
-                  styles.seatNode,
-                  {
-                    width: boxWidth,
-                    left: seatX - boxWidth / 2,
-                    top: seatY - medallionHalf,
-                  },
-                ]}
-              >
-                <View style={styles.medallionAnchor}>
-                  <RoleMedallion
-                    size={tableConfig.medallionSize}
-                    seatNumber={player.seatIndex + 1}
-                    roleName={
-                      isBlind ? '？' : (resolved.mainRole?.name ?? '未知')
-                    }
-                    faction={isBlind ? undefined : resolved.mainRole?.faction}
-                    imageUrl={isBlind ? undefined : resolved.mainRole?.imageUrl}
-                    overrideRoleName={
-                      isBlind ? undefined : resolved.overrideRole?.name
-                    }
-                    overrideImageUrl={
-                      isBlind ? undefined : resolved.overrideRole?.imageUrl
-                    }
-                    overrideFaction={
-                      isBlind ? undefined : resolved.overrideRole?.faction
-                    }
-                    nightRank={nightRank}
-                    nightKind={nightKind ?? undefined}
-                    onDarkDial={false}
-                    selected={isSelected}
-                    dead={Boolean(live?.dead)}
-                  />
-
-                  {!isBlind && live && live.conditions.length > 0 ? (
-                    <View
-                      pointerEvents="none"
-                      style={styles.conditionDotsBadge}
-                    >
-                      {live.conditions.map((cond) => (
-                        <View
-                          key={cond}
-                          style={[
-                            styles.conditionDot,
-                            {
-                              backgroundColor:
-                                cond === 'poisoned'
-                                  ? COLORS.poisoned
-                                  : cond === 'drunk'
-                                    ? COLORS.drunk
-                                    : COLORS.loric,
-                            },
-                          ]}
-                        />
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.seatNickname,
-                    live?.dead ? styles.seatTextDead : null,
-                  ]}
-                >
-                  {player.name}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.seatRoleName,
-                    {
-                      color: isBlind
-                        ? COLORS.inkMuted
-                        : getFactionColor(resolved.trueRole?.faction),
-                    },
-                    live?.dead ? styles.seatTextDead : null,
-                  ]}
-                >
-                  {isBlind
-                    ? '身份隐藏'
-                    : resolved.overrideRole
-                      ? `${resolved.mainRole?.name ?? ''}·${resolved.overrideRole.name}`
-                      : (resolved.mainRole?.name ?? '未指派')}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+          {renderRoundTableCanvas()}
+        </ScrollView>
+      ) : (
+        renderRoundTableCanvas()
       )}
 
       {/* Subtle Floating Toast Feedback */}
-      {toastText && !undoDelete ? (
+      {toastText && undoStack.length === 0 ? (
         <View style={styles.toastBar}>
           <Text style={styles.toastText} numberOfLines={1}>
             {toastText}
@@ -1284,26 +1485,43 @@ export function MatchGrimoireScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭提示"
-            onPress={() => setToastText(null)}
+            hitSlop={HIT_SLOP_MD}
+            onPress={() => {
+              triggerHaptic('selection');
+              setToastText(null);
+            }}
+            style={({ pressed }) => [
+              styles.toastCloseBtn,
+              pressed ? styles.pressed : null,
+            ]}
           >
-            <X size={12} color={COLORS.silver} />
+            <X size={14} strokeWidth={1.6} color={COLORS.silver} />
           </Pressable>
         </View>
       ) : null}
 
-      {/* 5-Second Undo Delete Floating Bar */}
-      {undoDelete ? (
-        <View testID="undo-delete-toast" style={styles.undoToastBar}>
+      {/* 6-Second Multi-Item Undo Delete Floating Bar */}
+      {undoStack.length > 0 ? (
+        <View
+          testID="undo-delete-toast"
+          style={[styles.undoToastBar, { bottom: bottomSafePad + SPACING.xs }]}
+        >
           <Text style={styles.undoToastText} numberOfLines={1}>
-            已删除 1 条日志（5 秒内可恢复）
+            {undoStack.length > 1
+              ? `已删除 ${undoStack.length} 条日志（6 秒内可逐条恢复）`
+              : '已删除 1 条日志（6 秒内可恢复）'}
           </Text>
           <Pressable
             testID="undo-delete-btn"
             accessibilityRole="button"
+            hitSlop={HIT_SLOP_SM}
             onPress={handleUndoDelete}
-            style={styles.undoRestoreBtn}
+            style={({ pressed }) => [
+              styles.undoRestoreBtn,
+              pressed ? styles.pressed : null,
+            ]}
           >
-            <RotateCcw size={12} color="#FFFFFF" />
+            <RotateCcw size={14} strokeWidth={1.6} color="#FFFFFF" />
             <Text style={styles.undoRestoreText}>恢复</Text>
           </Pressable>
         </View>
@@ -1314,7 +1532,9 @@ export function MatchGrimoireScreen({
         testID="grimoire-bottom-drawer"
         style={[
           styles.drawerShell,
-          drawerSnap === 'collapsed' ? styles.drawerCollapsed : styles.drawerFlex,
+          drawerSnap === 'collapsed'
+            ? [styles.drawerCollapsed, { paddingBottom: bottomSafePad }]
+            : styles.drawerFlex,
         ]}
       >
         <View style={styles.drawerHeader}>
@@ -1336,10 +1556,15 @@ export function MatchGrimoireScreen({
                     testID={`drawer-snap-${snap.id}`}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    onPress={() => setDrawerSnap(snap.id)}
-                    style={[
+                    hitSlop={HIT_SLOP_SM}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setDrawerSnap(snap.id);
+                    }}
+                    style={({ pressed }) => [
                       styles.snapBtn,
                       active ? styles.snapBtnActive : null,
+                      pressed ? styles.pressed : null,
                     ]}
                   >
                     <Text
@@ -1356,7 +1581,7 @@ export function MatchGrimoireScreen({
             </View>
 
             <View style={styles.eventCountWrap} testID="event-count-badge">
-              <ScrollText size={12} strokeWidth={1.6} color={COLORS.silver} />
+              <ScrollText size={14} strokeWidth={1.6} color={COLORS.silver} />
               <Text style={styles.eventCountText}>共 {match.events.length} 条</Text>
             </View>
           </View>
@@ -1365,6 +1590,7 @@ export function MatchGrimoireScreen({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.phaseChipsRow}
           >
             {match.phases.map((phase) => {
@@ -1375,21 +1601,26 @@ export function MatchGrimoireScreen({
                   testID={`phase-chip-${phase.id}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  onPress={() => setActivePhaseId(phase.id)}
-                  style={[
+                  hitSlop={HIT_SLOP_SM}
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setActivePhaseId(phase.id);
+                  }}
+                  style={({ pressed }) => [
                     styles.phaseChip,
                     active ? styles.phaseChipActive : null,
+                    pressed ? styles.pressed : null,
                   ]}
                 >
                   {phase.kind === 'night' ? (
                     <Moon
-                      size={11}
+                      size={12}
                       strokeWidth={1.6}
                       color={active ? COLORS.klein : COLORS.inkSecondary}
                     />
                   ) : phase.kind === 'day' ? (
                     <Sun
-                      size={11}
+                      size={12}
                       strokeWidth={1.6}
                       color={active ? COLORS.klein : COLORS.inkSecondary}
                     />
@@ -1412,27 +1643,33 @@ export function MatchGrimoireScreen({
             <Pressable
               testID="thumb-storyteller-btn"
               accessibilityRole="button"
-              onPress={() => setStorytellerSheetOpen(true)}
+              onPress={() => {
+                triggerHaptic('light');
+                setStorytellerSheetOpen(true);
+              }}
               style={({ pressed }) => [
                 styles.thumbBtn,
                 pressed ? styles.pressed : null,
               ]}
             >
-              <BookOpen size={13} strokeWidth={1.6} color={COLORS.silver} />
+              <BookOpen size={14} strokeWidth={1.6} color={COLORS.silver} />
               <Text style={styles.thumbBtnText}>说书人</Text>
             </Pressable>
 
             <Pressable
               testID="thumb-add-note-btn"
               accessibilityRole="button"
-              onPress={() => setQuickLogOpen(true)}
+              onPress={() => {
+                triggerHaptic('light');
+                setQuickLogOpen(true);
+              }}
               style={({ pressed }) => [
                 styles.thumbBtn,
                 styles.thumbBtnPrimary,
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Plus size={13} strokeWidth={1.8} color="#FFFFFF" />
+              <Plus size={14} strokeWidth={1.6} color="#FFFFFF" />
               <Text style={styles.thumbBtnTextPrimary}>记一笔</Text>
             </Pressable>
 
@@ -1445,7 +1682,7 @@ export function MatchGrimoireScreen({
                 pressed ? styles.pressed : null,
               ]}
             >
-              <FastForward size={13} strokeWidth={1.6} color={COLORS.silver} />
+              <FastForward size={14} strokeWidth={1.6} color={COLORS.silver} />
               <Text style={styles.thumbBtnText}>下一阶段</Text>
             </Pressable>
           </View>
@@ -1464,8 +1701,12 @@ export function MatchGrimoireScreen({
           >
             <ScrollView
               style={styles.logScroll}
-              contentContainerStyle={styles.logScrollContent}
+              contentContainerStyle={[
+                styles.logScrollContent,
+                { paddingBottom: bottomSafePad + SPACING.xl },
+              ]}
               showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
               {phaseEvents.length === 0 ? (
                 <View style={styles.emptyLogWrap}>
@@ -1495,11 +1736,15 @@ export function MatchGrimoireScreen({
                         testID={`log-row-${ev.id}`}
                         onPress={() => {
                           if (isEditing) return;
+                          triggerHaptic('selection');
                           setExpandedLogId((prev) =>
                             prev === ev.id ? null : ev.id,
                           );
                         }}
-                        style={styles.logTouchBox}
+                        style={({ pressed }) => [
+                          styles.logTouchBox,
+                          pressed && !isEditing ? styles.pressed : null,
+                        ]}
                       >
                         <View style={styles.logMetaRow}>
                           <Text style={styles.logSeq}>
@@ -1510,7 +1755,7 @@ export function MatchGrimoireScreen({
                           </Text>
                           {isDeath ? (
                             <Skull
-                              size={11}
+                              size={12}
                               strokeWidth={1.6}
                               color={COLORS.crimson}
                             />
@@ -1529,17 +1774,26 @@ export function MatchGrimoireScreen({
                             <View style={styles.inlineEditBtns}>
                               <Pressable
                                 testID={`log-edit-save-${ev.id}`}
+                                hitSlop={HIT_SLOP_SM}
                                 onPress={() => handleSaveEditLog(ev.id)}
-                                style={styles.inlineSaveBtn}
+                                style={({ pressed }) => [
+                                  styles.inlineSaveBtn,
+                                  pressed ? styles.pressed : null,
+                                ]}
                               >
                                 <Text style={styles.inlineSaveText}>保存</Text>
                               </Pressable>
                               <Pressable
+                                hitSlop={HIT_SLOP_SM}
                                 onPress={() => {
+                                  triggerHaptic('selection');
                                   setEditingLogId(null);
                                   setEditingLogDraft('');
                                 }}
-                                style={styles.inlineCancelBtn}
+                                style={({ pressed }) => [
+                                  styles.inlineCancelBtn,
+                                  pressed ? styles.pressed : null,
+                                ]}
                               >
                                 <Text style={styles.inlineCancelText}>取消</Text>
                               </Pressable>
@@ -1563,47 +1817,78 @@ export function MatchGrimoireScreen({
                         >
                           <Pressable
                             testID={`log-edit-${ev.id}`}
+                            hitSlop={HIT_SLOP_SM}
                             onPress={() => handleStartEditLog(ev)}
-                            style={styles.logActionPill}
+                            style={({ pressed }) => [
+                              styles.logActionPill,
+                              pressed ? styles.pressed : null,
+                            ]}
                           >
-                            <Edit3 size={11} color={COLORS.silver} />
+                            <Edit3
+                              size={12}
+                              strokeWidth={1.6}
+                              color={COLORS.silver}
+                            />
                             <Text style={styles.logActionText}>编辑</Text>
                           </Pressable>
 
                           <Pressable
                             testID={`log-move-up-${ev.id}`}
                             disabled={idx === 0}
+                            hitSlop={HIT_SLOP_SM}
                             onPress={() => handleMoveLog(ev, idx, 'up')}
-                            style={[
+                            style={({ pressed }) => [
                               styles.logActionPill,
                               idx === 0 ? styles.logActionDisabled : null,
+                              pressed && idx !== 0 ? styles.pressed : null,
                             ]}
                           >
-                            <ArrowUp size={11} color={COLORS.silver} />
+                            <ArrowUp
+                              size={12}
+                              strokeWidth={1.6}
+                              color={COLORS.silver}
+                            />
                             <Text style={styles.logActionText}>上移</Text>
                           </Pressable>
 
                           <Pressable
                             testID={`log-move-down-${ev.id}`}
                             disabled={idx === phaseEvents.length - 1}
+                            hitSlop={HIT_SLOP_SM}
                             onPress={() => handleMoveLog(ev, idx, 'down')}
-                            style={[
+                            style={({ pressed }) => [
                               styles.logActionPill,
                               idx === phaseEvents.length - 1
                                 ? styles.logActionDisabled
                                 : null,
+                              pressed && idx !== phaseEvents.length - 1
+                                ? styles.pressed
+                                : null,
                             ]}
                           >
-                            <ArrowDown size={11} color={COLORS.silver} />
+                            <ArrowDown
+                              size={12}
+                              strokeWidth={1.6}
+                              color={COLORS.silver}
+                            />
                             <Text style={styles.logActionText}>下移</Text>
                           </Pressable>
 
                           <Pressable
                             testID={`log-delete-${ev.id}`}
+                            hitSlop={HIT_SLOP_SM}
                             onPress={() => handleDeleteLog(ev, idx)}
-                            style={[styles.logActionPill, styles.logDeletePill]}
+                            style={({ pressed }) => [
+                              styles.logActionPill,
+                              styles.logDeletePill,
+                              pressed ? styles.pressed : null,
+                            ]}
                           >
-                            <Trash2 size={11} color={COLORS.crimson} />
+                            <Trash2
+                              size={12}
+                              strokeWidth={1.6}
+                              color={COLORS.crimson}
+                            />
                             <Text style={styles.logDeleteText}>删除</Text>
                           </Pressable>
                         </View>
@@ -1684,7 +1969,10 @@ export function MatchGrimoireScreen({
                   testID="tarot-seat-manage-btn"
                   accessibilityRole="button"
                   accessibilityLabel="调整座位与角色"
-                  onPress={() => setSeatManageTargetId(selectedPlayer.id)}
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setSeatManageTargetId(selectedPlayer.id);
+                  }}
                   style={({ pressed }) => [
                     styles.tarotAdjustTextBtn,
                     pressed ? styles.pressed : null,
@@ -1703,15 +1991,19 @@ export function MatchGrimoireScreen({
                     pressed ? styles.pressed : null,
                   ]}
                 >
-                  <X size={17} strokeWidth={1.6} color={COLORS.silver} />
+                  <X size={18} strokeWidth={1.6} color={COLORS.silver} />
                 </Pressable>
               </View>
             </View>
 
             <ScrollView
               style={styles.tarotCardScroll}
-              contentContainerStyle={styles.tarotCardScrollContent}
+              contentContainerStyle={[
+                styles.tarotCardScrollContent,
+                { paddingBottom: bottomSafePad + SPACING.md },
+              ]}
               showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
               {/* Quiet Left-Hairline Grimoire Truth & Interference Block */}
               <View
@@ -1791,6 +2083,29 @@ export function MatchGrimoireScreen({
                   );
                 })}
               </View>
+
+              {/* Active Reminder Tokens Strip (when attached) */}
+              {!isBlind &&
+              selectedLiveStatus &&
+              selectedLiveStatus.customStatuses.length > 0 ? (
+                <View style={styles.reminderStripRow}>
+                  {selectedLiveStatus.customStatuses.map((label) => (
+                    <Pressable
+                      key={label}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setSeatManageTargetId(selectedPlayer.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.reminderBadgeChip,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Text style={styles.reminderBadgeText}>{label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
 
               {/* Open 1px Silver Hairline Quick Ability Actions */}
               <View style={styles.quickSection}>
@@ -1929,12 +2244,13 @@ export function MatchGrimoireScreen({
         onCommit={handleCommitAbilityAction}
       />
 
-      {/* Seat Manage Sheet (Rename, Role, Cognitive Override, Swap, Awards) */}
+      {/* Seat Manage Sheet (Rename, Role, Cognitive Override, Reminders, Swap, Awards) */}
       <SeatManageSheet
         visible={Boolean(seatManagePlayer)}
         match={match}
         player={seatManagePlayer}
         allPlayers={timeline.latestPlayers}
+        liveStatusSync={liveStatusSync}
         onClose={() => setSeatManageTargetId(null)}
         onChangeMatch={onChangeMatch}
         onSelectSeat={(pid) => openSeatCard(pid)}
@@ -1970,7 +2286,7 @@ export function MatchGrimoireScreen({
         onClose={() => setQuickLogOpen(false)}
         onCommitEvent={handleCommitStructuredEvent}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -1981,19 +2297,19 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   topBar: {
-    height: 48,
-    paddingHorizontal: SPACING.md,
+    minHeight: 48,
+    paddingHorizontal: SPACING.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
-    gap: SPACING.sm,
+    gap: SPACING.xs,
   },
   backBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2001,7 +2317,7 @@ const styles = StyleSheet.create({
   topBarCenter: {
     flex: 1,
     alignItems: 'flex-start',
-    gap: 1,
+    gap: 2,
   },
   topBarScript: {
     fontFamily: FONTS.display,
@@ -2019,18 +2335,21 @@ const styles = StyleSheet.create({
   topBarActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.xs,
   },
   topActionLink: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 4,
-    height: 30,
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    minHeight: 44,
+    minWidth: 44,
+    borderRadius: RADII.sm,
   },
   topActionSep: {
     width: 1,
-    height: 12,
+    height: 16,
     backgroundColor: COLORS.hairline,
   },
   topActionText: {
@@ -2042,14 +2361,14 @@ const styles = StyleSheet.create({
 
   // Architectural Single-Line Night-Order Track (sharp 0-2px chips + Klein Blue indicator)
   nightOrderStrip: {
-    height: 34,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: SPACING.md,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.ink,
-    gap: 8,
+    borderBottomColor: COLORS.hairline,
+    gap: SPACING.sm,
     overflow: 'hidden',
   },
   nightOrderTagWrap: {
@@ -2067,7 +2386,7 @@ const styles = StyleSheet.create({
   nightOrderDivider: {
     width: 1,
     height: 12,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.hairline,
     flexShrink: 0,
   },
   nightOrderScrollView: {
@@ -2077,14 +2396,15 @@ const styles = StyleSheet.create({
   nightOrderScroll: {
     alignItems: 'center',
     paddingRight: SPACING.md,
-    gap: 6,
+    paddingVertical: SPACING.xs,
+    gap: SPACING.sm,
   },
   nightTrackItem: {
-    height: 24,
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
@@ -2098,15 +2418,15 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   nightRankDot: {
-    width: 14,
-    height: 14,
+    width: 16,
+    height: 16,
     borderRadius: RADII.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   nightRankDotText: {
     fontFamily: FONTS.mono,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '600',
     color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
@@ -2127,7 +2447,7 @@ const styles = StyleSheet.create({
 
   // Compact Ribbon when drawer expanded
   compactSeatRibbon: {
-    height: 82,
+    height: 84,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
@@ -2136,12 +2456,12 @@ const styles = StyleSheet.create({
   compactSeatRibbonContent: {
     paddingHorizontal: SPACING.md,
     alignItems: 'center',
-    gap: 12,
+    gap: SPACING.md,
   },
   ribbonSeatItem: {
     alignItems: 'center',
-    width: 48,
-    gap: 3,
+    width: 52,
+    gap: SPACING.xs,
   },
   ribbonSeatName: {
     fontFamily: FONTS.body,
@@ -2150,8 +2470,10 @@ const styles = StyleSheet.create({
   },
 
   // Pure Marble White Round Table Canvas
+  tableScrollContent: {
+    alignItems: 'center',
+  },
   tableStage: {
-    width: 390,
     alignSelf: 'center',
     position: 'relative',
     overflow: 'hidden',
@@ -2164,8 +2486,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
-    gap: 5,
+    paddingHorizontal: SPACING.sm,
+    gap: SPACING.xs,
     overflow: 'hidden',
   },
   centerDialHandLayer: {
@@ -2183,13 +2505,13 @@ const styles = StyleSheet.create({
   perspectiveToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    minHeight: 24,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
   },
   perspectiveToggleBlind: {
     backgroundColor: COLORS.crimsonTint,
@@ -2218,12 +2540,12 @@ const styles = StyleSheet.create({
   },
   conditionDotsBadge: {
     position: 'absolute',
-    left: -3,
+    left: -4,
     bottom: -2,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
     paddingVertical: 2,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.surface,
@@ -2231,12 +2553,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
   },
   conditionDot: {
-    width: 5,
-    height: 5,
+    width: 4,
+    height: 4,
     borderRadius: RADII.xs,
   },
   seatNickname: {
-    marginTop: 3,
+    marginTop: 2,
     fontFamily: FONTS.body,
     fontSize: 10,
     lineHeight: 11,
@@ -2246,8 +2568,8 @@ const styles = StyleSheet.create({
   },
   seatRoleName: {
     fontFamily: FONTS.body,
-    fontSize: 9,
-    lineHeight: 10,
+    fontSize: 10,
+    lineHeight: 11,
     fontWeight: '500',
     textAlign: 'center',
   },
@@ -2258,7 +2580,7 @@ const styles = StyleSheet.create({
   // Architectural Floating Toast (sharp 0-2px, zero soft shadow)
   toastBar: {
     position: 'absolute',
-    top: 54,
+    top: 56,
     left: SPACING.lg,
     right: SPACING.lg,
     zIndex: 30,
@@ -2266,8 +2588,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 7,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    minHeight: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
@@ -2279,11 +2602,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.ink,
   },
+  toastCloseBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.sm,
+  },
 
-  // 5-second Undo Delete Toast (sharp 0-2px, zero soft shadow)
+  // 6-second Multi-Item Undo Delete Toast (sharp 0-2px, zero soft shadow)
   undoToastBar: {
     position: 'absolute',
-    bottom: 14,
+    bottom: SPACING.lg,
     left: SPACING.md,
     right: SPACING.md,
     zIndex: 40,
@@ -2292,7 +2622,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: SPACING.sm,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
@@ -2303,13 +2633,15 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 12,
     color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
   },
   undoRestoreBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    minHeight: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.klein,
   },
@@ -2336,9 +2668,9 @@ const styles = StyleSheet.create({
   },
   drawerHeader: {
     paddingHorizontal: SPACING.md,
-    paddingTop: 8,
-    paddingBottom: 10,
-    gap: 8,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.md,
+    gap: SPACING.sm,
     borderTopLeftRadius: RADII.sm,
     borderTopRightRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
@@ -2347,7 +2679,7 @@ const styles = StyleSheet.create({
   },
   drawerHandleBar: {
     width: 36,
-    height: 2.5,
+    height: 2,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.ink,
     alignSelf: 'center',
@@ -2364,12 +2696,16 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.elevated,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     padding: 2,
+    gap: 2,
   },
   snapBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: SPACING.md,
+    minHeight: 36,
+    minWidth: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.xs,
   },
   snapBtnActive: {
@@ -2377,7 +2713,7 @@ const styles = StyleSheet.create({
   },
   snapBtnText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     color: COLORS.inkSecondary,
   },
@@ -2388,7 +2724,7 @@ const styles = StyleSheet.create({
   eventCountWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: SPACING.xs,
   },
   eventCountText: {
     fontFamily: FONTS.mono,
@@ -2398,19 +2734,20 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   phaseChipsRow: {
-    gap: 6,
-    paddingVertical: 1,
+    gap: SPACING.sm,
+    paddingVertical: 2,
   },
   phaseChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    minHeight: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   phaseChipActive: {
     backgroundColor: COLORS.kleinTint,
@@ -2429,19 +2766,19 @@ const styles = StyleSheet.create({
   thumbActionBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   thumbBtn: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: SPACING.xs,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
   },
   thumbBtnPrimary: {
     backgroundColor: COLORS.klein,
@@ -2482,20 +2819,20 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   logOpenRow: {
-    paddingVertical: 11,
-    gap: 6,
+    paddingVertical: SPACING.md,
+    gap: SPACING.sm,
   },
   logOpenRowBorder: {
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
   },
   logTouchBox: {
-    gap: 3,
+    gap: SPACING.xs,
   },
   logMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   logSeq: {
     fontFamily: FONTS.mono,
@@ -2522,83 +2859,88 @@ const styles = StyleSheet.create({
   logActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 2,
+    gap: SPACING.sm,
+    marginTop: SPACING.xs,
   },
   logActionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    minHeight: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   logActionDisabled: {
     opacity: 0.42,
   },
   logActionText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.ink,
   },
   logDeletePill: {
-    borderColor: 'rgba(200, 29, 43, 0.42)',
+    borderColor: 'rgba(200, 29, 43, 0.36)',
     backgroundColor: COLORS.crimsonTint,
     marginLeft: 'auto',
   },
   logDeleteText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.crimson,
   },
   inlineEditBox: {
-    gap: 6,
-    marginTop: 2,
+    gap: SPACING.sm,
+    marginTop: SPACING.xs,
   },
   inlineEditInput: {
-    minHeight: 54,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
+    minHeight: 60,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
     borderColor: COLORS.ink,
     color: COLORS.ink,
     fontFamily: FONTS.body,
-    fontSize: 12,
+    fontSize: 13,
     textAlignVertical: 'top',
   },
   inlineEditBtns: {
     flexDirection: 'row',
-    gap: 8,
+    gap: SPACING.sm,
   },
   inlineSaveBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingHorizontal: SPACING.lg,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.klein,
   },
   inlineSaveText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: '#FFFFFF',
   },
   inlineCancelBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingHorizontal: SPACING.lg,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   inlineCancelText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.inkSecondary,
   },
 
@@ -2608,7 +2950,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: 412,
+    height: 420,
     backgroundColor: COLORS.surface,
     borderTopLeftRadius: RADII.sm,
     borderTopRightRadius: RADII.sm,
@@ -2626,15 +2968,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
     paddingHorizontal: SPACING.lg,
-    paddingTop: 14,
-    paddingBottom: 12,
+    paddingVertical: SPACING.md,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
   },
   tarotHeadInfo: {
     flex: 1,
-    gap: 3,
+    gap: SPACING.xs,
   },
   tarotSeatTitle: {
     fontFamily: FONTS.display,
@@ -2646,7 +2987,7 @@ const styles = StyleSheet.create({
   tarotRoleLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: SPACING.xs,
   },
   tarotRoleText: {
     fontFamily: FONTS.body,
@@ -2661,11 +3002,15 @@ const styles = StyleSheet.create({
   tarotHeadBtns: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.xs,
   },
   tarotAdjustTextBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: SPACING.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.sm,
   },
   tarotAdjustText: {
     fontFamily: FONTS.body,
@@ -2674,8 +3019,8 @@ const styles = StyleSheet.create({
     color: COLORS.klein,
   },
   tarotCloseBtn: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2685,18 +3030,18 @@ const styles = StyleSheet.create({
   },
   tarotCardScrollContent: {
     paddingHorizontal: SPACING.lg,
-    paddingTop: 12,
+    paddingTop: SPACING.md,
     paddingBottom: SPACING.lg,
-    gap: 12,
+    gap: SPACING.md,
   },
   truthRailBlock: {
     backgroundColor: COLORS.canvas,
     borderRadius: RADII.xs,
-    borderLeftWidth: 2.5,
+    borderLeftWidth: 2,
     borderLeftColor: COLORS.klein,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 3,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    gap: SPACING.xs,
   },
   truthRailBlockWarn: {
     borderLeftColor: COLORS.drunk,
@@ -2730,23 +3075,23 @@ const styles = StyleSheet.create({
   statusToggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
   },
   statusTogglePill: {
     flex: 1,
-    minHeight: 34,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: SPACING.xs,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   statusToggleDot: {
-    width: 5,
-    height: 5,
+    width: 6,
+    height: 6,
     borderRadius: RADII.xs,
   },
   statusToggleText: {
@@ -2755,8 +3100,27 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.inkSecondary,
   },
+  reminderStripRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  reminderBadgeChip: {
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.kleinTint,
+    borderWidth: 1,
+    borderColor: COLORS.kleinHairline,
+  },
+  reminderBadgeText: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '500',
+    color: COLORS.klein,
+  },
   quickSection: {
-    gap: 6,
+    gap: SPACING.sm,
   },
   quickSectionHead: {
     flexDirection: 'row',
@@ -2777,9 +3141,9 @@ const styles = StyleSheet.create({
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-    paddingRight: 4,
+    gap: SPACING.md,
+    paddingVertical: SPACING.md,
+    paddingRight: SPACING.xs,
   },
   quickActionRowBorder: {
     borderBottomWidth: 1,
@@ -2789,8 +3153,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.kleinTint,
   },
   quickActionRail: {
-    width: 2.5,
-    height: 22,
+    width: 2,
+    height: 20,
     borderRadius: RADII.xs,
     backgroundColor: 'transparent',
   },
@@ -2817,6 +3181,6 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   pressed: {
-    opacity: 0.78,
+    opacity: 0.72,
   },
 });

@@ -1627,7 +1627,7 @@ export function HorologicalIntroCurtain({
           />
         </Svg>
 
-        <Text style={styles.subtitleText}>CHRONICA · GRIMOIRE</Text>
+        <Text style={styles.subtitleText}>血染钟楼离线魔典</Text>
       </Animated.View>
 
       {/* Fullscreen interactive hit layer for immediate tap-to-skip */}
@@ -1671,13 +1671,13 @@ const styles = StyleSheet.create({
   },
   subtitleText: {
     marginTop: 10,
-    fontFamily: FONTS.mono,
+    fontFamily: FONTS.body,
     fontSize: 11,
     lineHeight: 16,
     fontWeight: '500',
     fontStyle: 'normal',
-    letterSpacing: 3.4,
-    paddingLeft: 3.4,
+    letterSpacing: 1.2,
+    paddingLeft: 1.2,
     color: COLORS.inkSecondary,
     textAlign: 'center',
   },

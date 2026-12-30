@@ -11,6 +11,7 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Polygon } from 'react-native-svg';
 import {
   ChevronLeft,
@@ -65,6 +66,7 @@ import {
   USE_NATIVE_DRIVER,
   useReducedMotionPref,
 } from '../motion/horologyMotion';
+import { triggerHaptic } from '../motion/haptics';
 import {
   COLORS,
   FONTS,
@@ -142,6 +144,22 @@ function getOutcomeSealDisplay(outcome: DerivedMatchOutcome | null): {
   return null;
 }
 
+function computeProgressRatio(
+  stepIdx: number,
+  segmentKind: ReplayVideoSegment['kind'],
+  localProgress: number,
+  totalSteps: number,
+): number {
+  if (totalSteps <= 0) return 0;
+  if (segmentKind === 'ending') return 1;
+  const clampedLocal = Math.max(0, Math.min(1, localProgress));
+  const totalSlots = totalSteps + 1;
+  if (segmentKind === 'opening') {
+    return Math.min(1, clampedLocal / totalSlots);
+  }
+  return Math.min(1, (stepIdx + clampedLocal) / totalSlots);
+}
+
 export interface ReplayGrimoireScreenProps {
   match: Match;
   onBack: () => void;
@@ -151,19 +169,23 @@ export interface ReplayGrimoireScreenProps {
 
 /**
  * 60fps Swiss haute-horlogerie silver-frost astronomical dial replay theater with
- * 60 precision ticks, spring-driven center dial hand, in-table pointer bubbles,
+ * 36 precision ticks, spring-driven center dial hand, in-table pointer bubbles,
  * Bezier narrative arcs, press-to-hold pause, and pure-table focus mode.
  */
-export function ReplayGrimoireScreen({
+export function ReplayGrimoireScreen(props: ReplayGrimoireScreenProps) {
+  return <ReplayGrimoireScreenContent key={props.match.id} {...props} />;
+}
+
+function ReplayGrimoireScreenContent({
   match,
   onBack,
   onOpenExport,
   testID = 'replay-grimoire-screen',
 }: ReplayGrimoireScreenProps) {
   const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotionPref();
 
-  const [trackedMatchId, setTrackedMatchId] = useState(match.id);
   const [stepIndex, setStepIndex] = useState(0);
   const [segmentKind, setSegmentKind] =
     useState<ReplayVideoSegment['kind']>('opening');
@@ -175,16 +197,12 @@ export function ReplayGrimoireScreen({
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
   const [progressBarWidth, setProgressBarWidth] = useState(0);
 
-  if (trackedMatchId !== match.id) {
-    setTrackedMatchId(match.id);
-    setStepIndex(0);
-    setSegmentKind('opening');
-    setPlaying(false);
-  }
-
   const holdPausedRef = useRef(false);
-  const stepElapsedRef = useRef(0);
+  // Normalized progress within the current segment [0..1] so mid-step speed changes never jump.
+  const stepProgressRef = useRef(0);
+  const speedRef = useRef<MobileReplaySpeed>(speed);
   const logScrollRef = useRef<ScrollView | null>(null);
+  const logRowYMapRef = useRef<Map<number, number>>(new Map());
   const handSpringRef = useRef<Animated.CompositeAnimation | null>(null);
   const crystalFadeRef = useRef<Animated.CompositeAnimation | null>(null);
 
@@ -192,20 +210,19 @@ export function ReplayGrimoireScreen({
   const [crystalOpacityAnim] = useState(() => new Animated.Value(1));
   const [handAngleAnim] = useState(() => new Animated.Value(0));
 
+  useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
+
   const timeline = useMemo(
     () => buildReplayTimeline(match, { locale: 'zh-CN', showPhaseWeb: false }),
     [match],
   );
 
-  // Reset non-state imperative progress trackers when switching matches
-  useEffect(() => {
-    stepElapsedRef.current = 0;
-    progressAnim.setValue(0);
-    handAngleAnim.setValue(0);
-  }, [handAngleAnim, match.id, progressAnim]);
-
   const totalSteps = timeline.totalSteps;
   const clampedStepIndex = Math.max(0, Math.min(totalSteps, stepIndex));
+  const effectiveSegmentKind: ReplayVideoSegment['kind'] =
+    totalSteps === 0 ? 'opening' : segmentKind;
   const currentFrame = timeline.frames[clampedStepIndex] ?? timeline.frames[0]!;
 
   const scriptName = useMemo(
@@ -243,7 +260,7 @@ export function ReplayGrimoireScreen({
       : null;
 
   const narrativeArcs = useMemo(() => {
-    if (segmentKind === 'opening' || segmentKind === 'phase-cut') {
+    if (effectiveSegmentKind === 'opening' || effectiveSegmentKind === 'phase-cut') {
       return null;
     }
     if (currentFrame.narrativeArcs) {
@@ -262,8 +279,8 @@ export function ReplayGrimoireScreen({
     currentFrame.event,
     currentFrame.narrativeArcs,
     currentFrame.playersAfter,
+    effectiveSegmentKind,
     match.script.roles,
-    segmentKind,
   ]);
 
   const arcGeometries = useMemo(() => {
@@ -277,8 +294,8 @@ export function ReplayGrimoireScreen({
   }, [narrativeArcs, displayPlayers]);
 
   const bubbleActive =
-    segmentKind === 'ending' ||
-    (segmentKind === 'step' && Boolean(currentFrame.event));
+    effectiveSegmentKind === 'ending' ||
+    (effectiveSegmentKind === 'step' && Boolean(currentFrame.event));
 
   // Smoothly dim center astronomical dial to 0.16 whenever the in-table bubble is visible
   useEffect(() => {
@@ -300,12 +317,12 @@ export function ReplayGrimoireScreen({
     };
   }, [bubbleActive, crystalOpacityAnim, reducedMotion]);
 
-  // Smoothly sweep center steel-blue dial hand around 0..360deg with mechanical spring
+  // Smoothly sweep center charcoal dial hand around 0..360deg with mechanical spring
   const targetHandDeg = useMemo(() => {
     if (totalSteps <= 0) return 0;
-    if (segmentKind === 'ending') return 360;
-    return (clampedStepIndex / totalSteps) * 360;
-  }, [clampedStepIndex, segmentKind, totalSteps]);
+    if (effectiveSegmentKind === 'ending') return 360;
+    return (clampedStepIndex / (totalSteps + 1)) * 360;
+  }, [clampedStepIndex, effectiveSegmentKind, totalSteps]);
 
   useEffect(() => {
     handSpringRef.current?.stop();
@@ -325,28 +342,24 @@ export function ReplayGrimoireScreen({
     };
   }, [handAngleAnim, reducedMotion, targetHandDeg]);
 
-  // Compute progress fraction for paused/discrete jumps
-  const baseProgressRatio = useMemo(() => {
-    if (totalSteps === 0) return 0;
-    if (segmentKind === 'ending') return 1;
-    return clampedStepIndex / totalSteps;
-  }, [clampedStepIndex, segmentKind, totalSteps]);
-
+  // Sync progress bar when paused or after discrete step jumps
   useEffect(() => {
     if (!playing) {
-      progressAnim.setValue(baseProgressRatio);
+      progressAnim.setValue(
+        computeProgressRatio(
+          clampedStepIndex,
+          effectiveSegmentKind,
+          stepProgressRef.current,
+          totalSteps,
+        ),
+      );
     }
-  }, [baseProgressRatio, playing, progressAnim]);
+  }, [clampedStepIndex, effectiveSegmentKind, playing, progressAnim, totalSteps]);
 
-  // 60fps requestAnimationFrame playback driver honoring computeReplayStepDurationMs & hold-pause
+  // 60fps requestAnimationFrame playback driver tracking normalized [0..1] progress
   useEffect(() => {
     if (!playing || totalSteps === 0) return;
 
-    const segDurationMs = resolveSegmentDurationMs(
-      currentFrame,
-      segmentKind,
-      speed,
-    );
     let rafId = 0;
     let lastTs = Date.now();
 
@@ -356,32 +369,40 @@ export function ReplayGrimoireScreen({
       lastTs = now;
 
       if (!holdPausedRef.current) {
-        stepElapsedRef.current += dt;
-        const localProgress = Math.min(1, stepElapsedRef.current / segDurationMs);
+        const segDurationMs = resolveSegmentDurationMs(
+          currentFrame,
+          effectiveSegmentKind,
+          speedRef.current,
+        );
+        stepProgressRef.current = Math.min(
+          1,
+          stepProgressRef.current + dt / segDurationMs,
+        );
+        const localProgress = stepProgressRef.current;
 
-        if (segmentKind === 'opening') {
-          progressAnim.setValue((localProgress * 0.5) / Math.max(1, totalSteps));
-        } else if (segmentKind === 'step') {
-          const base = Math.max(0, clampedStepIndex - 1) / totalSteps;
-          const span = 1 / totalSteps;
-          progressAnim.setValue(Math.min(1, base + span * localProgress));
-        } else {
-          progressAnim.setValue(1);
-        }
+        progressAnim.setValue(
+          computeProgressRatio(
+            clampedStepIndex,
+            effectiveSegmentKind,
+            localProgress,
+            totalSteps,
+          ),
+        );
 
-        if (stepElapsedRef.current >= segDurationMs) {
-          stepElapsedRef.current = 0;
-          if (segmentKind === 'opening') {
+        if (localProgress >= 1) {
+          stepProgressRef.current = 0;
+          if (effectiveSegmentKind === 'opening') {
             setStepIndex(1);
             setSegmentKind('step');
             return;
           }
-          if (segmentKind === 'step') {
+          if (effectiveSegmentKind === 'step') {
             if (clampedStepIndex < totalSteps) {
               setStepIndex(clampedStepIndex + 1);
               setSegmentKind('step');
               return;
             }
+            setStepIndex(totalSteps);
             setSegmentKind('ending');
             return;
           }
@@ -398,10 +419,9 @@ export function ReplayGrimoireScreen({
   }, [
     clampedStepIndex,
     currentFrame,
+    effectiveSegmentKind,
     playing,
     progressAnim,
-    segmentKind,
-    speed,
     totalSteps,
   ]);
 
@@ -411,23 +431,27 @@ export function ReplayGrimoireScreen({
 
   const handleTogglePlay = useCallback(() => {
     if (totalSteps === 0) return;
-    setPlaying((prev) => {
-      if (!prev) {
-        if (segmentKind === 'ending' || clampedStepIndex >= totalSteps) {
-          stepElapsedRef.current = 0;
-          setStepIndex(0);
-          setSegmentKind('opening');
-          progressAnim.setValue(0);
-        }
-      }
-      return !prev;
-    });
-  }, [clampedStepIndex, progressAnim, segmentKind, totalSteps]);
+    triggerHaptic('selection');
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    // Only restart from step 0 when already on the ending stage.
+    if (effectiveSegmentKind === 'ending') {
+      stepProgressRef.current = 0;
+      setStepIndex(0);
+      setSegmentKind('opening');
+      progressAnim.setValue(0);
+    }
+    setPlaying(true);
+  }, [effectiveSegmentKind, playing, progressAnim, totalSteps]);
 
   const handleStepPrev = useCallback(() => {
+    if (clampedStepIndex === 0 && effectiveSegmentKind !== 'ending') return;
+    triggerHaptic('selection');
     setPlaying(false);
-    stepElapsedRef.current = 0;
-    if (segmentKind === 'ending' && totalSteps > 0) {
+    stepProgressRef.current = 0;
+    if (effectiveSegmentKind === 'ending' && totalSteps > 0) {
       setStepIndex(totalSteps);
       setSegmentKind('step');
       return;
@@ -435,25 +459,33 @@ export function ReplayGrimoireScreen({
     const next = stepReplayIndex(clampedStepIndex, -1, totalSteps);
     setStepIndex(next);
     setSegmentKind(next === 0 ? 'opening' : 'step');
-  }, [clampedStepIndex, segmentKind, totalSteps]);
+  }, [clampedStepIndex, effectiveSegmentKind, totalSteps]);
 
   const handleStepNext = useCallback(() => {
-    if (totalSteps === 0) return;
+    if (totalSteps === 0 || effectiveSegmentKind === 'ending') return;
+    triggerHaptic('selection');
     setPlaying(false);
-    stepElapsedRef.current = 0;
+    stepProgressRef.current = 0;
     if (clampedStepIndex >= totalSteps) {
+      setStepIndex(totalSteps);
       setSegmentKind('ending');
       return;
     }
     const next = stepReplayIndex(clampedStepIndex, 1, totalSteps);
     setStepIndex(next);
     setSegmentKind(next === 0 ? 'opening' : 'step');
-  }, [clampedStepIndex, totalSteps]);
+  }, [clampedStepIndex, effectiveSegmentKind, totalSteps]);
 
   const handleJumpStep = useCallback(
-    (targetStep: number) => {
+    (targetStep: number, jumpOptions?: { toEnding?: boolean }) => {
+      triggerHaptic('selection');
       setPlaying(false);
-      stepElapsedRef.current = 0;
+      stepProgressRef.current = 0;
+      if ((jumpOptions?.toEnding || targetStep > totalSteps) && totalSteps > 0) {
+        setStepIndex(totalSteps);
+        setSegmentKind('ending');
+        return;
+      }
       const clamped = Math.max(0, Math.min(totalSteps, targetStep));
       setStepIndex(clamped);
       setSegmentKind(clamped === 0 ? 'opening' : 'step');
@@ -470,6 +502,7 @@ export function ReplayGrimoireScreen({
   );
 
   const handleCycleSpeed = useCallback(() => {
+    triggerHaptic('selection');
     setSpeed((prev) => {
       const idx = SPEED_OPTIONS.indexOf(prev);
       return SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length] ?? 1;
@@ -485,27 +518,38 @@ export function ReplayGrimoireScreen({
       if (totalSteps === 0 || progressBarWidth <= 0) return;
       const x = e.nativeEvent.locationX;
       const ratio = Math.max(0, Math.min(1, x / progressBarWidth));
-      const target = Math.round(ratio * totalSteps);
-      handleJumpStep(target);
+      if (ratio >= 0.98) {
+        handleJumpStep(totalSteps, { toEnding: true });
+        return;
+      }
+      const targetSlot = Math.round(ratio * (totalSteps + 1));
+      handleJumpStep(targetSlot);
     },
     [handleJumpStep, progressBarWidth, totalSteps],
   );
 
-  // Symmetric circle geometry strictly verified for zero-overlap on 390x844 (12 seats)
+  // Responsive circle geometry matching MatchGrimoireScreen viewport scaling + compact 13-20 seat layout
   const stageGeometry = useMemo(() => {
-    const safeWidth = Math.max(
-      320,
-      Math.min(Math.floor(windowWidth || 390), 420),
+    const safeWidth = Math.min(
+      Math.max(Math.floor(windowWidth || 390), 340),
+      460,
     );
-    const scale = Math.min(1, safeWidth / 390);
+    const scale = Math.min(1.12, safeWidth / 390);
     const playerCount = Math.max(displayPlayers.length, 1);
-    const isCrowded = playerCount > 12;
+    const isCrowded = playerCount >= 13;
+    const isDense = playerCount >= 16;
 
     if (tableFocusMode) {
-      const radius = Math.round(152 * scale);
-      const medallionSize = isCrowded ? 31 : Math.round(35 * scale);
-      const boxWidth = Math.round(62 * scale);
-      const stageHeight = Math.round(416 * scale);
+      const radius = Math.round(
+        (isDense ? 156 : isCrowded ? 154 : 150) * scale,
+      );
+      const medallionSize = Math.round(
+        (isDense ? 26 : isCrowded ? 30 : 36) * scale,
+      );
+      const boxWidth = Math.round((isDense ? 48 : isCrowded ? 54 : 64) * scale);
+      const stageHeight = Math.round(
+        (isDense ? 436 : isCrowded ? 428 : 416) * scale,
+      );
       return {
         width: safeWidth,
         height: stageHeight,
@@ -514,15 +558,23 @@ export function ReplayGrimoireScreen({
         radius,
         medallionSize,
         boxWidth,
-        crystalSize: Math.round(118 * scale),
+        crystalSize: Math.round((isDense ? 104 : 116) * scale),
         bubbleDiameter: Math.round(radius * 2.4),
+        isCrowded,
+        isDense,
       };
     }
 
-    const radius = Math.round(146 * scale);
-    const medallionSize = isCrowded ? 28 : Math.round(32 * scale);
-    const boxWidth = Math.round(62 * scale);
-    const stageHeight = Math.round(386 * scale);
+    const radius = Math.round(
+      (isDense ? 152 : isCrowded ? 150 : 146) * scale,
+    );
+    const medallionSize = Math.round(
+      (isDense ? 24 : isCrowded ? 28 : 32) * scale,
+    );
+    const boxWidth = Math.round((isDense ? 48 : isCrowded ? 52 : 62) * scale);
+    const stageHeight = Math.round(
+      (isDense ? 408 : isCrowded ? 400 : 386) * scale,
+    );
     return {
       width: safeWidth,
       height: stageHeight,
@@ -531,8 +583,10 @@ export function ReplayGrimoireScreen({
       radius,
       medallionSize,
       boxWidth,
-      crystalSize: Math.round(108 * scale),
+      crystalSize: Math.round((isDense ? 96 : 108) * scale),
       bubbleDiameter: Math.round(radius * 2.4),
+      isCrowded,
+      isDense,
     };
   }, [displayPlayers.length, tableFocusMode, windowWidth]);
 
@@ -552,14 +606,38 @@ export function ReplayGrimoireScreen({
     );
   }, [currentPhaseId, timeline.frames]);
 
+  const phaseDeadSetsByStep = useMemo(() => {
+    const map = new Map<number, ReadonlySet<string>>();
+    for (const item of currentPhaseFrames) {
+      const deadSet = new Set<string>();
+      for (const [pid, st] of item.statusesBefore.entries()) {
+        if (st.dead) deadSet.add(pid);
+      }
+      map.set(item.stepIndex, deadSet);
+    }
+    return map;
+  }, [currentPhaseFrames]);
+
+  useEffect(() => {
+    logRowYMapRef.current.clear();
+  }, [currentPhaseId]);
+
   useEffect(() => {
     if (tableFocusMode || clampedStepIndex === 0) return;
+    const measuredY = logRowYMapRef.current.get(clampedStepIndex);
+    if (typeof measuredY === 'number' && logScrollRef.current) {
+      logScrollRef.current.scrollTo({
+        y: Math.max(0, measuredY - 12),
+        animated: true,
+      });
+      return;
+    }
     const localIdx = currentPhaseFrames.findIndex(
       (f) => f.stepIndex === clampedStepIndex,
     );
     if (localIdx >= 0 && logScrollRef.current) {
       logScrollRef.current.scrollTo({
-        y: Math.max(0, localIdx * 54 - 28),
+        y: Math.max(0, localIdx * 54 - 12),
         animated: true,
       });
     }
@@ -573,12 +651,14 @@ export function ReplayGrimoireScreen({
     Boolean(outcomeSeal) &&
     totalSteps > 0 &&
     clampedStepIndex === totalSteps &&
-    segmentKind !== 'ending';
+    effectiveSegmentKind !== 'ending';
 
   const headerPhaseText =
-    segmentKind === 'ending'
-      ? `终局 · ${totalSteps}/${totalSteps}`
-      : `${currentFrame.phaseLabel} · ${clampedStepIndex}/${totalSteps}`;
+    effectiveSegmentKind === 'ending'
+      ? '对局终局'
+      : clampedStepIndex === 0
+        ? '开局阵型'
+        : currentFrame.phaseLabel;
 
   const progressFillWidth = progressAnim.interpolate({
     inputRange: [0, 1],
@@ -591,10 +671,10 @@ export function ReplayGrimoireScreen({
   });
 
   const lunarPhaseIndex = useMemo(() => {
-    if (segmentKind === 'ending') return 4;
+    if (effectiveSegmentKind === 'ending') return 4;
     if (totalSteps <= 0 || clampedStepIndex === 0) return 0;
     return Math.min(4, Math.max(1, Math.round((clampedStepIndex / totalSteps) * 4)));
-  }, [clampedStepIndex, segmentKind, totalSteps]);
+  }, [clampedStepIndex, effectiveSegmentKind, totalSteps]);
 
   const normalizedLogoUrl = scriptLogoUrl?.trim() ?? '';
   const showScriptLogo =
@@ -613,13 +693,16 @@ export function ReplayGrimoireScreen({
           testID="replay-back-btn"
           accessibilityRole="button"
           accessibilityLabel="返回"
-          onPress={onBack}
+          onPress={() => {
+            triggerHaptic('selection');
+            onBack();
+          }}
           style={({ pressed }) => [
             styles.iconBtn,
             pressed ? styles.pressed : null,
           ]}
         >
-          <ChevronLeft size={20} color={COLORS.ink} />
+          <ChevronLeft size={20} strokeWidth={1.6} color={COLORS.ink} />
         </Pressable>
 
         <View style={styles.topBarCenter}>
@@ -637,7 +720,11 @@ export function ReplayGrimoireScreen({
             accessibilityRole="button"
             accessibilityState={{ selected: tableFocusMode }}
             accessibilityLabel={tableFocusMode ? '退出纯圆桌' : '纯圆桌模式'}
-            onPress={() => setTableFocusMode((v) => !v)}
+            hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+            onPress={() => {
+              triggerHaptic('selection');
+              setTableFocusMode((v) => !v);
+            }}
             style={({ pressed }) => [
               styles.toggleChip,
               tableFocusMode ? styles.toggleChipActive : null,
@@ -645,9 +732,9 @@ export function ReplayGrimoireScreen({
             ]}
           >
             {tableFocusMode ? (
-              <Minimize2 size={12} color={COLORS.klein} />
+              <Minimize2 size={14} strokeWidth={1.6} color={COLORS.klein} />
             ) : (
-              <Maximize2 size={12} color={COLORS.ink} />
+              <Maximize2 size={14} strokeWidth={1.6} color={COLORS.ink} />
             )}
             <Text
               style={[
@@ -666,11 +753,13 @@ export function ReplayGrimoireScreen({
             accessibilityLabel={
               perspective === 'blind' ? '切换上帝视角' : '切换盲视视角'
             }
-            onPress={() =>
+            hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+            onPress={() => {
+              triggerHaptic('selection');
               setPerspective((prev) =>
                 prev === 'omniscient' ? 'blind' : 'omniscient',
-              )
-            }
+              );
+            }}
             style={({ pressed }) => [
               styles.toggleChip,
               perspective === 'blind' ? styles.toggleChipBlind : null,
@@ -678,9 +767,9 @@ export function ReplayGrimoireScreen({
             ]}
           >
             {perspective === 'blind' ? (
-              <EyeOff size={12} color={COLORS.klein} />
+              <EyeOff size={14} strokeWidth={1.6} color={COLORS.klein} />
             ) : (
-              <Eye size={12} color={COLORS.ink} />
+              <Eye size={14} strokeWidth={1.6} color={COLORS.ink} />
             )}
             <Text
               style={[
@@ -697,13 +786,16 @@ export function ReplayGrimoireScreen({
               testID="replay-export-btn"
               accessibilityRole="button"
               accessibilityLabel="导出回放"
-              onPress={onOpenExport}
+              onPress={() => {
+                triggerHaptic('selection');
+                onOpenExport();
+              }}
               style={({ pressed }) => [
                 styles.iconBtn,
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Download size={16} color={COLORS.ink} />
+              <Download size={16} strokeWidth={1.6} color={COLORS.ink} />
             </Pressable>
           ) : null}
         </View>
@@ -986,12 +1078,9 @@ export function ReplayGrimoireScreen({
             <Text style={styles.crystalScript} numberOfLines={1}>
               {scriptName}
             </Text>
-            <Text style={styles.crystalPhase} numberOfLines={1}>
-              {clampedStepIndex === 0 ? '开局阵型' : currentFrame.phaseLabel}
-            </Text>
           </Animated.View>
 
-          {/* 12 Untinted RoleMedallion Hour Markers (zero-overlap geometry preserved) */}
+          {/* Untinted RoleMedallion Hour Markers (responsive 5-20 seats) */}
           {displayPlayers.map((player, index) => {
             const total = Math.max(displayPlayers.length, 1);
             const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
@@ -999,6 +1088,8 @@ export function ReplayGrimoireScreen({
               stageGeometry.cx + Math.cos(angle) * stageGeometry.radius;
             const seatY =
               stageGeometry.cy + Math.sin(angle) * stageGeometry.radius;
+            const denseStaggerY =
+              stageGeometry.isDense && index % 2 === 1 ? 2 : 0;
 
             const isBlind = perspective === 'blind';
             const resolved = isBlind
@@ -1030,7 +1121,7 @@ export function ReplayGrimoireScreen({
                   {
                     width: stageGeometry.boxWidth,
                     left: seatX - stageGeometry.boxWidth / 2,
-                    top: seatY - medallionHalf,
+                    top: seatY - medallionHalf + denseStaggerY,
                   },
                 ]}
               >
@@ -1137,7 +1228,7 @@ export function ReplayGrimoireScreen({
             match={match}
             timeline={timeline}
             frame={currentFrame}
-            segmentKind={segmentKind}
+            segmentKind={effectiveSegmentKind}
             perspective={perspective}
             displayPlayers={displayPlayers}
             tableCenterX={stageGeometry.cx}
@@ -1154,7 +1245,15 @@ export function ReplayGrimoireScreen({
       <View
         style={[
           styles.bottomDock,
-          tableFocusMode ? styles.bottomDockFloating : styles.bottomDockFlex,
+          tableFocusMode
+            ? [
+                styles.bottomDockFloating,
+                { marginBottom: Math.max(insets.bottom, SPACING.md) },
+              ]
+            : [
+                styles.bottomDockFlex,
+                { paddingBottom: Math.max(insets.bottom, SPACING.md) },
+              ],
         ]}
       >
         {/* Phase Anchor Jump Bar */}
@@ -1167,17 +1266,26 @@ export function ReplayGrimoireScreen({
           <Pressable
             testID="replay-phase-opening"
             accessibilityRole="button"
-            accessibilityState={{ selected: clampedStepIndex === 0 }}
+            accessibilityState={{
+              selected:
+                clampedStepIndex === 0 && effectiveSegmentKind === 'opening',
+            }}
+            hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
             onPress={() => handleJumpStep(0)}
-            style={[
+            style={({ pressed }) => [
               styles.phaseChip,
-              clampedStepIndex === 0 ? styles.phaseChipActive : null,
+              clampedStepIndex === 0 && effectiveSegmentKind === 'opening'
+                ? styles.phaseChipActive
+                : null,
+              pressed ? styles.pressed : null,
             ]}
           >
             <Text
               style={[
                 styles.phaseChipText,
-                clampedStepIndex === 0 ? styles.phaseChipTextActive : null,
+                clampedStepIndex === 0 && effectiveSegmentKind === 'opening'
+                  ? styles.phaseChipTextActive
+                  : null,
               ]}
             >
               开局
@@ -1186,7 +1294,9 @@ export function ReplayGrimoireScreen({
 
           {timeline.phaseAnchors.map((anchor) => {
             const isActive =
-              clampedStepIndex > 0 && currentFrame.phase?.id === anchor.phaseId;
+              effectiveSegmentKind === 'step' &&
+              clampedStepIndex > 0 &&
+              currentFrame.phase?.id === anchor.phaseId;
             const phaseObj =
               match.phases.find((p) => p.id === anchor.phaseId) ?? null;
             return (
@@ -1198,22 +1308,26 @@ export function ReplayGrimoireScreen({
                   selected: isActive,
                   disabled: anchor.eventCount === 0,
                 }}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
                 disabled={anchor.eventCount === 0}
                 onPress={() => handleJumpPhase(anchor.phaseId)}
-                style={[
+                style={({ pressed }) => [
                   styles.phaseChip,
                   isActive ? styles.phaseChipActive : null,
                   anchor.eventCount === 0 ? styles.phaseChipDisabled : null,
+                  pressed ? styles.pressed : null,
                 ]}
               >
                 {anchor.kind === 'night' ? (
                   <Moon
-                    size={11}
+                    size={12}
+                    strokeWidth={1.6}
                     color={isActive ? COLORS.klein : COLORS.inkMuted}
                   />
                 ) : anchor.kind === 'day' ? (
                   <Sun
-                    size={11}
+                    size={12}
+                    strokeWidth={1.6}
                     color={isActive ? COLORS.klein : COLORS.inkMuted}
                   />
                 ) : null}
@@ -1228,6 +1342,36 @@ export function ReplayGrimoireScreen({
               </Pressable>
             );
           })}
+
+          {totalSteps > 0 ? (
+            <Pressable
+              testID="replay-phase-ending"
+              accessibilityRole="button"
+              accessibilityState={{
+                selected: effectiveSegmentKind === 'ending',
+              }}
+              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+              onPress={() => handleJumpStep(totalSteps, { toEnding: true })}
+              style={({ pressed }) => [
+                styles.phaseChip,
+                effectiveSegmentKind === 'ending'
+                  ? styles.phaseChipActive
+                  : null,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.phaseChipText,
+                  effectiveSegmentKind === 'ending'
+                    ? styles.phaseChipTextActive
+                    : null,
+                ]}
+              >
+                终局
+              </Text>
+            </Pressable>
+          ) : null}
         </ScrollView>
 
         {/* Playback Controls + Scrubbing Progress Bar + Lunar Rhythm Strip */}
@@ -1238,17 +1382,15 @@ export function ReplayGrimoireScreen({
               activeIndex={lunarPhaseIndex}
               color={COLORS.ink}
               activeColor={COLORS.klein}
-              gap={5}
+              gap={4}
             />
-            <Text style={styles.stepCounterText}>
-              {clampedStepIndex}/{totalSteps}
-            </Text>
           </View>
 
           <Pressable
             testID="replay-progress-bar"
             accessibilityRole="adjustable"
             accessibilityLabel="回放进度条"
+            hitSlop={{ top: 8, bottom: 8, left: 0, right: 0 }}
             onLayout={handleProgressBarLayout}
             onPress={handleScrubPress}
             style={styles.progressTrackHit}
@@ -1287,17 +1429,19 @@ export function ReplayGrimoireScreen({
                 testID="replay-prev-btn"
                 accessibilityRole="button"
                 accessibilityLabel="上一步"
-                disabled={clampedStepIndex === 0 && segmentKind !== 'ending'}
+                disabled={
+                  clampedStepIndex === 0 && effectiveSegmentKind !== 'ending'
+                }
                 onPress={handleStepPrev}
                 style={({ pressed }) => [
                   styles.transportBtn,
-                  clampedStepIndex === 0 && segmentKind !== 'ending'
+                  clampedStepIndex === 0 && effectiveSegmentKind !== 'ending'
                     ? styles.btnDisabled
                     : null,
                   pressed ? styles.pressed : null,
                 ]}
               >
-                <SkipBack size={16} color={COLORS.ink} />
+                <SkipBack size={16} strokeWidth={1.6} color={COLORS.ink} />
               </Pressable>
 
               {/* Sharp architectural Klein Blue square play block */}
@@ -1314,9 +1458,19 @@ export function ReplayGrimoireScreen({
                 ]}
               >
                 {playing ? (
-                  <Pause size={18} color="#FFFFFF" fill="#FFFFFF" />
+                  <Pause
+                    size={18}
+                    strokeWidth={1.6}
+                    color="#FFFFFF"
+                    fill="#FFFFFF"
+                  />
                 ) : (
-                  <Play size={18} color="#FFFFFF" fill="#FFFFFF" />
+                  <Play
+                    size={18}
+                    strokeWidth={1.6}
+                    color="#FFFFFF"
+                    fill="#FFFFFF"
+                  />
                 )}
               </Pressable>
 
@@ -1325,26 +1479,24 @@ export function ReplayGrimoireScreen({
                 accessibilityRole="button"
                 accessibilityLabel="下一步"
                 disabled={
-                  totalSteps === 0 ||
-                  (clampedStepIndex >= totalSteps && segmentKind === 'ending')
+                  totalSteps === 0 || effectiveSegmentKind === 'ending'
                 }
                 onPress={handleStepNext}
                 style={({ pressed }) => [
                   styles.transportBtn,
-                  totalSteps === 0 ||
-                  (clampedStepIndex >= totalSteps && segmentKind === 'ending')
+                  totalSteps === 0 || effectiveSegmentKind === 'ending'
                     ? styles.btnDisabled
                     : null,
                   pressed ? styles.pressed : null,
                 ]}
               >
-                <SkipForward size={16} color={COLORS.ink} />
+                <SkipForward size={16} strokeWidth={1.6} color={COLORS.ink} />
               </Pressable>
             </View>
 
             <View style={styles.stepCounterBox}>
-              <Text style={styles.phaseMicroCode} numberOfLines={1}>
-                {currentFrame.phaseCode}
+              <Text style={styles.stepCounterText} numberOfLines={1}>
+                {clampedStepIndex}/{totalSteps}
               </Text>
             </View>
           </View>
@@ -1354,9 +1506,7 @@ export function ReplayGrimoireScreen({
         {!tableFocusMode ? (
           <View style={styles.logSection}>
             <View style={styles.logSectionHeader}>
-              <Text style={styles.logSectionTitle}>
-                {currentFrame.phaseLabel} 日志
-              </Text>
+              <Text style={styles.logSectionTitle}>阶段日志</Text>
               <Text style={styles.logSectionCount}>
                 {currentPhaseFrames.length} 条
               </Text>
@@ -1380,12 +1530,9 @@ export function ReplayGrimoireScreen({
                 {currentPhaseFrames.map((item) => {
                   const isCurrent =
                     item.stepIndex === clampedStepIndex &&
-                    segmentKind !== 'opening';
+                    effectiveSegmentKind === 'step';
                   const isDeath = item.diff.diedIds.length > 0;
-                  const deadSet = new Set<string>();
-                  for (const [pid, st] of item.statusesBefore.entries()) {
-                    if (st.dead) deadSet.add(pid);
-                  }
+                  const deadSet = phaseDeadSetsByStep.get(item.stepIndex);
 
                   return (
                     <Pressable
@@ -1393,6 +1540,12 @@ export function ReplayGrimoireScreen({
                       testID={`replay-log-step-${item.stepIndex}`}
                       accessibilityRole="button"
                       accessibilityState={{ selected: isCurrent }}
+                      onLayout={(e) => {
+                        logRowYMapRef.current.set(
+                          item.stepIndex,
+                          e.nativeEvent.layout.y,
+                        );
+                      }}
                       onPress={() => handleJumpStep(item.stepIndex)}
                       style={({ pressed }) => [
                         styles.logRow,
@@ -1410,7 +1563,11 @@ export function ReplayGrimoireScreen({
                           #{String(item.stepIndex).padStart(2, '0')}
                         </Text>
                         {isDeath ? (
-                          <Skull size={11} color={COLORS.crimson} />
+                          <Skull
+                            size={12}
+                            strokeWidth={1.6}
+                            color={COLORS.crimson}
+                          />
                         ) : null}
                       </View>
                       <View style={styles.logRowBody}>
@@ -1451,23 +1608,24 @@ const styles = StyleSheet.create({
 
   // Top bar (marble white + architectural 1px charcoal baseline)
   topBar: {
-    height: 50,
+    minHeight: 56,
     paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.ink,
+    borderBottomColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     zIndex: 10,
   },
   iconBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1475,7 +1633,7 @@ const styles = StyleSheet.create({
   topBarCenter: {
     flex: 1,
     minWidth: 0,
-    gap: 1,
+    gap: 2,
   },
   topBarTitle: {
     fontFamily: FONTS.display,
@@ -1485,25 +1643,24 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   topBarSubtitle: {
-    fontFamily: FONTS.mono,
+    fontFamily: FONTS.body,
     fontSize: 11,
-    fontVariant: ['tabular-nums'],
     color: COLORS.inkSecondary,
   },
   topBarActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.xs,
   },
   toggleChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    height: 30,
-    paddingHorizontal: 8,
+    gap: SPACING.xs,
+    height: 36,
+    paddingHorizontal: SPACING.sm,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
   },
   toggleChipActive: {
@@ -1552,12 +1709,12 @@ const styles = StyleSheet.create({
   centerDial: {
     position: 'absolute',
     backgroundColor: COLORS.surface,
-    borderWidth: 1.2,
+    borderWidth: 1,
     borderColor: COLORS.ink,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
-    gap: 3,
+    paddingHorizontal: SPACING.sm,
+    gap: SPACING.xs,
     zIndex: 4,
   },
   crystalScript: {
@@ -1566,12 +1723,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.ink,
     letterSpacing: 0.2,
-  },
-  crystalPhase: {
-    fontFamily: FONTS.body,
-    fontSize: 10,
-    fontWeight: '500',
-    color: COLORS.inkSecondary,
   },
 
   // Seat node (on marble dial)
@@ -1587,36 +1738,36 @@ const styles = StyleSheet.create({
   },
   conditionDotsBadge: {
     position: 'absolute',
-    left: -3,
+    left: -4,
     bottom: -2,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    paddingHorizontal: 3,
+    paddingHorizontal: SPACING.xs,
     paddingVertical: 2,
-    borderRadius: RADII.xs,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
   },
   conditionDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    width: 6,
+    height: 6,
+    borderRadius: RADII.sm,
   },
   seatNickname: {
-    marginTop: 3,
+    marginTop: SPACING.xs,
     fontFamily: FONTS.body,
     fontSize: 10,
-    lineHeight: 11,
+    lineHeight: 12,
     fontWeight: '600',
     color: COLORS.ink,
     textAlign: 'center',
   },
   seatRoleName: {
     fontFamily: FONTS.body,
-    fontSize: 9,
-    lineHeight: 10,
+    fontSize: 10,
+    lineHeight: 12,
     fontWeight: '500',
     textAlign: 'center',
   },
@@ -1625,12 +1776,12 @@ const styles = StyleSheet.create({
   },
   cornerOutcomeSeal: {
     position: 'absolute',
-    top: 8,
-    right: 10,
+    top: SPACING.sm,
+    right: SPACING.md,
     zIndex: 25,
   },
 
-  // Architectural bottom dock (1.5px #0B0C10 top lintel beam, sharp 0-2px, zero shadow)
+  // Architectural bottom dock (1.5px #0B0C10 top lintel beam, softened hairline inner borders)
   bottomDock: {
     backgroundColor: COLORS.surface,
     borderTopWidth: 1.5,
@@ -1641,9 +1792,8 @@ const styles = StyleSheet.create({
   },
   bottomDockFloating: {
     marginHorizontal: SPACING.md,
-    marginBottom: SPACING.md,
     borderRadius: RADII.sm,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.ink,
   },
 
@@ -1656,19 +1806,19 @@ const styles = StyleSheet.create({
   },
   phaseStripContent: {
     paddingHorizontal: SPACING.md,
-    paddingVertical: 8,
-    gap: 6,
+    paddingVertical: SPACING.sm,
+    gap: SPACING.sm,
     alignItems: 'center',
   },
   phaseChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    height: 28,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    minHeight: 36,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.goldLine,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
   },
   phaseChipActive: {
@@ -1680,7 +1830,7 @@ const styles = StyleSheet.create({
   },
   phaseChipText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.inkSecondary,
   },
@@ -1693,19 +1843,18 @@ const styles = StyleSheet.create({
   controlsCard: {
     backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.md,
-    paddingTop: 8,
-    paddingBottom: 10,
-    gap: 6,
+    paddingVertical: SPACING.sm,
+    gap: SPACING.sm,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
   },
   progressHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
   },
   progressTrackHit: {
-    paddingVertical: 4,
+    minHeight: 28,
     justifyContent: 'center',
   },
   progressTrack: {
@@ -1726,11 +1875,11 @@ const styles = StyleSheet.create({
   },
   speedBtn: {
     minWidth: 52,
-    height: 34,
-    paddingHorizontal: 10,
+    height: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1752,14 +1901,14 @@ const styles = StyleSheet.create({
   transportGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: SPACING.md,
   },
   transportBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1780,23 +1929,10 @@ const styles = StyleSheet.create({
   },
   stepCounterText: {
     fontFamily: FONTS.mono,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
     color: COLORS.inkSecondary,
-  },
-  phaseMicroCode: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    color: COLORS.ink,
-    borderWidth: 1,
-    borderColor: COLORS.goldLine,
-    borderRadius: RADII.xs,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    backgroundColor: COLORS.canvas,
   },
 
   // Current phase log list (open hairline rows on marble console)
@@ -1810,8 +1946,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.md,
-    paddingTop: 8,
-    paddingBottom: 6,
+    paddingVertical: SPACING.sm,
   },
   logSectionTitle: {
     fontFamily: FONTS.body,
@@ -1831,15 +1966,16 @@ const styles = StyleSheet.create({
   },
   logScrollContent: {
     paddingHorizontal: SPACING.md,
-    paddingBottom: SPACING.lg,
+    paddingBottom: SPACING.md,
     gap: 0,
   },
   logRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 9,
+    minHeight: 44,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
   },
@@ -1847,14 +1983,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.kleinTint,
     borderRadius: RADII.xs,
     borderTopColor: 'transparent',
-    borderLeftWidth: 2.5,
+    borderLeftWidth: 2,
     borderLeftColor: COLORS.klein,
   },
   logRowLead: {
     width: 32,
     alignItems: 'center',
-    gap: 3,
-    paddingTop: 1,
+    gap: SPACING.xs,
+    paddingTop: 2,
   },
   logStepBadge: {
     fontFamily: FONTS.mono,

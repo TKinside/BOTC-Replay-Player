@@ -11,6 +11,7 @@ import {
 import {
   MOBILE_BACKUP_SCHEMA,
   buildMobileBackupBundle,
+  exportBackupJson,
   exportBackupJsonOnWeb,
   parseMobileBackupBundle,
 } from './mobileBackup';
@@ -227,5 +228,126 @@ describe('mobileBackup', () => {
       URL.revokeObjectURL = origRevokeObjectURL;
       vi.unstubAllGlobals();
     }
+  });
+
+  it('exportBackupJson delegates to web download when document is available', async () => {
+    const clickSpy = vi.fn();
+    const fakeBody = {
+      appendChild: vi.fn(),
+      removeChild: vi.fn(),
+    };
+    const fakeAnchor = {
+      href: '',
+      download: '',
+      style: { display: '' },
+      parentNode: fakeBody,
+      click: clickSpy,
+    };
+    vi.stubGlobal('document', {
+      body: fakeBody,
+      createElement: vi.fn(() => fakeAnchor),
+    });
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:web-export');
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      const res = await exportBackupJson('folio.json', '{"a":1}');
+      expect(res).toEqual({
+        ok: true,
+        method: 'web-download',
+        message: '已开始下载手札备份文件',
+      });
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('exportBackupJson writes cache file and invokes native share sheet honestly', async () => {
+    const written: Array<{ dir: unknown; name: string; text: string }> = [];
+    const shareAsync = vi.fn(async () => {});
+    const isAvailableAsync = vi.fn(async () => true);
+
+    class MockFile {
+      uri: string;
+      private readonly dir: unknown;
+      private readonly name: string;
+
+      constructor(dir: unknown, name: string) {
+        this.dir = dir;
+        this.name = name;
+        this.uri = `file:///cache/${name}`;
+      }
+
+      create(): void {
+        // no-op
+      }
+
+      write(content: string): void {
+        written.push({ dir: this.dir, name: this.name, text: content });
+      }
+    }
+
+    const cacheDir = { uri: 'file:///cache/' };
+    const okRes = await exportBackupJson(
+      'backup-2026.json',
+      '{"schema":"botc-folio-mobile-backup-v1"}',
+      {
+        fileSystem: { File: MockFile, Paths: { cache: cacheDir } },
+        sharing: { isAvailableAsync, shareAsync },
+      },
+    );
+
+    expect(okRes.ok).toBe(true);
+    expect(okRes.method).toBe('native-share');
+    expect(written).toEqual([
+      {
+        dir: cacheDir,
+        name: 'backup-2026.json',
+        text: '{"schema":"botc-folio-mobile-backup-v1"}',
+      },
+    ]);
+    expect(isAvailableAsync).toHaveBeenCalledTimes(1);
+    expect(shareAsync).toHaveBeenCalledWith('file:///cache/backup-2026.json', {
+      mimeType: 'application/json',
+      UTI: 'public.json',
+      dialogTitle: '导出手札备份',
+    });
+
+    // Sharing unavailable must never fake success
+    const unavailableRes = await exportBackupJson('backup.json', '{}', {
+      fileSystem: { File: MockFile, Paths: { cache: cacheDir } },
+      sharing: {
+        isAvailableAsync: vi.fn(async () => false),
+        shareAsync: vi.fn(async () => {}),
+      },
+    });
+    expect(unavailableRes.ok).toBe(false);
+    expect(unavailableRes.method).toBe('unavailable');
+
+    // Share failure returns honest error
+    const errRes = await exportBackupJson('backup.json', '{}', {
+      fileSystem: { File: MockFile, Paths: { cache: cacheDir } },
+      sharing: {
+        isAvailableAsync: vi.fn(async () => true),
+        shareAsync: vi.fn(async () => {
+          throw new Error('磁盘空间不足');
+        }),
+      },
+    });
+    expect(errRes).toEqual({
+      ok: false,
+      method: 'error',
+      message: '磁盘空间不足',
+    });
+
+    // Missing native modules in Node environment returns unavailable
+    const nodeRes = await exportBackupJson('backup.json', '{}');
+    expect(nodeRes.ok).toBe(false);
+    expect(nodeRes.method).toBe('unavailable');
   });
 });

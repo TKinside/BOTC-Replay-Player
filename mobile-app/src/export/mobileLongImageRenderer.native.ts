@@ -47,6 +47,16 @@ interface RoleDiscSkiaAssets {
   marble: SkImage | null;
 }
 
+type DisposableSkiaObject = { dispose?: () => void };
+
+function safeDispose(obj: DisposableSkiaObject | null | undefined): void {
+  try {
+    obj?.dispose?.();
+  } catch {
+    // Ignore secondary disposal errors during cleanup
+  }
+}
+
 function toSkiaFontWeight(
   skia: SkiaModule,
   weight?: 'normal' | 'semibold' | 'bold',
@@ -83,19 +93,22 @@ async function loadSkiaImageWithTimeout(
 ): Promise<SkImage | null> {
   if (!uri) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let data: DisposableSkiaObject | null = null;
   try {
-    const data = await Promise.race([
+    const fetched = await Promise.race([
       skia.Skia.Data.fromURI(uri),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), IMAGE_LOAD_TIMEOUT_MS);
       }),
     ]);
-    if (!data) return null;
-    return skia.Skia.Image.MakeImageFromEncoded(data);
+    if (!fetched) return null;
+    data = fetched as unknown as DisposableSkiaObject;
+    return skia.Skia.Image.MakeImageFromEncoded(fetched);
   } catch {
     return null;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    safeDispose(data);
   }
 }
 
@@ -135,6 +148,7 @@ function paintParagraphText(
   options: {
     fontWeight?: 'normal' | 'semibold' | 'bold';
     fontFamily?: 'serif' | 'sans' | 'mono';
+    tabularNums?: boolean;
     align?: 'left' | 'center' | 'right';
     layoutWidth: number;
     haloColor?: string;
@@ -149,6 +163,9 @@ function paintParagraphText(
     fontSize,
     fontStyle: { weight: toSkiaFontWeight(skia, options.fontWeight) },
     fontFamilies: toSkiaFontFamilies(options.fontFamily),
+    ...(options.tabularNums
+      ? { fontFeatures: [{ name: 'tnum', value: 1 }] }
+      : {}),
     ...(options.haloColor
       ? {
           shadows: [
@@ -434,6 +451,7 @@ function drawPlanToSkiaCanvas(
           {
             fontWeight: cmd.fontWeight,
             fontFamily: cmd.fontFamily,
+            tabularNums: cmd.tabularNums,
             align: cmd.align,
             layoutWidth,
           },
@@ -481,27 +499,51 @@ export async function renderMobileLongImage(
     throw new Error('无法创建 Skia 离屏画布，请稍后重试。');
   }
 
-  const canvas = surface.getCanvas();
-  const vellumDiscUri = RNImage.resolveAssetSource(ROLE_DISC_BG_ASSET)?.uri ?? '';
-  const marbleDiscUri =
-    RNImage.resolveAssetSource(ROLE_DISC_MARBLE_ASSET)?.uri ?? '';
-  const [images, roleDiscVellumSkImg, roleDiscMarbleSkImg] = await Promise.all([
-    preloadSkiaImages(skia, plan.commands),
-    vellumDiscUri
-      ? loadSkiaImageWithTimeout(skia, vellumDiscUri)
-      : Promise.resolve(null),
-    marbleDiscUri
-      ? loadSkiaImageWithTimeout(skia, marbleDiscUri)
-      : Promise.resolve(null),
-  ]);
-  drawPlanToSkiaCanvas(skia, canvas, plan, images, {
-    vellum: roleDiscVellumSkImg,
-    marble: roleDiscMarbleSkImg,
-  });
+  let images: Map<string, SkImage> | null = null;
+  let roleDiscVellumSkImg: SkImage | null = null;
+  let roleDiscMarbleSkImg: SkImage | null = null;
+  let snapshot: SkImage | null = null;
+  let pngBytes: Uint8Array | null = null;
 
-  surface.flush();
-  const snapshot = surface.makeImageSnapshot();
-  const pngBytes = snapshot.encodeToBytes(skia.ImageFormat.PNG, 100);
+  try {
+    const canvas = surface.getCanvas();
+    const vellumDiscUri =
+      RNImage.resolveAssetSource(ROLE_DISC_BG_ASSET)?.uri ?? '';
+    const marbleDiscUri =
+      RNImage.resolveAssetSource(ROLE_DISC_MARBLE_ASSET)?.uri ?? '';
+    const [preloadedImages, vellumImg, marbleImg] = await Promise.all([
+      preloadSkiaImages(skia, plan.commands),
+      vellumDiscUri
+        ? loadSkiaImageWithTimeout(skia, vellumDiscUri)
+        : Promise.resolve(null),
+      marbleDiscUri
+        ? loadSkiaImageWithTimeout(skia, marbleDiscUri)
+        : Promise.resolve(null),
+    ]);
+    images = preloadedImages;
+    roleDiscVellumSkImg = vellumImg;
+    roleDiscMarbleSkImg = marbleImg;
+    drawPlanToSkiaCanvas(skia, canvas, plan, preloadedImages, {
+      vellum: vellumImg,
+      marble: marbleImg,
+    });
+
+    surface.flush();
+    snapshot = surface.makeImageSnapshot();
+    pngBytes = snapshot.encodeToBytes(skia.ImageFormat.PNG, 100);
+  } finally {
+    safeDispose(snapshot as unknown as DisposableSkiaObject | null);
+    safeDispose(roleDiscVellumSkImg as unknown as DisposableSkiaObject | null);
+    safeDispose(roleDiscMarbleSkImg as unknown as DisposableSkiaObject | null);
+    if (images) {
+      for (const img of images.values()) {
+        safeDispose(img as unknown as DisposableSkiaObject);
+      }
+      images.clear();
+    }
+    safeDispose(surface as unknown as DisposableSkiaObject);
+  }
+
   if (!pngBytes || pngBytes.byteLength === 0) {
     throw new Error('长图 PNG 编码失败。');
   }
@@ -526,21 +568,36 @@ export async function saveLongImageToLibrary(
   img: RenderedLongImage,
   _filename?: string,
 ): Promise<SaveLongImageResult> {
-  const MediaLibrary = getMediaLibraryModule();
-  const permission = await MediaLibrary.requestPermissionsAsync(true);
-  if (!permission.granted) {
+  try {
+    const MediaLibrary = getMediaLibraryModule();
+    const permission = await MediaLibrary.requestPermissionsAsync(true);
+    if (!permission.granted) {
+      const guidance =
+        permission.canAskAgain === false
+          ? '相册写入权限已被永久拒绝，请前往「系统设置 → 应用权限」手动开启后重试。'
+          : '未获得系统相册写入权限，请在系统设置中授权后重试。';
+      return {
+        saved: false,
+        method: 'permission-denied',
+        message: guidance,
+      };
+    }
+    await MediaLibrary.saveToLibraryAsync(img.uri);
+    return {
+      saved: true,
+      method: 'media-library',
+      message: '已保存至系统相册。',
+    };
+  } catch (err: unknown) {
+    const detail = err instanceof Error && err.message ? err.message : '';
     return {
       saved: false,
-      method: 'permission-denied',
-      message: '未获得系统相册写入权限，请在系统设置中授权后重试。',
+      method: 'unsupported',
+      message: detail
+        ? `保存至系统相册失败：${detail}`
+        : '保存至系统相册失败，请检查存储空间或系统权限后重试。',
     };
   }
-  await MediaLibrary.saveToLibraryAsync(img.uri);
-  return {
-    saved: true,
-    method: 'media-library',
-    message: '已保存至系统相册。',
-  };
 }
 
 /** Open the native system share sheet for the rendered PNG file. */
@@ -548,24 +605,35 @@ export async function shareLongImage(
   img: RenderedLongImage,
   title?: string,
 ): Promise<ShareLongImageResult> {
-  const Sharing = getSharingModule();
-  const available = await Sharing.isAvailableAsync();
-  if (!available) {
+  try {
+    const Sharing = getSharingModule();
+    const available = await Sharing.isAvailableAsync();
+    if (!available) {
+      return {
+        shared: false,
+        method: 'unavailable',
+        message: '当前设备暂不支持系统分享面板。',
+      };
+    }
+
+    await Sharing.shareAsync(img.uri, {
+      mimeType: 'image/png',
+      UTI: 'public.png',
+      dialogTitle: title?.trim() || '转发复盘长图',
+    });
+    return {
+      shared: true,
+      method: 'native-share',
+      message: '已调起系统分享。',
+    };
+  } catch (err: unknown) {
+    const detail = err instanceof Error && err.message ? err.message : '';
     return {
       shared: false,
       method: 'unavailable',
-      message: '当前设备暂不支持系统分享面板。',
+      message: detail
+        ? `调起系统分享失败：${detail}`
+        : '调起系统分享失败，请稍后重试。',
     };
   }
-
-  await Sharing.shareAsync(img.uri, {
-    mimeType: 'image/png',
-    UTI: 'public.png',
-    dialogTitle: title?.trim() || '转发复盘长图',
-  });
-  return {
-    shared: true,
-    method: 'native-share',
-    message: '已调起系统分享。',
-  };
 }

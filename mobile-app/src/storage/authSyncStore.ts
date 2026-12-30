@@ -91,6 +91,7 @@ export interface AuthSyncSnapshot {
   recoveryCodes: string[] | null;
   latestRelease: MobileAppLatestResponse | null;
   error: string | null;
+  lastError: string | null;
 }
 
 export interface AuthSyncStoreOptions {
@@ -252,6 +253,7 @@ export class AuthSyncStore {
       recoveryCodes: null,
       latestRelease: null,
       error: null,
+      lastError: null,
     };
 
     if (this.autoSync) {
@@ -270,10 +272,20 @@ export class AuthSyncStore {
   }
 
   private persistPendingQueue(): void {
-    void this.database.setPreference(
-      PENDING_SYNC_PREF_KEY,
-      clonePendingQueue(this.pendingQueue),
-    );
+    void this.database
+      .setPreference(
+        PENDING_SYNC_PREF_KEY,
+        clonePendingQueue(this.pendingQueue),
+      )
+      .catch((err: unknown) => {
+        const detail =
+          err instanceof Error && err.message.trim().length > 0
+            ? err.message.trim()
+            : '本地存储写入异常';
+        this.emit({
+          lastError: `待同步记录保存失败：${detail}`,
+        });
+      });
   }
 
   private clearDebounceTimer(): void {
@@ -435,7 +447,13 @@ export class AuthSyncStore {
   };
 
   private emit(patch: Partial<AuthSyncSnapshot>): void {
-    this.snapshot = { ...this.snapshot, ...patch };
+    const nextPatch: Partial<AuthSyncSnapshot> = { ...patch };
+    if ('lastError' in nextPatch && !('error' in nextPatch)) {
+      nextPatch.error = nextPatch.lastError ?? null;
+    } else if ('error' in nextPatch && !('lastError' in nextPatch)) {
+      nextPatch.lastError = nextPatch.error ?? null;
+    }
+    this.snapshot = { ...this.snapshot, ...nextPatch };
     for (const listener of this.listeners) {
       listener();
     }
@@ -514,9 +532,11 @@ export class AuthSyncStore {
             user = authenticated ? me.user : null;
           }
 
+          let sessionExpiredError: string | null = null;
           if (token && !authenticated) {
             await this.secureStore.deleteSecret(SESSION_TOKEN_SECRET_KEY);
             nextToken = null;
+            sessionExpiredError = '登录状态已失效，请重新登录';
           }
 
           this.emit({
@@ -527,7 +547,8 @@ export class AuthSyncStore {
             user,
             sessionToken: nextToken,
             syncState: this.snapshot.syncState === 'offline' ? 'idle' : this.snapshot.syncState,
-            error: null,
+            error: sessionExpiredError,
+            lastError: sessionExpiredError,
           });
 
           if (this.autoSync && authenticated && nextToken) {
@@ -537,14 +558,16 @@ export class AuthSyncStore {
           if (err instanceof MobileApiError) {
             if (err.status === 401 && token) {
               await this.secureStore.deleteSecret(SESSION_TOKEN_SECRET_KEY);
+              const expiredMsg = '登录状态已失效，请重新登录';
               this.emit({
                 initialized: true,
                 loading: false,
                 authenticated: false,
                 user: null,
                 sessionToken: null,
-                syncState: 'error',
-                error: err.message,
+                syncState: 'idle',
+                error: expiredMsg,
+                lastError: expiredMsg,
               });
             } else {
               this.emit({
@@ -552,17 +575,20 @@ export class AuthSyncStore {
                 loading: false,
                 syncState: 'error',
                 error: err.message,
+                lastError: err.message,
               });
             }
           } else {
+            const offlineMsg =
+              err instanceof Error && err.message.trim().length > 0
+                ? `网络连接不可用，已切换为离线模式（${err.message.trim()}）`
+                : '网络连接不可用，已切换为离线模式';
             this.emit({
               initialized: true,
               loading: false,
               syncState: 'offline',
-              error:
-                err instanceof Error
-                  ? err.message
-                  : '网络连接不可用，已切换为离线模式',
+              error: offlineMsg,
+              lastError: offlineMsg,
             });
           }
         }
@@ -1137,11 +1163,14 @@ export class AuthSyncStore {
             PENDING_SYNC_PREF_KEY,
             clonePendingQueue(this.pendingQueue),
           ),
-        ]);
+        ]).catch(() => {
+          // Keep original sync error intact if secondary queue persistence also fails.
+        });
 
         if (err instanceof MobileApiError) {
           if (err.status === 401) {
             await this.secureStore.deleteSecret(SESSION_TOKEN_SECRET_KEY);
+            const expiredMsg = '登录状态已失效，请重新登录';
             this.emit({
               authenticated: false,
               user: null,
@@ -1149,7 +1178,8 @@ export class AuthSyncStore {
               versionMap: nextVersionMap,
               pendingChangesCount: this.computePendingChangesCount(),
               syncState: 'error',
-              error: err.message,
+              error: expiredMsg,
+              lastError: expiredMsg,
             });
           } else {
             this.emit({
@@ -1157,20 +1187,22 @@ export class AuthSyncStore {
               pendingChangesCount: this.computePendingChangesCount(),
               syncState: 'error',
               error: err.message,
+              lastError: err.message,
             });
           }
           throw err;
         }
 
         const offlineMessage =
-          err instanceof Error
-            ? err.message
-            : '网络连接不可用，已切换为离线模式';
+          err instanceof Error && err.message.trim().length > 0
+            ? `网络连接不可用，改动已暂存本地（${err.message.trim()}）`
+            : '网络连接不可用，改动已暂存本地';
         this.emit({
           versionMap: nextVersionMap,
           pendingChangesCount: this.computePendingChangesCount(),
           syncState: 'offline',
           error: offlineMessage,
+          lastError: offlineMessage,
         });
         return null;
       } finally {

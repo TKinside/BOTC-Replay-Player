@@ -1,13 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, Search, X } from 'lucide-react-native';
 import { buildCustomEffectSnippet } from '@/lib/abilitySuggestions';
 import {
@@ -27,6 +31,7 @@ import {
   type RoleDef,
   type StatusPatch,
 } from '../core/sharedEngine';
+import { triggerHaptic } from '../motion/haptics';
 import { RoleMedallion, WaxSealButton } from './TarotPrimitives';
 import {
   COLORS,
@@ -84,6 +89,8 @@ const FACTION_FILTER_OPTIONS: readonly {
 
 const WORD_JOINER = '\u2060';
 const LEADING_PUNCT_RE = /^[ \t]*([。，；：！？、））」』,.!?;:]+)/;
+const INITIAL_ROLE_LIMIT = 36;
+const HIT_SLOP_SM = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 
 function PreviewRichText({
   text,
@@ -256,11 +263,12 @@ function getFollowUpMode(
 
 export function AbilityActionSheet(props: AbilityActionSheetProps) {
   if (!props.visible || !props.suggestion) return null;
-  const resetKey = `${props.actor?.id ?? 'st'}-${props.suggestion.id}`;
+  const resetKey = `${props.phase.id}-${props.actor?.id ?? 'st'}-${props.suggestion.id}`;
   return (
     <Modal
       visible={props.visible}
       transparent
+      statusBarTranslucent
       animationType="fade"
       onRequestClose={props.onClose}
     >
@@ -288,6 +296,8 @@ function AbilityActionSheetBody({
 }: Omit<AbilityActionSheetProps, 'suggestion'> & {
   suggestion: AbilitySuggestion;
 }) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const initialAct = suggestion.action;
   const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>(() =>
     initialAct.kind === 'learn-player-is-role' &&
@@ -318,6 +328,13 @@ function AbilityActionSheetBody({
   );
   const [useAllOfficialRoles, setUseAllOfficialRoles] =
     useState<boolean>(false);
+  const [showAllRoles, setShowAllRoles] = useState<boolean>(false);
+
+  const sheetMaxWidth = Math.min(windowWidth, 460);
+  const sheetMaxHeight = Math.min(windowHeight * 0.72, 560) + insets.bottom;
+  const contentInnerWidth = Math.max(280, sheetMaxWidth - SPACING.lg * 2);
+  const seatChipWidth = Math.floor((contentInnerWidth - SPACING.sm * 2) / 3);
+  const roleChipWidth = Math.floor((contentInnerWidth - SPACING.sm) / 2);
 
   const dynamicTruthHint = useMemo(() => {
     if (actor && role) {
@@ -381,6 +398,7 @@ function AbilityActionSheetBody({
     : actorLabel?.trim() || '说书人';
 
   const togglePlayer = (playerId: string) => {
+    triggerHaptic('selection');
     setSelectedPlayerIds((prev) => {
       if (prev.includes(playerId)) {
         return prev.filter((id) => id !== playerId);
@@ -396,6 +414,7 @@ function AbilityActionSheetBody({
   };
 
   const toggleRole = (roleId: string) => {
+    triggerHaptic('selection');
     setSelectedRoleIds((prev) => {
       if (prev.includes(roleId)) {
         return prev.filter((id) => id !== roleId);
@@ -413,6 +432,7 @@ function AbilityActionSheetBody({
   const applyTruthPrefill = () => {
     const prefill = dynamicTruthHint?.prefill;
     if (!prefill) return;
+    triggerHaptic('light');
     if (prefill.kind === 'yes-no') {
       setYesNo(prefill.yesNo);
     } else if (prefill.kind === 'number') {
@@ -952,540 +972,694 @@ function AbilityActionSheetBody({
   const hasInterference = Boolean(
     dynamicTruthHint && dynamicTruthHint.interferenceWarnings.length > 0,
   );
+  const isSearchingRoles = roleQuery.trim().length > 0;
+  const visibleRoles =
+    isSearchingRoles || showAllRoles
+      ? rolePool
+      : rolePool.slice(0, INITIAL_ROLE_LIMIT);
+  const hiddenRoleCount = rolePool.length - visibleRoles.length;
 
   return (
-    <View testID="ability-action-sheet" style={styles.backdrop}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View style={styles.sheetCard}>
-        {/* Compact Sheet Header */}
-        <View style={styles.header}>
-          <View style={styles.headerTexts}>
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {suggestion.label}
-            </Text>
-            <Text style={styles.headerSub} numberOfLines={1}>
-              {actor
-                ? `${actor.seatIndex + 1}号·${actor.name}${role ? ` · ${localizeRoleName(role, 'zh-CN')}` : ''}`
-                : `${actorLabel ?? '说书人'}${role ? ` · ${localizeRoleName(role, 'zh-CN')}` : ''}`}
-            </Text>
-          </View>
-          <Pressable
-            testID="ability-sheet-close"
-            accessibilityRole="button"
-            accessibilityLabel="关闭能力录入"
-            onPress={onClose}
-            style={styles.closeBtn}
-          >
-            <X size={16} strokeWidth={1.6} color={COLORS.silver} />
-          </Pressable>
-        </View>
-
-        {/* Compact Truth Hint + Live Log Preview (quiet left hairline blocks) */}
-        <View style={styles.topStickySection}>
-          {dynamicTruthHint ? (
-            <View
-              testID="ability-truth-hint"
-              style={[
-                styles.truthRailBlock,
-                hasInterference ? styles.truthRailBlockWarn : null,
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={styles.keyboardWrap}
+    >
+      <View testID="ability-action-sheet" style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
+          style={[
+            styles.sheetCard,
+            { maxWidth: sheetMaxWidth, maxHeight: sheetMaxHeight },
+          ]}
+        >
+          {/* Compact Sheet Header */}
+          <View style={styles.header}>
+            <View style={styles.headerTexts}>
+              <Text style={styles.headerTitle} numberOfLines={1}>
+                {suggestion.label}
+              </Text>
+              <Text style={styles.headerSub} numberOfLines={1}>
+                {actor
+                  ? `${actor.seatIndex + 1}号·${actor.name}${role ? ` · ${localizeRoleName(role, 'zh-CN')}` : ''}`
+                  : `${actorLabel ?? '说书人'}${role ? ` · ${localizeRoleName(role, 'zh-CN')}` : ''}`}
+              </Text>
+            </View>
+            <Pressable
+              testID="ability-sheet-close"
+              accessibilityRole="button"
+              accessibilityLabel="关闭能力录入"
+              onPress={() => {
+                triggerHaptic('selection');
+                onClose();
+              }}
+              style={({ pressed }) => [
+                styles.closeBtn,
+                pressed ? styles.pressed : null,
               ]}
             >
-              <View style={styles.truthTopRow}>
-                <Text style={styles.truthLabel}>魔典真值</Text>
-                {dynamicTruthHint.prefill ? (
-                  <Pressable
-                    testID="ability-prefill-truth-btn"
-                    onPress={applyTruthPrefill}
-                    style={styles.prefillBtn}
-                  >
-                    <Text style={styles.prefillBtnText}>填入真值</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-              <Text style={styles.truthSummary} numberOfLines={2}>
-                {dynamicTruthHint.summary}
-              </Text>
-              {dynamicTruthHint.detail ? (
-                <Text style={styles.truthDetail} numberOfLines={1}>
-                  {dynamicTruthHint.detail}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
-
-          <View testID="ability-preview-box" style={styles.previewRailBlock}>
-            <PreviewRichText
-              text={result.text}
-              players={allPlayers}
-              roles={allKnownRoles}
-            />
+              <X size={18} strokeWidth={1.6} color={COLORS.silver} />
+            </Pressable>
           </View>
-        </View>
 
-        <ScrollView
-          style={styles.bodyScroll}
-          contentContainerStyle={styles.bodyScrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Step 1: Compact 12-Seat Selection Grid */}
-          {playerBounds.needsPlayers ? (
-            <View style={styles.sectionBlock}>
-              <View style={styles.sectionHeader}>
-                <Text style={TYPOGRAPHY.overline}>
-                  选择目标玩家（{selectedPlayerIds.length}/{playerBounds.max}）
-                </Text>
-                {selectedPlayerIds.length > 0 ? (
-                  <Pressable onPress={() => setSelectedPlayerIds([])}>
-                    <Text style={styles.clearLink}>清空</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-
-              <View style={styles.seatGrid}>
-                {allPlayers.map((p) => {
-                  const isPicked = selectedPlayerIds.includes(p.id);
-                  const resolved = resolveSeatRoles(
-                    p,
-                    match.script.roles,
-                    'zh-CN',
-                  );
-                  const live = liveStatusSync.byPlayerId.get(p.id);
-                  return (
+          {/* Compact Truth Hint + Live Log Preview (quiet left hairline blocks) */}
+          <View style={styles.topStickySection}>
+            {dynamicTruthHint ? (
+              <View
+                testID="ability-truth-hint"
+                style={[
+                  styles.truthRailBlock,
+                  hasInterference ? styles.truthRailBlockWarn : null,
+                ]}
+              >
+                <View style={styles.truthTopRow}>
+                  <Text style={styles.truthLabel}>魔典真值</Text>
+                  {dynamicTruthHint.prefill ? (
                     <Pressable
-                      key={p.id}
-                      testID={`ability-seat-${p.id}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isPicked }}
-                      onPress={() => togglePlayer(p.id)}
-                      style={[
-                        styles.seatChip,
-                        isPicked ? styles.seatChipActive : null,
-                        live?.dead ? styles.seatChipDead : null,
+                      testID="ability-prefill-truth-btn"
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={applyTruthPrefill}
+                      style={({ pressed }) => [
+                        styles.prefillBtn,
+                        pressed ? styles.pressed : null,
                       ]}
                     >
-                      <View style={styles.seatChipTop}>
+                      <Text style={styles.prefillBtnText}>填入真值</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <Text style={styles.truthSummary} numberOfLines={2}>
+                  {dynamicTruthHint.summary}
+                </Text>
+                {dynamicTruthHint.detail ? (
+                  <Text style={styles.truthDetail} numberOfLines={1}>
+                    {dynamicTruthHint.detail}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            <View testID="ability-preview-box" style={styles.previewRailBlock}>
+              <PreviewRichText
+                text={result.text}
+                players={allPlayers}
+                roles={allKnownRoles}
+              />
+            </View>
+          </View>
+
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.bodyScrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Step 1: Compact Seat Selection Grid */}
+            {playerBounds.needsPlayers ? (
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeader}>
+                  <Text style={[TYPOGRAPHY.overline, styles.tabularText]}>
+                    选择目标玩家（{selectedPlayerIds.length}/{playerBounds.max}）
+                  </Text>
+                  {selectedPlayerIds.length > 0 ? (
+                    <Pressable
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setSelectedPlayerIds([]);
+                      }}
+                      style={({ pressed }) => [
+                        styles.inlineTextBtn,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Text style={styles.clearLink}>清空</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                <View style={styles.seatGrid}>
+                  {allPlayers.map((p) => {
+                    const isPicked = selectedPlayerIds.includes(p.id);
+                    const resolved = resolveSeatRoles(
+                      p,
+                      match.script.roles,
+                      'zh-CN',
+                    );
+                    const live = liveStatusSync.byPlayerId.get(p.id);
+                    return (
+                      <Pressable
+                        key={p.id}
+                        testID={`ability-seat-${p.id}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isPicked }}
+                        onPress={() => togglePlayer(p.id)}
+                        style={({ pressed }) => [
+                          styles.seatChip,
+                          { width: seatChipWidth },
+                          isPicked ? styles.seatChipActive : null,
+                          live?.dead ? styles.seatChipDead : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <View style={styles.seatChipTop}>
+                          <Text
+                            style={[
+                              styles.seatChipNum,
+                              isPicked ? styles.seatChipNumActive : null,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {p.seatIndex + 1}号 {p.name}
+                          </Text>
+                          {isPicked ? (
+                            <Check
+                              size={12}
+                              strokeWidth={1.6}
+                              color={COLORS.klein}
+                            />
+                          ) : null}
+                        </View>
                         <Text
                           style={[
-                            styles.seatChipNum,
-                            isPicked ? styles.seatChipNumActive : null,
+                            styles.seatChipRole,
+                            {
+                              color: getFactionColor(resolved.trueRole?.faction),
+                            },
                           ]}
                           numberOfLines={1}
                         >
-                          {p.seatIndex + 1}号 {p.name}
+                          {resolved.mainRole?.name ?? '未指派'}
                         </Text>
-                        {isPicked ? (
-                          <Check size={11} color={COLORS.klein} />
-                        ) : null}
-                      </View>
-                      <Text
-                        style={[
-                          styles.seatChipRole,
-                          {
-                            color: getFactionColor(resolved.trueRole?.faction),
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {resolved.mainRole?.name ?? '未指派'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {/* Step 2: Yes / No (immediately visible without scrolling on 390x844) */}
-          {followUpMode === 'yes-no' ? (
-            <View style={styles.sectionBlock}>
-              <Text style={TYPOGRAPHY.overline}>得知结果（是 / 否）</Text>
-              <View style={styles.binaryRow}>
-                <Pressable
-                  testID="ability-yes-btn"
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: yesNo === 'yes' }}
-                  onPress={() => setYesNo('yes')}
-                  style={[
-                    styles.binaryBtn,
-                    yesNo === 'yes' ? styles.binaryBtnYesActive : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.binaryBtnText,
-                      yesNo === 'yes' ? styles.binaryBtnTextYesActive : null,
+            {/* Step 2: Yes / No */}
+            {followUpMode === 'yes-no' ? (
+              <View style={styles.sectionBlock}>
+                <Text style={TYPOGRAPHY.overline}>得知结果（是 / 否）</Text>
+                <View style={styles.binaryRow}>
+                  <Pressable
+                    testID="ability-yes-btn"
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: yesNo === 'yes' }}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setYesNo('yes');
+                    }}
+                    style={({ pressed }) => [
+                      styles.binaryBtn,
+                      yesNo === 'yes' ? styles.binaryBtnYesActive : null,
+                      pressed ? styles.pressed : null,
                     ]}
                   >
-                    是
-                  </Text>
-                </Pressable>
-                <Pressable
-                  testID="ability-no-btn"
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: yesNo === 'no' }}
-                  onPress={() => setYesNo('no')}
-                  style={[
-                    styles.binaryBtn,
-                    yesNo === 'no' ? styles.binaryBtnNoActive : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.binaryBtnText,
-                      yesNo === 'no' ? styles.binaryBtnTextNoActive : null,
-                    ]}
-                  >
-                    否
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
-
-          {/* Step 2b: Number */}
-          {followUpMode === 'number' ? (
-            <View style={styles.sectionBlock}>
-              <Text style={TYPOGRAPHY.overline}>得知数字与量词</Text>
-              <View style={styles.numQuickRow}>
-                {NUMBER_QUICK_OPTIONS.map((n) => {
-                  const active = numberVal === n;
-                  return (
-                    <Pressable
-                      key={n}
-                      testID={`ability-num-${n}`}
-                      onPress={() => setNumberVal(n)}
+                    <Text
                       style={[
-                        styles.numPill,
-                        active ? styles.numPillActive : null,
+                        styles.binaryBtnText,
+                        yesNo === 'yes' ? styles.binaryBtnTextYesActive : null,
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.numPillText,
-                          active ? styles.numPillTextActive : null,
-                        ]}
-                      >
-                        {n}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-                <TextInput
-                  testID="ability-num-input"
-                  value={numberVal}
-                  onChangeText={setNumberVal}
-                  keyboardType="numeric"
-                  placeholder="自填"
-                  placeholderTextColor={COLORS.inkMuted}
-                  style={styles.numInput}
-                />
-              </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                {NUMBER_SUFFIX_OPTIONS.map((suf) => {
-                  const active = numberSuffix === suf;
-                  return (
-                    <Pressable
-                      key={suf || 'none'}
-                      onPress={() => setNumberSuffix(suf)}
+                      是
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    testID="ability-no-btn"
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: yesNo === 'no' }}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setYesNo('no');
+                    }}
+                    style={({ pressed }) => [
+                      styles.binaryBtn,
+                      yesNo === 'no' ? styles.binaryBtnNoActive : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Text
                       style={[
-                        styles.filterChip,
-                        active ? styles.filterChipActive : null,
+                        styles.binaryBtnText,
+                        yesNo === 'no' ? styles.binaryBtnTextNoActive : null,
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          active ? styles.filterChipTextActive : null,
+                      否
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Step 2b: Number */}
+            {followUpMode === 'number' ? (
+              <View style={styles.sectionBlock}>
+                <Text style={TYPOGRAPHY.overline}>得知数字与量词</Text>
+                <View style={styles.numQuickRow}>
+                  {NUMBER_QUICK_OPTIONS.map((n) => {
+                    const active = numberVal === n;
+                    return (
+                      <Pressable
+                        key={n}
+                        testID={`ability-num-${n}`}
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setNumberVal(n);
+                        }}
+                        style={({ pressed }) => [
+                          styles.numPill,
+                          active ? styles.numPillActive : null,
+                          pressed ? styles.pressed : null,
                         ]}
                       >
-                        {suf || '仅数字'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          ) : null}
-
-          {/* Step 2c: Alignment */}
-          {followUpMode === 'alignment' ? (
-            <View style={styles.sectionBlock}>
-              <Text style={TYPOGRAPHY.overline}>得知阵营</Text>
-              <View style={styles.binaryRow}>
-                <Pressable
-                  testID="ability-align-good"
-                  onPress={() => setAlignmentVal('good')}
-                  style={[
-                    styles.binaryBtn,
-                    alignmentVal === 'good' ? styles.binaryBtnGoodActive : null,
-                  ]}
+                        <Text
+                          style={[
+                            styles.numPillText,
+                            active ? styles.numPillTextActive : null,
+                          ]}
+                        >
+                          {n}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                  <TextInput
+                    testID="ability-num-input"
+                    value={numberVal}
+                    onChangeText={setNumberVal}
+                    keyboardType="numeric"
+                    placeholder="自填"
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.numInput}
+                  />
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.chipRow}
                 >
-                  <Text
-                    style={[
-                      styles.binaryBtnText,
-                      alignmentVal === 'good' ? { color: COLORS.good } : null,
+                  {NUMBER_SUFFIX_OPTIONS.map((suf) => {
+                    const active = numberSuffix === suf;
+                    return (
+                      <Pressable
+                        key={suf || 'none'}
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setNumberSuffix(suf);
+                        }}
+                        style={({ pressed }) => [
+                          styles.filterChip,
+                          active ? styles.filterChipActive : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            active ? styles.filterChipTextActive : null,
+                          ]}
+                        >
+                          {suf || '仅数字'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {/* Step 2c: Alignment */}
+            {followUpMode === 'alignment' ? (
+              <View style={styles.sectionBlock}>
+                <Text style={TYPOGRAPHY.overline}>得知阵营</Text>
+                <View style={styles.binaryRow}>
+                  <Pressable
+                    testID="ability-align-good"
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setAlignmentVal('good');
+                    }}
+                    style={({ pressed }) => [
+                      styles.binaryBtn,
+                      alignmentVal === 'good'
+                        ? styles.binaryBtnGoodActive
+                        : null,
+                      pressed ? styles.pressed : null,
                     ]}
                   >
-                    善良阵营
-                  </Text>
-                </Pressable>
-                <Pressable
-                  testID="ability-align-evil"
-                  onPress={() => setAlignmentVal('evil')}
-                  style={[
-                    styles.binaryBtn,
-                    alignmentVal === 'evil' ? styles.binaryBtnEvilActive : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.binaryBtnText,
-                      alignmentVal === 'evil' ? { color: COLORS.evil } : null,
+                    <Text
+                      style={[
+                        styles.binaryBtnText,
+                        alignmentVal === 'good' ? { color: COLORS.good } : null,
+                      ]}
+                    >
+                      善良阵营
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    testID="ability-align-evil"
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setAlignmentVal('evil');
+                    }}
+                    style={({ pressed }) => [
+                      styles.binaryBtn,
+                      alignmentVal === 'evil'
+                        ? styles.binaryBtnEvilActive
+                        : null,
+                      pressed ? styles.pressed : null,
                     ]}
                   >
-                    邪恶阵营
-                  </Text>
-                </Pressable>
+                    <Text
+                      style={[
+                        styles.binaryBtnText,
+                        alignmentVal === 'evil' ? { color: COLORS.evil } : null,
+                      ]}
+                    >
+                      邪恶阵营
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {/* Step 2d: Status / Custom Effect / Fang Gu Toggle */}
-          {followUpMode === 'status-toggle' ? (
-            <Pressable
-              testID="ability-effect-toggle"
-              onPress={() => setApplyEffect((prev) => !prev)}
-              style={styles.effectToggleRow}
-            >
-              <View
-                style={[
-                  styles.checkSquare,
-                  applyEffect ? styles.checkSquareActive : null,
-                ]}
-              >
-                {applyEffect ? <Check size={12} color="#FFFFFF" /> : null}
-              </View>
-              <Text style={styles.effectToggleText}>{statusToggleLabel}</Text>
-            </Pressable>
-          ) : null}
-
-          {followUpMode === 'custom-effect' &&
-          act.kind === 'choose-players' &&
-          act.followUp?.kind === 'custom-effect' ? (
-            <Pressable
-              testID="ability-custom-effect-toggle"
-              onPress={() => setApplyEffect((prev) => !prev)}
-              style={styles.effectToggleRow}
-            >
-              <View
-                style={[
-                  styles.checkSquare,
-                  applyEffect ? styles.checkSquareActive : null,
-                ]}
-              >
-                {applyEffect ? <Check size={12} color="#FFFFFF" /> : null}
-              </View>
-              <Text style={styles.effectToggleText}>
-                {act.followUp.checkboxLabel}
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {followUpMode === 'fanggu-kill' ? (
-            <View style={styles.fangGuBox}>
+            {/* Step 2d: Status / Custom Effect / Fang Gu Toggle */}
+            {followUpMode === 'status-toggle' ? (
               <Pressable
-                testID="ability-fanggu-kill-toggle"
+                testID="ability-effect-toggle"
                 onPress={() => {
+                  triggerHaptic('selection');
                   setApplyEffect((prev) => !prev);
-                  setFangGuJump(false);
                 }}
-                style={styles.effectToggleRow}
+                style={({ pressed }) => [
+                  styles.effectToggleRow,
+                  pressed ? styles.pressed : null,
+                ]}
               >
                 <View
                   style={[
                     styles.checkSquare,
-                    applyEffect && !fangGuJump ? styles.checkSquareActive : null,
+                    applyEffect ? styles.checkSquareActive : null,
                   ]}
                 >
-                  {applyEffect && !fangGuJump ? (
-                    <Check size={12} color="#FFFFFF" />
+                  {applyEffect ? (
+                    <Check size={12} strokeWidth={1.6} color="#FFFFFF" />
+                  ) : null}
+                </View>
+                <Text style={styles.effectToggleText}>{statusToggleLabel}</Text>
+              </Pressable>
+            ) : null}
+
+            {followUpMode === 'custom-effect' &&
+            act.kind === 'choose-players' &&
+            act.followUp?.kind === 'custom-effect' ? (
+              <Pressable
+                testID="ability-custom-effect-toggle"
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setApplyEffect((prev) => !prev);
+                }}
+                style={({ pressed }) => [
+                  styles.effectToggleRow,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.checkSquare,
+                    applyEffect ? styles.checkSquareActive : null,
+                  ]}
+                >
+                  {applyEffect ? (
+                    <Check size={12} strokeWidth={1.6} color="#FFFFFF" />
                   ) : null}
                 </View>
                 <Text style={styles.effectToggleText}>
-                  常规击杀目标（目标死亡）
+                  {act.followUp.checkboxLabel}
                 </Text>
               </Pressable>
-              <Pressable
-                testID="ability-fanggu-jump-toggle"
-                onPress={() => setFangGuJump((prev) => !prev)}
-                style={styles.effectToggleRow}
-              >
-                <View
-                  style={[
-                    styles.checkSquare,
-                    fangGuJump ? styles.checkSquareActive : null,
+            ) : null}
+
+            {followUpMode === 'fanggu-kill' ? (
+              <View style={styles.fangGuBox}>
+                <Pressable
+                  testID="ability-fanggu-kill-toggle"
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setApplyEffect((prev) => !prev);
+                    setFangGuJump(false);
+                  }}
+                  style={({ pressed }) => [
+                    styles.effectToggleRow,
+                    pressed ? styles.pressed : null,
                   ]}
                 >
-                  {fangGuJump ? <Check size={12} color="#FFFFFF" /> : null}
-                </View>
-                <Text style={styles.effectToggleText}>
-                  命中外来者触发方古跳车（自身死亡、目标成为方古）
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {/* Step 3: Role Picker */}
-          {roleConfig.needsRole ? (
-            <View style={styles.sectionBlock}>
-              <View style={styles.sectionHeader}>
-                <Text style={TYPOGRAPHY.overline}>
-                  选择角色（{selectedRoleIds.length}/{roleConfig.maxRoles}
-                  {roleConfig.optional ? '，可选' : ''}）
-                </Text>
+                  <View
+                    style={[
+                      styles.checkSquare,
+                      applyEffect && !fangGuJump
+                        ? styles.checkSquareActive
+                        : null,
+                    ]}
+                  >
+                    {applyEffect && !fangGuJump ? (
+                      <Check size={12} strokeWidth={1.6} color="#FFFFFF" />
+                    ) : null}
+                  </View>
+                  <Text style={styles.effectToggleText}>
+                    常规击杀目标（目标死亡）
+                  </Text>
+                </Pressable>
                 <Pressable
-                  onPress={() => setUseAllOfficialRoles((prev) => !prev)}
-                  style={styles.poolToggleBtn}
+                  testID="ability-fanggu-jump-toggle"
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setFangGuJump((prev) => !prev);
+                  }}
+                  style={({ pressed }) => [
+                    styles.effectToggleRow,
+                    pressed ? styles.pressed : null,
+                  ]}
                 >
-                  <Text style={styles.poolToggleText}>
-                    {useAllOfficialRoles ? '切回本局剧本' : '205官方库'}
+                  <View
+                    style={[
+                      styles.checkSquare,
+                      fangGuJump ? styles.checkSquareActive : null,
+                    ]}
+                  >
+                    {fangGuJump ? (
+                      <Check size={12} strokeWidth={1.6} color="#FFFFFF" />
+                    ) : null}
+                  </View>
+                  <Text style={styles.effectToggleText}>
+                    命中外来者触发方古跳车（自身死亡、目标成为方古）
                   </Text>
                 </Pressable>
               </View>
+            ) : null}
 
-              <View style={styles.searchBox}>
-                <Search size={14} color={COLORS.inkMuted} />
-                <TextInput
-                  testID="ability-role-search"
-                  value={roleQuery}
-                  onChangeText={setRoleQuery}
-                  placeholder="搜索角色名称..."
-                  placeholderTextColor={COLORS.inkMuted}
-                  style={styles.searchInput}
-                />
-                {roleQuery ? (
-                  <Pressable onPress={() => setRoleQuery('')}>
-                    <X size={13} color={COLORS.inkMuted} />
+            {/* Step 3: Role Picker */}
+            {roleConfig.needsRole ? (
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeader}>
+                  <Text style={[TYPOGRAPHY.overline, styles.tabularText]}>
+                    选择角色（{selectedRoleIds.length}/{roleConfig.maxRoles}
+                    {roleConfig.optional ? '，可选' : ''}）
+                  </Text>
+                  <Pressable
+                    hitSlop={HIT_SLOP_SM}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setUseAllOfficialRoles((prev) => !prev);
+                      setShowAllRoles(false);
+                    }}
+                    style={({ pressed }) => [
+                      styles.inlineTextBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Text style={styles.poolToggleText}>
+                      {useAllOfficialRoles ? '切回本局剧本' : '205官方库'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.searchBox}>
+                  <Search size={14} strokeWidth={1.6} color={COLORS.inkMuted} />
+                  <TextInput
+                    testID="ability-role-search"
+                    value={roleQuery}
+                    onChangeText={setRoleQuery}
+                    placeholder="搜索全部角色名称..."
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.searchInput}
+                  />
+                  {roleQuery ? (
+                    <Pressable
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setRoleQuery('');
+                      }}
+                      style={styles.clearSearchBtn}
+                    >
+                      <X size={14} strokeWidth={1.6} color={COLORS.inkMuted} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.chipRow}
+                >
+                  {FACTION_FILTER_OPTIONS.map((opt) => {
+                    const active = roleFactionFilter === opt.id;
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setRoleFactionFilter(opt.id);
+                          setShowAllRoles(false);
+                        }}
+                        style={({ pressed }) => [
+                          styles.filterChip,
+                          active ? styles.filterChipActive : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            active ? styles.filterChipTextActive : null,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.roleGrid}>
+                  {visibleRoles.map((r) => {
+                    const isPicked = selectedRoleIds.includes(r.id);
+                    const zhName = localizeRoleName(r, 'zh-CN');
+                    return (
+                      <Pressable
+                        key={r.id}
+                        testID={`ability-role-${r.id}`}
+                        onPress={() => toggleRole(r.id)}
+                        style={({ pressed }) => [
+                          styles.roleChip,
+                          { width: roleChipWidth },
+                          isPicked ? styles.roleChipActive : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <RoleMedallion
+                          size={26}
+                          roleName={zhName}
+                          faction={r.faction}
+                          imageUrl={r.imageUrl}
+                          selected={isPicked}
+                          onDarkDial={false}
+                        />
+                        <View style={styles.roleChipTexts}>
+                          <Text
+                            style={[
+                              styles.roleChipName,
+                              { color: getFactionColor(r.faction) },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {zhName}
+                          </Text>
+                          <Text style={styles.roleChipFaction}>
+                            {getFactionLabel(r.faction)}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {hiddenRoleCount > 0 ? (
+                  <Pressable
+                    testID="ability-role-expand-all"
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setShowAllRoles(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.expandAllBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Text style={styles.expandAllBtnText}>
+                      显示全部 {rolePool.length} 个角色
+                    </Text>
                   </Pressable>
                 ) : null}
               </View>
+            ) : null}
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                {FACTION_FILTER_OPTIONS.map((opt) => {
-                  const active = roleFactionFilter === opt.id;
-                  return (
-                    <Pressable
-                      key={opt.id}
-                      onPress={() => setRoleFactionFilter(opt.id)}
-                      style={[
-                        styles.filterChip,
-                        active ? styles.filterChipActive : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          active ? styles.filterChipTextActive : null,
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              <View style={styles.roleGrid}>
-                {rolePool.slice(0, 48).map((r) => {
-                  const isPicked = selectedRoleIds.includes(r.id);
-                  const zhName = localizeRoleName(r, 'zh-CN');
-                  return (
-                    <Pressable
-                      key={r.id}
-                      testID={`ability-role-${r.id}`}
-                      onPress={() => toggleRole(r.id)}
-                      style={[
-                        styles.roleChip,
-                        isPicked ? styles.roleChipActive : null,
-                      ]}
-                    >
-                      <RoleMedallion
-                        size={26}
-                        roleName={zhName}
-                        faction={r.faction}
-                        imageUrl={r.imageUrl}
-                        selected={isPicked}
-                        onDarkDial={false}
-                      />
-                      <View style={styles.roleChipTexts}>
-                        <Text
-                          style={[
-                            styles.roleChipName,
-                            { color: getFactionColor(r.faction) },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {zhName}
-                        </Text>
-                        <Text style={styles.roleChipFaction}>
-                          {getFactionLabel(r.faction)}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
+            {/* Optional Custom Note */}
+            <View style={styles.sectionBlock}>
+              <Text style={TYPOGRAPHY.overline}>补充备注（可选）</Text>
+              <TextInput
+                testID="ability-note-input"
+                value={customNote}
+                onChangeText={setCustomNote}
+                placeholder="例如：因中毒给出假信息 / 红鲱鱼判定..."
+                placeholderTextColor={COLORS.inkMuted}
+                style={styles.noteInput}
+              />
             </View>
-          ) : null}
+          </ScrollView>
 
-          {/* Optional Custom Note */}
-          <View style={styles.sectionBlock}>
-            <Text style={TYPOGRAPHY.overline}>补充备注（可选）</Text>
-            <TextInput
-              testID="ability-note-input"
-              value={customNote}
-              onChangeText={setCustomNote}
-              placeholder="例如：因中毒给出假信息 / 红鲱鱼判定..."
-              placeholderTextColor={COLORS.inkMuted}
-              style={styles.noteInput}
+          {/* Footer Commit Button */}
+          <View
+            style={[
+              styles.footer,
+              { paddingBottom: Math.max(insets.bottom, SPACING.md) },
+            ]}
+          >
+            {result.missingHint ? (
+              <Text style={styles.missingHintText}>{result.missingHint}</Text>
+            ) : null}
+            <WaxSealButton
+              testID="ability-step-commit"
+              label="确认写入日志"
+              variant={
+                result.statusApply.some(
+                  (patch) => patch.statusId === 'dead' && patch.op === 'add',
+                )
+                  ? 'danger'
+                  : 'klein'
+              }
+              fullWidth
+              disabled={!result.canCommit}
+              onPress={handleCommit}
             />
           </View>
-        </ScrollView>
-
-        {/* Footer Commit Button */}
-        <View style={styles.footer}>
-          {result.missingHint ? (
-            <Text style={styles.missingHintText}>{result.missingHint}</Text>
-          ) : null}
-          <WaxSealButton
-            testID="ability-step-commit"
-            label="确认写入日志"
-            variant={
-              result.statusApply.some(
-                (patch) => patch.statusId === 'dead' && patch.op === 'add',
-              )
-                ? 'danger'
-                : 'klein'
-            }
-            fullWidth
-            disabled={!result.canCommit}
-            onPress={handleCommit}
-          />
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardWrap: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: COLORS.scrim,
@@ -1494,8 +1668,6 @@ const styles = StyleSheet.create({
   },
   sheetCard: {
     width: '100%',
-    maxWidth: 390,
-    maxHeight: '92%',
     backgroundColor: COLORS.surface,
     borderTopLeftRadius: RADII.sm,
     borderTopRightRadius: RADII.sm,
@@ -1509,14 +1681,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 10,
+    paddingLeft: SPACING.lg,
+    paddingRight: SPACING.sm,
+    paddingVertical: SPACING.sm,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.ink,
+    borderBottomColor: COLORS.hairline,
   },
   headerTexts: {
     flex: 1,
-    gap: 1,
+    gap: 2,
   },
   headerTitle: {
     fontFamily: FONTS.display,
@@ -1528,18 +1701,19 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 11,
     color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
   },
   closeBtn: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   topStickySection: {
     paddingHorizontal: SPACING.lg,
-    paddingVertical: 8,
-    gap: 6,
+    paddingVertical: SPACING.sm,
+    gap: SPACING.sm,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
@@ -1547,8 +1721,8 @@ const styles = StyleSheet.create({
   truthRailBlock: {
     borderLeftWidth: 2,
     borderLeftColor: COLORS.ink,
-    paddingLeft: 10,
-    gap: 2,
+    paddingLeft: SPACING.md,
+    gap: SPACING.xs,
   },
   truthRailBlockWarn: {
     borderLeftColor: COLORS.drunk,
@@ -1557,7 +1731,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: SPACING.sm,
   },
   truthLabel: {
     fontFamily: FONTS.body,
@@ -1566,8 +1740,10 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   prefillBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: SPACING.sm,
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.xs,
     backgroundColor: COLORS.kleinTint,
     borderWidth: 1,
@@ -1575,27 +1751,27 @@ const styles = StyleSheet.create({
   },
   prefillBtnText: {
     fontFamily: FONTS.body,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     color: COLORS.klein,
   },
   truthSummary: {
     fontFamily: FONTS.body,
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
     fontWeight: '500',
     color: COLORS.ink,
   },
   truthDetail: {
     fontFamily: FONTS.body,
     fontSize: 11,
-    lineHeight: 15,
+    lineHeight: 16,
     color: COLORS.inkSecondary,
   },
   previewRailBlock: {
     borderLeftWidth: 2,
     borderLeftColor: COLORS.klein,
-    paddingLeft: 10,
+    paddingLeft: SPACING.md,
     paddingVertical: 2,
   },
   previewText: {
@@ -1608,41 +1784,50 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   bodyScroll: {
-    maxHeight: 490,
+    flexShrink: 1,
   },
   bodyScrollContent: {
     paddingHorizontal: SPACING.lg,
-    paddingVertical: 10,
-    gap: 10,
+    paddingVertical: SPACING.md,
+    gap: SPACING.md,
   },
   sectionBlock: {
-    gap: 6,
+    gap: SPACING.sm,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  tabularText: {
+    fontVariant: ['tabular-nums'],
+  },
+  inlineTextBtn: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.xs,
+  },
   clearLink: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     color: COLORS.klein,
   },
   seatGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: SPACING.sm,
   },
   seatChip: {
-    width: '31.5%',
-    paddingHorizontal: 7,
-    paddingVertical: 6,
+    minHeight: 44,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
-    gap: 1,
+    borderColor: COLORS.hairline,
+    justifyContent: 'center',
+    gap: 2,
   },
   seatChipActive: {
     backgroundColor: COLORS.kleinTint,
@@ -1655,7 +1840,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 2,
+    gap: 4,
   },
   seatChipNum: {
     flex: 1,
@@ -1676,15 +1861,15 @@ const styles = StyleSheet.create({
   },
   binaryRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: SPACING.sm,
   },
   binaryBtn: {
     flex: 1,
-    height: 44,
+    minHeight: 44,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1719,15 +1904,15 @@ const styles = StyleSheet.create({
   numQuickRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
   },
   numPill: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1740,32 +1925,36 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
   },
   numPillTextActive: {
     color: COLORS.klein,
   },
   numInput: {
     flex: 1,
-    height: 36,
-    paddingHorizontal: 10,
+    height: 40,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     color: COLORS.ink,
     fontFamily: FONTS.mono,
     fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
   chipRow: {
-    gap: 6,
+    gap: SPACING.sm,
   },
   filterChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: SPACING.md,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   filterChipActive: {
     backgroundColor: COLORS.kleinTint,
@@ -1773,7 +1962,7 @@ const styles = StyleSheet.create({
   },
   filterChipText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.inkSecondary,
   },
   filterChipTextActive: {
@@ -1781,16 +1970,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   effectToggleRow: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 8,
+    gap: SPACING.md,
+    paddingVertical: SPACING.sm,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
   },
   checkSquare: {
-    width: 18,
-    height: 18,
+    width: 20,
+    height: 20,
     borderRadius: RADII.xs,
     borderWidth: 1,
     borderColor: COLORS.lineStrong,
@@ -1809,50 +1999,54 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   fangGuBox: {
-    gap: 2,
-  },
-  poolToggleBtn: {
-    paddingVertical: 2,
+    gap: SPACING.xs,
   },
   poolToggleText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     color: COLORS.klein,
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    height: 36,
+    gap: SPACING.sm,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    minHeight: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   searchInput: {
     flex: 1,
     fontFamily: FONTS.body,
-    fontSize: 12,
+    fontSize: 13,
     color: COLORS.ink,
+  },
+  clearSearchBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   roleGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: SPACING.sm,
   },
   roleChip: {
-    width: '48.5%',
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   roleChipActive: {
     backgroundColor: COLORS.kleinTint,
@@ -1860,7 +2054,7 @@ const styles = StyleSheet.create({
   },
   roleChipTexts: {
     flex: 1,
-    gap: 1,
+    gap: 2,
   },
   roleChipName: {
     fontFamily: FONTS.body,
@@ -1872,22 +2066,38 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: COLORS.inkSecondary,
   },
-  noteInput: {
-    height: 36,
-    paddingHorizontal: 10,
+  expandAllBtn: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
-    color: COLORS.ink,
+    borderColor: COLORS.kleinHairline,
+  },
+  expandAllBtnText: {
     fontFamily: FONTS.body,
     fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.klein,
+    fontVariant: ['tabular-nums'],
+  },
+  noteInput: {
+    height: 40,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    color: COLORS.ink,
+    fontFamily: FONTS.body,
+    fontSize: 13,
   },
   footer: {
     paddingHorizontal: SPACING.lg,
-    paddingTop: 8,
+    paddingTop: SPACING.sm,
     paddingBottom: SPACING.md,
-    gap: 6,
+    gap: SPACING.sm,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
@@ -1897,5 +2107,8 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 11,
     color: COLORS.inkSecondary,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

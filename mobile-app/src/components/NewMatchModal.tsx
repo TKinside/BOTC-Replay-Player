@@ -26,6 +26,7 @@ import {
   useMobileMatches,
   type MobileMatchStore,
 } from '../storage/matchStore';
+import { triggerHaptic } from '../motion/haptics';
 import {
   ClocktowerCrestIcon,
   GothicBadge,
@@ -226,6 +227,9 @@ function NewMatchModalContent({
 
   const updatePlayerCount = (next: number) => {
     const clamped = clampPlayerCount(next);
+    if (clamped !== playerCount) {
+      triggerHaptic('selection');
+    }
     setPlayerCount(clamped);
     setSeatNames((prev) => resizeSeatNames(prev, clamped));
   };
@@ -282,7 +286,7 @@ function NewMatchModalContent({
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.backdrop}
     >
       <View
@@ -336,8 +340,8 @@ function NewMatchModalContent({
                     ]}
                   >
                     <BookOpen
-                      size={12}
-                      strokeWidth={1.7}
+                      size={14}
+                      strokeWidth={1.6}
                       color={COLORS.klein}
                     />
                     <Text style={styles.manageScriptsBtnText}>管理/导入</Text>
@@ -358,12 +362,13 @@ function NewMatchModalContent({
                     accessibilityRole="radio"
                     accessibilityState={{ selected: isSelected }}
                     accessibilityLabel={item.name}
-                    onPress={() =>
+                    onPress={() => {
+                      triggerHaptic('selection');
                       setManualSelection({
                         forInitial: initialSelectedScript,
                         scriptId: item.id,
-                      })
-                    }
+                      });
+                    }}
                     style={({ pressed }) => [
                       styles.scriptOption,
                       !isLast ? styles.rowBorder : null,
@@ -503,7 +508,10 @@ function NewMatchModalContent({
                 testID="new-match-phase-setup"
                 accessibilityRole="radio"
                 accessibilityState={{ selected: phaseMode === 'setup-only' }}
-                onPress={() => setPhaseMode('setup-only')}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setPhaseMode('setup-only');
+                }}
                 style={({ pressed }) => [
                   styles.phaseModeBtn,
                   phaseMode === 'setup-only' ? styles.phaseModeBtnActive : null,
@@ -529,7 +537,10 @@ function NewMatchModalContent({
                 testID="new-match-phase-night1"
                 accessibilityRole="radio"
                 accessibilityState={{ selected: phaseMode === 'night1-only' }}
-                onPress={() => setPhaseMode('night1-only')}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setPhaseMode('night1-only');
+                }}
                 style={({ pressed }) => [
                   styles.phaseModeBtn,
                   phaseMode === 'night1-only' ? styles.phaseModeBtnActive : null,
@@ -626,6 +637,7 @@ export function NewMatchModal({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="slide"
       onRequestClose={onClose}
     >
@@ -663,7 +675,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   header: {
-    height: 52,
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -675,7 +687,7 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACING.sm,
   },
   headerTitle: {
     fontFamily: FONTS.display,
@@ -685,8 +697,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   closeButton: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
+    marginRight: -SPACING.sm,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -725,11 +738,11 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   manageScriptsBtn: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.klein,
@@ -737,13 +750,13 @@ const styles = StyleSheet.create({
   },
   manageScriptsBtnText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.klein,
   },
   customWireBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.klein,
@@ -768,15 +781,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    paddingVertical: 11,
+    paddingVertical: SPACING.md,
     paddingRight: SPACING.xs,
-    minHeight: 50,
+    minHeight: 52,
   },
   scriptOptionSelected: {
     backgroundColor: COLORS.kleinTint,
   },
   selectionRail: {
-    width: 2.5,
+    width: 2,
     height: 28,
     borderRadius: RADII.xs,
     backgroundColor: 'transparent',
@@ -786,12 +799,12 @@ const styles = StyleSheet.create({
   },
   scriptOptionMain: {
     flex: 1,
-    gap: 2,
+    gap: SPACING.xs,
   },
   scriptOptionTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   scriptOptionName: {
     fontFamily: FONTS.display,
@@ -818,14 +831,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 4,
+    paddingVertical: SPACING.xs,
   },
   stepperBtn: {
     width: 44,
-    height: 40,
+    height: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -836,7 +849,7 @@ const styles = StyleSheet.create({
   stepperValueWrap: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 5,
+    gap: SPACING.xs,
   },
   stepperValue: {
     fontFamily: FONTS.mono,
@@ -859,14 +872,14 @@ const styles = StyleSheet.create({
   quickCountRow: {
     flexDirection: 'row',
     gap: SPACING.sm,
-    marginTop: 2,
+    marginTop: SPACING.xs,
   },
   quickCountPill: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     alignItems: 'center',
     justifyContent: 'center',
@@ -892,13 +905,14 @@ const styles = StyleSheet.create({
   },
   phaseModeBtn: {
     flex: 1,
+    minHeight: 44,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 11,
+    paddingVertical: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
-    gap: 4,
+    gap: SPACING.xs,
   },
   phaseModeBtnActive: {
     borderColor: COLORS.klein,
@@ -920,10 +934,10 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   titleInput: {
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
     paddingHorizontal: SPACING.md,
     fontFamily: FONTS.body,
@@ -940,14 +954,14 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
-    paddingHorizontal: 4,
-    minHeight: 38,
+    paddingHorizontal: SPACING.xs,
+    minHeight: 44,
   },
   seatBadgeText: {
-    width: 18,
+    width: 20,
     fontFamily: FONTS.mono,
     fontSize: 11,
     fontWeight: '600',
@@ -960,7 +974,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 13,
     color: COLORS.ink,
-    paddingVertical: 6,
+    paddingVertical: SPACING.sm,
   },
   errorText: {
     fontFamily: FONTS.body,

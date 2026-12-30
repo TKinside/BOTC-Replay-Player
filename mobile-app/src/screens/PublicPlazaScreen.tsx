@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -38,6 +39,7 @@ import {
   SectionHeader,
 } from '../components/TarotPrimitives';
 import type { Match } from '../core/sharedEngine';
+import { triggerHaptic } from '../motion/haptics';
 import {
   HOROLOGY_SPRINGS,
   USE_NATIVE_DRIVER,
@@ -106,6 +108,12 @@ interface PlazaTimelineEntryView {
   liveClientId?: string;
 }
 
+interface ReplayOpenTarget {
+  id: string;
+  liveHandle?: string;
+  liveClientId?: string;
+}
+
 type PublicStorytellerFolioItem =
   PublicStorytellersFeedResponse['items'][number];
 type PublicMatchFeedItem = PublicMatchesFeedResponse['items'][number];
@@ -128,6 +136,7 @@ const INITIAL_LIVE_FETCH_STATE: PlazaLiveFetchState = {
 
 const PLAZA_CACHE_TTL_MS = 60_000;
 const PLAZA_PAGE_SIZE = 25;
+const SEARCH_DEBOUNCE_MS = 300;
 
 let plazaCache: {
   key: string;
@@ -238,26 +247,47 @@ function deriveLiveDateBucket(iso: string): {
 }
 
 function mapLiveStorytellers(
-  items: readonly PublicStorytellerFolioItem[],
+  items: readonly PublicStorytellerFolioItem[] | null | undefined,
 ): PlazaStorytellerView[] {
+  if (!Array.isArray(items)) return [];
   return items.map((item) => {
-    const cleanHandle = item.handle.replace(/^@+/, '');
-    const decided = item.goodWins + item.evilWins;
+    const rawHandle = typeof item.handle === 'string' ? item.handle : '';
+    const cleanHandle = rawHandle.replace(/^@+/, '') || 'storyteller';
+    const goodWins =
+      typeof item.goodWins === 'number' && Number.isFinite(item.goodWins)
+        ? item.goodWins
+        : 0;
+    const evilWins =
+      typeof item.evilWins === 'number' && Number.isFinite(item.evilWins)
+        ? item.evilWins
+        : 0;
+    const decided = goodWins + evilWins;
     const goodWinRatePct =
-      decided > 0 ? Math.round((item.goodWins / decided) * 100) : 50;
+      decided > 0 ? Math.round((goodWins / decided) * 100) : 50;
+    const topScripts: PublicStorytellerFolioItem['topScripts'] = Array.isArray(
+      item.topScripts,
+    )
+      ? item.topScripts
+      : [];
     const favoriteScripts =
-      item.topScripts.length > 0
-        ? item.topScripts.slice(0, 3).map((s) => s.scriptName)
+      topScripts.length > 0
+        ? topScripts.slice(0, 3).map((s) => s.scriptName)
         : ['公开手札'];
 
-    const replays: FolioReplayRow[] = item.previewMatches.map((m) => {
+    const previewMatches: PublicStorytellerFolioItem['previewMatches'] =
+      Array.isArray(item.previewMatches) ? item.previewMatches : [];
+    const replays: FolioReplayRow[] = previewMatches.map((m) => {
       const { outcome, outcomeLabel } = mapWinnerToOutcome(m.winner);
+      const scriptName = m.scriptName || '未命名剧本';
       return {
         id: `${cleanHandle}-${m.clientId}`,
-        title: m.title?.trim() || m.scriptName,
-        scriptName: m.scriptName,
-        editionType: inferEditionType(m.scriptName),
-        playerCount: m.playerCount,
+        title: m.title?.trim() || scriptName,
+        scriptName,
+        editionType: inferEditionType(scriptName),
+        playerCount:
+          typeof m.playerCount === 'number' && Number.isFinite(m.playerCount)
+            ? m.playerCount
+            : 0,
         outcome,
         outcomeLabel,
         dateLabel: formatRelativeOrDate(m.updatedAt),
@@ -266,15 +296,21 @@ function mapLiveStorytellers(
       };
     });
 
+    const displayName =
+      typeof item.displayName === 'string' ? item.displayName.trim() : '';
     return {
       id: cleanHandle,
       handle: `@${cleanHandle}`,
-      displayName: item.displayName.trim() || cleanHandle,
+      displayName: displayName || cleanHandle,
       guildName:
         item.groupBadge?.label ||
         item.folioTitle?.trim() ||
         `@${cleanHandle}`,
-      publicMatchCount: item.publicMatchCount,
+      publicMatchCount:
+        typeof item.publicMatchCount === 'number' &&
+        Number.isFinite(item.publicMatchCount)
+          ? item.publicMatchCount
+          : replays.length,
       goodWinRatePct,
       latestUpdatedLabel: formatRelativeOrDate(item.latestUpdatedAt),
       favoriteScripts,
@@ -284,24 +320,40 @@ function mapLiveStorytellers(
 }
 
 function mapLiveTimelineEntries(
-  items: readonly PublicMatchFeedItem[],
+  items: readonly PublicMatchFeedItem[] | null | undefined,
 ): PlazaTimelineEntryView[] {
+  if (!Array.isArray(items)) return [];
   return items.map((item) => {
-    const cleanHandle = item.author.handle.replace(/^@+/, '');
+    const rawHandle =
+      typeof item.author?.handle === 'string' ? item.author.handle : '';
+    const cleanHandle = rawHandle.replace(/^@+/, '') || 'storyteller';
     const { outcome, outcomeLabel } = mapWinnerToOutcome(item.winner);
     const { dateKey, dateHeading } = deriveLiveDateBucket(
-      item.updatedAt || item.createdAt,
+      item.updatedAt || item.createdAt || '',
     );
+    const scriptName = item.scriptName || '未命名剧本';
+    const displayName =
+      typeof item.author?.displayName === 'string'
+        ? item.author.displayName.trim()
+        : '';
+    const eventCount =
+      typeof item.eventCount === 'number' && Number.isFinite(item.eventCount)
+        ? item.eventCount
+        : 0;
+    const playerCount =
+      typeof item.playerCount === 'number' && Number.isFinite(item.playerCount)
+        ? item.playerCount
+        : 0;
     return {
       id: `${cleanHandle}-${item.clientId}`,
-      title: item.title?.trim() || item.scriptName,
-      scriptName: item.scriptName,
-      editionType: inferEditionType(item.scriptName),
-      playerCount: item.playerCount,
-      secondaryMetricLabel: `${item.eventCount}条记录`,
+      title: item.title?.trim() || scriptName,
+      scriptName,
+      editionType: inferEditionType(scriptName),
+      playerCount,
+      secondaryMetricLabel: `${eventCount} 条记录`,
       outcome,
       outcomeLabel,
-      storytellerName: item.author.displayName.trim() || cleanHandle,
+      storytellerName: displayName || cleanHandle,
       storytellerHandle: `@${cleanHandle}`,
       dateKey,
       dateHeading,
@@ -347,13 +399,9 @@ export function PublicPlazaScreen({
   const normalizedInitialQuery = initialSearchQuery?.trim() ?? '';
   const [viewMode, setViewMode] = useState<PlazaViewMode>('storytellers');
   const [searchQuery, setSearchQuery] = useState(normalizedInitialQuery);
-  const [lastInitialQuery, setLastInitialQuery] = useState(
-    normalizedInitialQuery,
-  );
-  if (normalizedInitialQuery !== lastInitialQuery) {
-    setLastInitialQuery(normalizedInitialQuery);
-    setSearchQuery(normalizedInitialQuery);
-  }
+  const [debouncedQuery, setDebouncedQuery] = useState(normalizedInitialQuery);
+  const prevInitialQueryRef = useRef(normalizedInitialQuery);
+
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState<number>(PLAZA_PAGE_SIZE);
   const [segmentWidth, setSegmentWidth] = useState(0);
@@ -362,25 +410,58 @@ export function PublicPlazaScreen({
   const indicatorAnimRef = useRef<Animated.CompositeAnimation | null>(null);
 
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [pullRefreshNonce, setPullRefreshNonce] = useState(0);
   const [liveState, setLiveState] = useState<PlazaLiveFetchState>(
     INITIAL_LIVE_FETCH_STATE,
   );
-  const [teaser, setTeaser] = useState<PublicPlazaTeaserResponse | null>(null);
+  const [teaserState, setTeaserState] = useState<{
+    nonce: number;
+    data: PublicPlazaTeaserResponse | null;
+  }>({ nonce: -1, data: null });
 
   const [openingReplayId, setOpeningReplayId] = useState<string | null>(null);
   const [openMatchError, setOpenMatchError] = useState<string | null>(null);
+  const [lastFailedReplay, setLastFailedReplay] =
+    useState<ReplayOpenTarget | null>(null);
   const openMatchAbortRef = useRef<AbortController | null>(null);
 
   const isLoggedIn = Boolean(auth.user && auth.sessionToken);
+  const serverSearchQuery = debouncedQuery.trim();
   const cacheKey =
     isLoggedIn && auth.user
-      ? `${auth.serverBaseUrl}::${auth.user.id}`
+      ? `${auth.serverBaseUrl}::${auth.user.id}::${serverSearchQuery}`
       : null;
   const activeRequestKey =
     isLoggedIn && auth.sessionToken
       ? `${cacheKey}::${refreshNonce}`
       : null;
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  // Sync external initialSearchQuery updates asynchronously without setState in render.
+  useEffect(() => {
+    if (prevInitialQueryRef.current === normalizedInitialQuery) {
+      return undefined;
+    }
+    prevInitialQueryRef.current = normalizedInitialQuery;
+    const timer = setTimeout(() => {
+      setSearchQuery(normalizedInitialQuery);
+      setDebouncedQuery(normalizedInitialQuery);
+      setVisibleLimit(PLAZA_PAGE_SIZE);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [normalizedInitialQuery]);
+
+  // Debounce server search query by 300ms.
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed === debouncedQuery) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [debouncedQuery, searchQuery]);
 
   useEffect(() => {
     if (!isLoggedIn) {
@@ -406,6 +487,7 @@ export function PublicPlazaScreen({
       const token = auth.sessionToken;
       const reqKey = activeRequestKey;
       const forceRefresh = refreshNonce > 0;
+      const queryText = serverSearchQuery || undefined;
 
       if (
         !forceRefresh &&
@@ -419,13 +501,19 @@ export function PublicPlazaScreen({
       }
 
       void Promise.all([
-        fetchPublicStorytellers(auth.serverBaseUrl, token, undefined, {
-          signal: controller.signal,
-        }),
+        fetchPublicStorytellers(
+          auth.serverBaseUrl,
+          token,
+          queryText ? { q: queryText } : undefined,
+          { signal: controller.signal },
+        ),
         fetchPublicMatches(
           auth.serverBaseUrl,
           token,
-          { pageSize: 40 },
+          {
+            ...(queryText ? { q: queryText } : {}),
+            pageSize: 40,
+          },
           { signal: controller.signal },
         ),
       ])
@@ -471,20 +559,22 @@ export function PublicPlazaScreen({
           })
             .then((teaserRes) => {
               if (!active) return;
-              setTeaser(teaserRes);
+              setTeaserState({ nonce: refreshNonce, data: teaserRes });
             })
             .catch(() => {
               // Silent degrade when offline
             });
         });
     } else {
+      const currentNonce = refreshNonce;
       void fetchPublicTeaser(auth.serverBaseUrl, { signal: controller.signal })
         .then((teaserRes) => {
           if (!active) return;
-          setTeaser(teaserRes);
+          setTeaserState({ nonce: currentNonce, data: teaserRes });
         })
         .catch(() => {
-          // Silent degrade when offline or server unreachable
+          if (!active) return;
+          setTeaserState((prev) => ({ nonce: currentNonce, data: prev.data }));
         });
     }
 
@@ -502,8 +592,10 @@ export function PublicPlazaScreen({
     auth.sessionToken,
     cacheKey,
     refreshNonce,
+    serverSearchQuery,
   ]);
 
+  const teaser = teaserState.data;
   const cachedPlaza =
     cacheKey && plazaCache && plazaCache.key === cacheKey ? plazaCache : null;
   const liveReadyForCurrent =
@@ -522,6 +614,10 @@ export function PublicPlazaScreen({
     activeRequestKey !== null &&
     liveState.requestKey !== activeRequestKey &&
     !cachedPlaza;
+  const isPullRefreshing =
+    pullRefreshNonce > 0 &&
+    pullRefreshNonce === refreshNonce &&
+    (isLoggedIn ? liveLoading : teaserState.nonce !== refreshNonce);
 
   const isLiveMode =
     isLoggedIn && liveStorytellers !== null && liveTimeline !== null;
@@ -583,11 +679,9 @@ export function PublicPlazaScreen({
 
   const effectiveExpandedId = useMemo(() => {
     if (expandedId === null) return null;
-    const stillVisible = filteredStorytellers.some(
-      (item) => item.id === expandedId,
-    );
-    if (stillVisible) return expandedId;
-    return filteredStorytellers[0]?.id ?? null;
+    return filteredStorytellers.some((item) => item.id === expandedId)
+      ? expandedId
+      : null;
   }, [expandedId, filteredStorytellers]);
 
   const filteredTimelineEntries = useMemo<PlazaTimelineEntryView[]>(() => {
@@ -624,12 +718,25 @@ export function PublicPlazaScreen({
   const filteredTimelineCount = filteredTimelineEntries.length;
 
   const handleRefresh = useCallback(() => {
+    triggerHaptic('selection');
     setOpenMatchError(null);
+    setLastFailedReplay(null);
     plazaCache = null;
     setRefreshNonce((n) => n + 1);
   }, []);
 
+  const handlePullRefresh = useCallback(() => {
+    triggerHaptic('selection');
+    setOpenMatchError(null);
+    setLastFailedReplay(null);
+    plazaCache = null;
+    const nextNonce = refreshNonce + 1;
+    setPullRefreshNonce(nextNonce);
+    setRefreshNonce(nextNonce);
+  }, [refreshNonce]);
+
   const handleChangeViewMode = useCallback((next: PlazaViewMode) => {
+    triggerHaptic('selection');
     setViewMode(next);
     setVisibleLimit(PLAZA_PAGE_SIZE);
   }, []);
@@ -640,21 +747,20 @@ export function PublicPlazaScreen({
   }, []);
 
   const handleToggleStoryteller = (id: string) => {
+    triggerHaptic('selection');
     setExpandedId((prev) => (prev === id ? null : id));
   };
 
   const handleOpenReplay = useCallback(
-    async (target: {
-      id: string;
-      liveHandle?: string;
-      liveClientId?: string;
-    }) => {
+    async (target: ReplayOpenTarget) => {
+      triggerHaptic('selection');
       if (target.liveHandle && target.liveClientId) {
         openMatchAbortRef.current?.abort();
         const controller = new AbortController();
         openMatchAbortRef.current = controller;
         setOpeningReplayId(target.id);
         setOpenMatchError(null);
+        setLastFailedReplay(null);
         try {
           const res = await fetchPublicProfileMatch(
             auth.serverBaseUrl,
@@ -671,6 +777,7 @@ export function PublicPlazaScreen({
           }
         } catch (err: unknown) {
           if (isAbortError(err)) return;
+          setLastFailedReplay(target);
           setOpenMatchError(
             err instanceof Error ? err.message : '读取公开复盘详情失败',
           );
@@ -683,35 +790,86 @@ export function PublicPlazaScreen({
       }
 
       setOpenMatchError(null);
+      setLastFailedReplay(null);
       onOpenMatch?.(target.id);
     },
     [auth.serverBaseUrl, auth.sessionToken, onOpenLiveMatch, onOpenMatch],
   );
 
   const statusBannerText = useMemo(() => {
-    if (isLoggedIn) {
-      if (liveLoading) {
-        return '正在同步全站实时公开复盘…';
-      }
-      if (isLiveMode && liveTotals) {
-        return `实时广场 · 全站 ${liveTotals.storytellers} 位说书人 · ${liveTotals.matches} 局公开复盘`;
-      }
-      if (liveError) {
-        return `公开广场暂不可用：${liveError}`;
-      }
+    if (liveLoading) {
+      return '正在同步全站公开复盘…';
     }
-    if (teaser && teaser.totalPublicMatches > 0) {
-      return `全站已公开 ${teaser.totalStorytellers} 位说书人 / ${teaser.totalPublicMatches} 局 · 登录后浏览`;
+    if (isLiveMode && liveTotals) {
+      return `全站 ${liveTotals.storytellers} 位说书人 · ${liveTotals.matches} 局公开复盘`;
     }
-    return '登录后浏览全站公开复盘广场';
-  }, [
-    isLiveMode,
-    isLoggedIn,
-    liveError,
-    liveLoading,
-    liveTotals,
-    teaser,
-  ]);
+    if (liveError) {
+      return `公开广场暂不可用：${liveError}`;
+    }
+    return '全站公开复盘广场';
+  }, [isLiveMode, liveError, liveLoading, liveTotals]);
+
+  const renderGuestInvitation = () => {
+    const totalStorytellers =
+      typeof teaser?.totalStorytellers === 'number' &&
+      Number.isFinite(teaser.totalStorytellers)
+        ? teaser.totalStorytellers
+        : 0;
+    const totalPublicMatches =
+      typeof teaser?.totalPublicMatches === 'number' &&
+      Number.isFinite(teaser.totalPublicMatches)
+        ? teaser.totalPublicMatches
+        : 0;
+    const hasTeaserCounts = totalStorytellers > 0 || totalPublicMatches > 0;
+    return (
+      <View style={styles.guestCard} testID="plaza-login-required-card">
+        <View style={styles.guestHeadRow}>
+          <Text style={styles.guestTitle}>登录后浏览公开复盘广场</Text>
+          <Pressable
+            testID="plaza-refresh-btn"
+            accessibilityRole="button"
+            accessibilityLabel="刷新公开广场统计"
+            onPress={handleRefresh}
+            style={({ pressed }) => [
+              styles.iconOnlyBtn,
+              pressed ? styles.rowPressed : null,
+            ]}
+          >
+            <RefreshCw size={16} color={COLORS.inkSecondary} strokeWidth={1.6} />
+          </Pressable>
+        </View>
+
+        {hasTeaserCounts ? (
+          <Text style={styles.guestTeaserCount}>
+            全站已公开 {totalStorytellers} 位说书人 · {totalPublicMatches} 局
+          </Text>
+        ) : null}
+
+        <Text style={styles.guestDescription}>
+          登录后可按说书人卷宗或时间顺序浏览其他说书人公开的对局复盘，并同步云端手札。
+        </Text>
+
+        {onRequireLogin ? (
+          <Pressable
+            testID="plaza-login-btn"
+            accessibilityRole="button"
+            accessibilityLabel="登录账号"
+            onPress={() => {
+              triggerHaptic('selection');
+              onRequireLogin();
+            }}
+            style={({ pressed }) => [
+              styles.guestPrimaryBtn,
+              pressed ? styles.rowPressed : null,
+            ]}
+          >
+            <LogIn size={16} color="#FFFFFF" strokeWidth={1.6} />
+            <Text style={styles.guestPrimaryBtnText}>登录账号</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  };
 
   const renderExpandedStoryteller = (
     storyteller: PlazaStorytellerView,
@@ -724,7 +882,6 @@ export function PublicPlazaScreen({
         testID={`plaza-storyteller-expanded-${storyteller.id}`}
         style={styles.expandedSection}
       >
-        {/* Architectural entablature header tap area to collapse */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`收起 ${storyteller.displayName}`}
@@ -743,7 +900,7 @@ export function PublicPlazaScreen({
                 {storyteller.guildName}
               </Text>
             </View>
-            <ChevronUp size={16} color={COLORS.klein} strokeWidth={1.8} />
+            <ChevronUp size={16} color={COLORS.klein} strokeWidth={1.6} />
           </View>
 
           <View style={styles.expandedSubRow}>
@@ -764,7 +921,6 @@ export function PublicPlazaScreen({
           </View>
         </Pressable>
 
-        {/* Individual architectural replay cards with 1px ink frame + left faction bar */}
         {storyteller.replays.length > 0 ? (
           <View style={styles.replayList}>
             {storyteller.replays.map((replay) => {
@@ -819,8 +975,8 @@ export function PublicPlazaScreen({
                           {replay.outcomeLabel}
                         </Text>
                         <ChevronRight
-                          size={14}
-                          color={COLORS.ink}
+                          size={16}
+                          color={COLORS.inkSecondary}
                           strokeWidth={1.6}
                         />
                       </>
@@ -894,7 +1050,7 @@ export function PublicPlazaScreen({
               {storyteller.latestUpdatedLabel}
             </Text>
             <ChevronDown
-              size={14}
+              size={16}
               color={COLORS.inkSecondary}
               strokeWidth={1.6}
             />
@@ -905,35 +1061,11 @@ export function PublicPlazaScreen({
   };
 
   const renderEmptyOnlineState = (kind: 'storytellers' | 'timeline') => {
-    if (!isLoggedIn) {
-      return (
-        <View style={styles.emptyState} testID="plaza-login-required-card">
-          <Text style={styles.emptyTitle}>登录后浏览全站公开复盘广场</Text>
-          <Text style={styles.emptyHint}>
-            登录后可按说书人卷宗或时间编年浏览其他说书人公开的复盘记录。
-          </Text>
-          {onRequireLogin ? (
-            <View style={styles.emptyActionRow}>
-              <Pressable
-                testID="plaza-gate-login-btn"
-                accessibilityRole="button"
-                accessibilityLabel="去登录"
-                onPress={onRequireLogin}
-                style={[styles.emptyActionBtn, styles.emptyActionBtnAccent]}
-              >
-                <Text style={styles.emptyActionTextAccent}>去登录</Text>
-              </Pressable>
-            </View>
-          ) : null}
-        </View>
-      );
-    }
-
     if (liveLoading && !isLiveMode) {
       return (
         <View style={styles.emptyState} testID="plaza-live-loading">
           <ActivityIndicator size="small" color={COLORS.klein} />
-          <Text style={styles.emptyHint}>正在同步全站实时公开复盘…</Text>
+          <Text style={styles.emptyHint}>正在同步全站公开复盘…</Text>
         </View>
       );
     }
@@ -967,7 +1099,7 @@ export function PublicPlazaScreen({
               ? '全站暂无公开说书人档案'
               : '全站暂无公开复盘记录'}
           </Text>
-          <Text style={styles.emptyHint}>可稍后刷新同步最新公开内容</Text>
+          <Text style={styles.emptyHint}>可稍后下拉刷新同步最新公开内容</Text>
           <View style={styles.emptyActionRow}>
             <Pressable
               accessibilityRole="button"
@@ -991,7 +1123,7 @@ export function PublicPlazaScreen({
         </Text>
         <Text style={styles.emptyHint}>
           {kind === 'storytellers'
-            ? '请调整关键词或切换至时间编年视图'
+            ? '请调整关键词或切换至时间视图'
             : '请更换说书人、剧本名或清空搜索词'}
         </Text>
       </View>
@@ -1007,7 +1139,10 @@ export function PublicPlazaScreen({
           testID="plaza-load-more-btn"
           accessibilityRole="button"
           accessibilityLabel={`展开更多，剩余 ${remaining} 项`}
-          onPress={() => setVisibleLimit((prev) => prev + PLAZA_PAGE_SIZE)}
+          onPress={() => {
+            triggerHaptic('selection');
+            setVisibleLimit((prev) => prev + PLAZA_PAGE_SIZE);
+          }}
           style={({ pressed }) => [
             styles.emptyActionBtn,
             pressed ? styles.rowPressed : null,
@@ -1028,7 +1163,6 @@ export function PublicPlazaScreen({
 
     return (
       <View style={styles.timelineWrap} testID="plaza-timeline-list">
-        {/* Continuous 1px charcoal architectural axis */}
         <View pointerEvents="none" style={styles.timelineAxisLine} />
 
         {filteredTimelineGroups.map((group, gIdx) => (
@@ -1068,7 +1202,7 @@ export function PublicPlazaScreen({
                         ) : null}
                         <Text style={styles.metaDot}>·</Text>
                         <Text style={styles.timelineMetrics}>
-                          {entry.playerCount}人 · {entry.secondaryMetricLabel}
+                          {entry.playerCount} 人 · {entry.secondaryMetricLabel}
                         </Text>
                       </View>
                       {isOpening ? (
@@ -1094,7 +1228,7 @@ export function PublicPlazaScreen({
                     <View style={styles.timelineFooter}>
                       <View style={styles.timelineAuthor}>
                         <Feather
-                          size={11}
+                          size={16}
                           color={COLORS.inkSecondary}
                           strokeWidth={1.6}
                         />
@@ -1109,7 +1243,7 @@ export function PublicPlazaScreen({
                         <View style={styles.timelineCounters}>
                           <View style={styles.counterItem}>
                             <Heart
-                              size={11}
+                              size={16}
                               color={COLORS.inkMuted}
                               strokeWidth={1.6}
                             />
@@ -1119,7 +1253,7 @@ export function PublicPlazaScreen({
                           </View>
                           <View style={styles.counterItem}>
                             <Eye
-                              size={11}
+                              size={16}
                               color={COLORS.inkMuted}
                               strokeWidth={1.6}
                             />
@@ -1144,6 +1278,14 @@ export function PublicPlazaScreen({
     );
   };
 
+  const headerMeta = !isLoggedIn
+    ? teaser && teaser.totalPublicMatches > 0
+      ? `${teaser.totalPublicMatches} 局公开`
+      : undefined
+    : viewMode === 'storytellers'
+      ? `${filteredStorytellers.length} 位说书人`
+      : `${filteredTimelineCount} 局复盘`;
+
   return (
     <View testID={testID ?? 'public-plaza-screen'} style={styles.root}>
       <CelestialBackdrop tone="light" />
@@ -1152,214 +1294,238 @@ export function PublicPlazaScreen({
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: Math.max(insets.top, 14) },
+          { paddingTop: Math.max(insets.top, SPACING.lg) },
         ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={isPullRefreshing}
+            onRefresh={handlePullRefresh}
+            tintColor={COLORS.klein}
+            colors={[COLORS.klein]}
+          />
+        }
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Architectural entablature triglyph header */}
         <SectionHeader
           title="公开广场"
-          meta={
-            viewMode === 'storytellers'
-              ? `${filteredStorytellers.length} 位说书人`
-              : `${filteredTimelineCount} 局复盘`
-          }
+          meta={headerMeta}
           style={styles.sectionHeader}
         />
 
-        {/* Architectural data source banner (Live / Demo / Offline) */}
-        <View
-          testID="plaza-status-banner"
-          style={[
-            styles.statusBanner,
-            isLiveMode ? styles.statusBannerLive : styles.statusBannerDemo,
-          ]}
-        >
-          <View style={styles.statusBannerTextWrap}>
-            {liveLoading ? (
-              <ActivityIndicator size="small" color={COLORS.klein} />
-            ) : null}
-            <Text style={styles.statusBannerText} numberOfLines={2}>
-              {statusBannerText}
-            </Text>
-          </View>
-          <View style={styles.statusBannerActions}>
-            {!isLoggedIn && onRequireLogin ? (
+        {!isLoggedIn ? (
+          renderGuestInvitation()
+        ) : (
+          <>
+            {/* Compact live status bar */}
+            <View
+              testID="plaza-status-banner"
+              style={[
+                styles.statusBanner,
+                isLiveMode ? styles.statusBannerLive : styles.statusBannerDemo,
+              ]}
+            >
+              <View style={styles.statusBannerTextWrap}>
+                {liveLoading ? (
+                  <ActivityIndicator size="small" color={COLORS.klein} />
+                ) : null}
+                <Text style={styles.statusBannerText} numberOfLines={2}>
+                  {statusBannerText}
+                </Text>
+              </View>
               <Pressable
-                testID="plaza-login-btn"
+                testID="plaza-refresh-btn"
                 accessibilityRole="button"
-                accessibilityLabel="登录同步实时公开复盘"
-                onPress={onRequireLogin}
+                accessibilityLabel="刷新公开广场"
+                onPress={handleRefresh}
+                disabled={liveLoading}
                 style={({ pressed }) => [
-                  styles.bannerPrimaryBtn,
+                  styles.bannerSecondaryBtn,
                   pressed ? styles.rowPressed : null,
                 ]}
               >
-                <LogIn size={12} color="#FFFFFF" strokeWidth={1.8} />
-                <Text style={styles.bannerPrimaryBtnText}>登录</Text>
+                <RefreshCw size={16} color={COLORS.ink} strokeWidth={1.6} />
+                <Text style={styles.bannerSecondaryBtnText}>刷新</Text>
               </Pressable>
-            ) : null}
-            <Pressable
-              testID="plaza-refresh-btn"
-              accessibilityRole="button"
-              accessibilityLabel="刷新公开广场"
-              onPress={handleRefresh}
-              disabled={liveLoading}
-              style={({ pressed }) => [
-                styles.bannerSecondaryBtn,
-                pressed ? styles.rowPressed : null,
-              ]}
-            >
-              <RefreshCw size={12} color={COLORS.ink} strokeWidth={1.7} />
-              <Text style={styles.bannerSecondaryBtnText}>刷新</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Lightweight feedback strip when fetching a live replay fails or is in flight */}
-        {openingReplayId !== null ? (
-          <View testID="plaza-live-loading-banner" style={styles.feedbackStrip}>
-            <ActivityIndicator size="small" color={COLORS.klein} />
-            <Text style={styles.feedbackStripText}>
-              正在载入云端复盘详情…
-            </Text>
-          </View>
-        ) : null}
-        {openMatchError !== null ? (
-          <View
-            testID="plaza-live-error-banner"
-            style={[styles.feedbackStrip, styles.feedbackStripError]}
-          >
-            <Text style={styles.feedbackStripErrorText} numberOfLines={2}>
-              拉取复盘失败：{openMatchError}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="关闭错误提示"
-              onPress={() => setOpenMatchError(null)}
-              hitSlop={8}
-            >
-              <X size={13} color={COLORS.crimson} strokeWidth={1.8} />
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* Crisp marble search input */}
-        <View style={styles.searchBar}>
-          <Search size={15} color={COLORS.inkSecondary} strokeWidth={1.6} />
-          <TextInput
-            testID="plaza-search-input"
-            value={searchQuery}
-            onChangeText={handleChangeSearch}
-            placeholder="检索说书人、剧本或对局标题"
-            placeholderTextColor={COLORS.inkMuted}
-            style={styles.searchInput}
-            returnKeyType="search"
-            autoCorrect={false}
-            autoCapitalize="none"
-          />
-          {searchQuery.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="清空检索词"
-              onPress={() => handleChangeSearch('')}
-              hitSlop={8}
-              style={styles.clearBtn}
-            >
-              <X size={14} color={COLORS.ink} strokeWidth={1.8} />
-            </Pressable>
-          ) : null}
-        </View>
-
-        {/* Architectural entablature dual-segment filter bar */}
-        <View
-          onLayout={handleSegmentLayout}
-          style={styles.entablatureSegmentShell}
-        >
-          {segmentWidth > 0 ? (
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.segmentActiveSlab,
-                {
-                  width: segmentWidth / 2,
-                  transform: [{ translateX: indicatorX }],
-                },
-              ]}
-            />
-          ) : null}
-          <Pressable
-            testID="plaza-mode-storytellers"
-            accessibilityRole="tab"
-            accessibilityState={{ selected: viewMode === 'storytellers' }}
-            onPress={() => handleChangeViewMode('storytellers')}
-            style={[
-              styles.segmentBtn,
-              segmentWidth === 0 && viewMode === 'storytellers'
-                ? styles.segmentBtnFallbackActive
-                : null,
-            ]}
-          >
-            <Text
-              style={[
-                styles.segmentLabel,
-                viewMode === 'storytellers' ? styles.segmentLabelActive : null,
-              ]}
-            >
-              按说书人
-            </Text>
-          </Pressable>
-          <Pressable
-            testID="plaza-mode-timeline"
-            accessibilityRole="tab"
-            accessibilityState={{ selected: viewMode === 'timeline' }}
-            onPress={() => handleChangeViewMode('timeline')}
-            style={[
-              styles.segmentBtn,
-              styles.segmentBtnRightDivider,
-              segmentWidth === 0 && viewMode === 'timeline'
-                ? styles.segmentBtnFallbackActive
-                : null,
-            ]}
-          >
-            <Text
-              style={[
-                styles.segmentLabel,
-                viewMode === 'timeline' ? styles.segmentLabelActive : null,
-              ]}
-            >
-              按时间看
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Main view body */}
-        {viewMode === 'storytellers' ? (
-          filteredStorytellers.length > 0 ? (
-            <View style={styles.storytellerList} testID="plaza-storyteller-list">
-              {filteredStorytellers.slice(0, visibleLimit).map((storyteller, idx) => {
-                if (storyteller.id === effectiveExpandedId) {
-                  return renderExpandedStoryteller(storyteller, idx);
-                }
-                const prev = filteredStorytellers[idx - 1];
-                const prevWasExpanded =
-                  prev !== undefined && prev.id === effectiveExpandedId;
-                return renderCollapsedRow(
-                  storyteller,
-                  idx,
-                  idx > 0 && !prevWasExpanded,
-                );
-              })}
-              {renderLoadMoreButton(filteredStorytellers.length)}
             </View>
-          ) : (
-            renderEmptyOnlineState('storytellers')
-          )
-        ) : (
-          <>
-            {renderTimelineMode()}
-            {renderLoadMoreButton(filteredTimelineEntries.length)}
+
+            {/* Lightweight feedback strip when fetching a live replay fails or is in flight */}
+            {openingReplayId !== null ? (
+              <View
+                testID="plaza-live-loading-banner"
+                style={styles.feedbackStrip}
+              >
+                <ActivityIndicator size="small" color={COLORS.klein} />
+                <Text style={styles.feedbackStripText}>
+                  正在载入云端复盘详情…
+                </Text>
+              </View>
+            ) : null}
+            {openMatchError !== null ? (
+              <View
+                testID="plaza-live-error-banner"
+                style={[styles.feedbackStrip, styles.feedbackStripError]}
+              >
+                <Text style={styles.feedbackStripErrorText} numberOfLines={2}>
+                  拉取复盘失败：{openMatchError}
+                </Text>
+                <View style={styles.errorBannerActions}>
+                  {lastFailedReplay ? (
+                    <Pressable
+                      testID="plaza-open-match-retry-btn"
+                      accessibilityRole="button"
+                      accessibilityLabel="重试拉取复盘"
+                      onPress={() => void handleOpenReplay(lastFailedReplay)}
+                      style={({ pressed }) => [
+                        styles.errorRetryBtn,
+                        pressed ? styles.rowPressed : null,
+                      ]}
+                    >
+                      <Text style={styles.errorRetryBtnText}>重试</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="关闭错误提示"
+                    onPress={() => {
+                      setOpenMatchError(null);
+                      setLastFailedReplay(null);
+                    }}
+                    hitSlop={8}
+                  >
+                    <X size={16} color={COLORS.crimson} strokeWidth={1.6} />
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Search input backed by debounced server query */}
+            <View style={styles.searchBar}>
+              <Search size={16} color={COLORS.inkSecondary} strokeWidth={1.6} />
+              <TextInput
+                testID="plaza-search-input"
+                value={searchQuery}
+                onChangeText={handleChangeSearch}
+                placeholder="检索说书人、剧本或对局标题"
+                placeholderTextColor={COLORS.inkMuted}
+                style={styles.searchInput}
+                returnKeyType="search"
+                autoCorrect={false}
+                autoCapitalize="none"
+              />
+              {searchQuery.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="清空检索词"
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    handleChangeSearch('');
+                  }}
+                  hitSlop={8}
+                  style={styles.clearBtn}
+                >
+                  <X size={16} color={COLORS.inkSecondary} strokeWidth={1.6} />
+                </Pressable>
+              ) : null}
+            </View>
+
+            {/* Dual-segment view mode switch */}
+            <View
+              onLayout={handleSegmentLayout}
+              style={styles.entablatureSegmentShell}
+            >
+              {segmentWidth > 0 ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.segmentActiveSlab,
+                    {
+                      width: segmentWidth / 2,
+                      transform: [{ translateX: indicatorX }],
+                    },
+                  ]}
+                />
+              ) : null}
+              <Pressable
+                testID="plaza-mode-storytellers"
+                accessibilityRole="tab"
+                accessibilityState={{ selected: viewMode === 'storytellers' }}
+                onPress={() => handleChangeViewMode('storytellers')}
+                style={[
+                  styles.segmentBtn,
+                  segmentWidth === 0 && viewMode === 'storytellers'
+                    ? styles.segmentBtnFallbackActive
+                    : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.segmentLabel,
+                    viewMode === 'storytellers'
+                      ? styles.segmentLabelActive
+                      : null,
+                  ]}
+                >
+                  按说书人
+                </Text>
+              </Pressable>
+              <Pressable
+                testID="plaza-mode-timeline"
+                accessibilityRole="tab"
+                accessibilityState={{ selected: viewMode === 'timeline' }}
+                onPress={() => handleChangeViewMode('timeline')}
+                style={[
+                  styles.segmentBtn,
+                  styles.segmentBtnRightDivider,
+                  segmentWidth === 0 && viewMode === 'timeline'
+                    ? styles.segmentBtnFallbackActive
+                    : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.segmentLabel,
+                    viewMode === 'timeline' ? styles.segmentLabelActive : null,
+                  ]}
+                >
+                  按时间看
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Main view body */}
+            {viewMode === 'storytellers' ? (
+              filteredStorytellers.length > 0 ? (
+                <View
+                  style={styles.storytellerList}
+                  testID="plaza-storyteller-list"
+                >
+                  {filteredStorytellers
+                    .slice(0, visibleLimit)
+                    .map((storyteller, idx) => {
+                      if (storyteller.id === effectiveExpandedId) {
+                        return renderExpandedStoryteller(storyteller, idx);
+                      }
+                      const prev = filteredStorytellers[idx - 1];
+                      const prevWasExpanded =
+                        prev !== undefined && prev.id === effectiveExpandedId;
+                      return renderCollapsedRow(
+                        storyteller,
+                        idx,
+                        idx > 0 && !prevWasExpanded,
+                      );
+                    })}
+                  {renderLoadMoreButton(filteredStorytellers.length)}
+                </View>
+              ) : (
+                renderEmptyOnlineState('storytellers')
+              )
+            ) : (
+              <>
+                {renderTimelineMode()}
+                {renderLoadMoreButton(filteredTimelineEntries.length)}
+              </>
+            )}
           </>
         )}
       </ScrollView>
@@ -1377,26 +1543,90 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: SPACING.lg,
-    paddingBottom: 28,
+    paddingBottom: SPACING.xxl,
   },
 
   // Header
   sectionHeader: {
-    marginBottom: SPACING.sm,
+    marginBottom: SPACING.md,
   },
 
-  // Architectural live/demo source banner (single 1px frame + 3px left bar, zero shadow)
+  // Single calm guest invitation card
+  guestCard: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.klein,
+    borderRadius: RADII.sm,
+    padding: SPACING.lg,
+    gap: SPACING.md,
+  },
+  guestHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  guestTitle: {
+    flex: 1,
+    fontFamily: FONTS.display,
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  guestTeaserCount: {
+    fontFamily: FONTS.mono,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.klein,
+  },
+  guestDescription: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.inkSecondary,
+  },
+  guestPrimaryBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    height: 40,
+    backgroundColor: COLORS.klein,
+    borderRadius: RADII.sm,
+  },
+  guestPrimaryBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  iconOnlyBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surface,
+  },
+
+  // Compact live status strip
   statusBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    marginBottom: 10,
+    gap: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.md,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderLeftWidth: 3,
     borderRadius: RADII.sm,
   },
@@ -1404,56 +1634,37 @@ const styles = StyleSheet.create({
     borderLeftColor: COLORS.klein,
   },
   statusBannerDemo: {
-    borderLeftColor: COLORS.ink,
+    borderLeftColor: COLORS.inkMuted,
   },
   statusBannerTextWrap: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
   },
   statusBannerText: {
     flex: 1,
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
     fontWeight: '500',
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkSecondary,
-  },
-  statusBannerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  bannerPrimaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    height: 26,
-    backgroundColor: COLORS.klein,
-    borderRadius: RADII.sm,
-  },
-  bannerPrimaryBtnText: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#FFFFFF',
   },
   bannerSecondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    height: 26,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    height: 32,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
   },
   bannerSecondaryBtnText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.ink,
   },
@@ -1463,10 +1674,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    marginBottom: 10,
+    gap: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.md,
     backgroundColor: COLORS.kleinTint,
     borderWidth: 1,
     borderColor: COLORS.kleinHairline,
@@ -1476,7 +1687,7 @@ const styles = StyleSheet.create({
   },
   feedbackStripError: {
     backgroundColor: COLORS.crimsonTint,
-    borderColor: COLORS.crimson,
+    borderColor: 'rgba(200, 29, 43, 0.28)',
     borderLeftColor: COLORS.crimson,
   },
   feedbackStripText: {
@@ -1493,8 +1704,27 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.crimson,
   },
+  errorBannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  errorRetryBtn: {
+    paddingHorizontal: SPACING.sm,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+  },
+  errorRetryBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
 
-  // Architectural marble search bar (zero shadow, sharp 2px)
+  // Search bar
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1503,9 +1733,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
-    gap: 8,
-    marginBottom: 10,
+    borderColor: COLORS.hairline,
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
   },
   searchInput: {
     flex: 1,
@@ -1516,19 +1746,19 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   clearBtn: {
-    width: 22,
-    height: 22,
+    width: 28,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  // Entablature dual-segment filter bar (#0B0C10 ink, #1434EA active fill/border, sharp 0-2px)
+  // Dual-segment filter bar
   entablatureSegmentShell: {
     position: 'relative',
     flexDirection: 'row',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
     marginBottom: SPACING.lg,
     overflow: 'hidden',
@@ -1548,7 +1778,7 @@ const styles = StyleSheet.create({
   },
   segmentBtnRightDivider: {
     borderLeftWidth: 1,
-    borderLeftColor: COLORS.ink,
+    borderLeftColor: COLORS.hairline,
   },
   segmentBtnFallbackActive: {
     backgroundColor: COLORS.klein,
@@ -1557,46 +1787,45 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 13,
     fontWeight: '600',
-    letterSpacing: 0.4,
     color: COLORS.ink,
   },
   segmentLabelActive: {
     color: '#FFFFFF',
   },
 
-  // Storyteller list (architectural catalog index, zero nested double boxes)
+  // Storyteller list
   storytellerList: {
     gap: 0,
   },
   expandedSection: {
-    paddingTop: 12,
-    paddingBottom: 14,
-    borderTopWidth: 1.5,
-    borderTopColor: COLORS.ink,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.lg,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.goldLine,
-    marginBottom: 6,
+    borderBottomColor: COLORS.hairline,
+    marginBottom: SPACING.sm,
   },
   expandedHeaderBtn: {
-    gap: 6,
-    paddingBottom: 12,
+    gap: SPACING.sm,
+    paddingBottom: SPACING.md,
   },
   expandedTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: SPACING.sm,
   },
   expandedNameGroup: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   numeralStampActive: {
     minWidth: 24,
-    height: 22,
-    paddingHorizontal: 4,
+    height: 24,
+    paddingHorizontal: SPACING.xs,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.klein,
     alignItems: 'center',
@@ -1625,7 +1854,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: SPACING.xs,
     paddingLeft: 32,
   },
   expandedScripts: {
@@ -1657,23 +1886,24 @@ const styles = StyleSheet.create({
     marginLeft: 'auto',
     fontFamily: FONTS.body,
     fontSize: 11,
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkMuted,
   },
 
-  // Architectural replay cards: 1px #0B0C10 frame + 3px left Klein/Crimson faction bar
+  // Replay cards: hairline outer frame + 3px left Klein/Crimson faction bar
   replayList: {
-    gap: 8,
+    gap: SPACING.sm,
   },
   replayCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    gap: 10,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    gap: SPACING.md,
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderLeftWidth: 3,
   },
   factionBarGood: {
@@ -1684,7 +1914,7 @@ const styles = StyleSheet.create({
   },
   replayBody: {
     flex: 1,
-    gap: 4,
+    gap: SPACING.xs,
   },
   replayTitle: {
     fontFamily: FONTS.body,
@@ -1696,7 +1926,7 @@ const styles = StyleSheet.create({
   replayMetaLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: SPACING.xs,
   },
   replayScriptTag: {
     fontFamily: FONTS.body,
@@ -1712,7 +1942,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.loric,
     borderRadius: RADII.xs,
-    paddingHorizontal: 4,
+    paddingHorizontal: SPACING.xs,
     paddingVertical: 0,
   },
   replayNumeric: {
@@ -1724,12 +1954,13 @@ const styles = StyleSheet.create({
   replayDate: {
     fontFamily: FONTS.body,
     fontSize: 11,
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkMuted,
   },
   replayRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.xs,
   },
   outcomeText: {
     fontFamily: FONTS.body,
@@ -1743,8 +1974,8 @@ const styles = StyleSheet.create({
     color: COLORS.crimson,
   },
   storytellerNoReplays: {
-    paddingVertical: 12,
-    paddingHorizontal: 10,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.md,
     borderWidth: 1,
     borderColor: COLORS.hairline,
     backgroundColor: COLORS.elevated,
@@ -1756,25 +1987,25 @@ const styles = StyleSheet.create({
     color: COLORS.inkMuted,
   },
 
-  // Open architectural index rows for collapsed storytellers
+  // Collapsed storyteller rows
   collapsedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 4,
-    gap: 10,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.xs,
+    gap: SPACING.md,
   },
   collapsedRowDivider: {
     borderTopWidth: 1,
-    borderTopColor: COLORS.goldLine,
+    borderTopColor: COLORS.hairline,
   },
   numeralStamp: {
     minWidth: 24,
-    height: 22,
-    paddingHorizontal: 4,
+    height: 24,
+    paddingHorizontal: SPACING.xs,
     borderRadius: RADII.xs,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1789,12 +2020,12 @@ const styles = StyleSheet.create({
   },
   collapsedCenter: {
     flex: 1,
-    gap: 4,
+    gap: SPACING.xs,
   },
   collapsedTopRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 8,
+    gap: SPACING.sm,
   },
   collapsedName: {
     fontFamily: FONTS.display,
@@ -1813,7 +2044,7 @@ const styles = StyleSheet.create({
   collapsedBottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: SPACING.xs,
   },
   collapsedScripts: {
     fontFamily: FONTS.body,
@@ -1830,7 +2061,7 @@ const styles = StyleSheet.create({
   },
   collapsedRight: {
     alignItems: 'flex-end',
-    gap: 3,
+    gap: SPACING.xs,
   },
   collapsedCount: {
     fontFamily: FONTS.mono,
@@ -1842,11 +2073,12 @@ const styles = StyleSheet.create({
   collapsedChevronRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: SPACING.xs,
   },
   collapsedTime: {
     fontFamily: FONTS.body,
     fontSize: 10,
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkMuted,
   },
 
@@ -1854,28 +2086,28 @@ const styles = StyleSheet.create({
     opacity: 0.78,
   },
 
-  // Timeline mode (1px charcoal vertical axis + square architectural nodes + framed replay cards)
+  // Timeline mode
   timelineWrap: {
     position: 'relative',
-    paddingLeft: 18,
+    paddingLeft: SPACING.xl,
   },
   timelineAxisLine: {
     position: 'absolute',
-    top: 8,
-    bottom: 12,
+    top: SPACING.sm,
+    bottom: SPACING.md,
     left: 4.5,
     width: 1,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.hairline,
   },
   timelineGroup: {
-    marginBottom: 18,
+    marginBottom: SPACING.lg,
   },
   timelineDateHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
-    marginLeft: -18,
-    gap: 10,
+    marginBottom: SPACING.sm,
+    marginLeft: -SPACING.xl,
+    gap: SPACING.md,
   },
   timelineNodeWrap: {
     width: 10,
@@ -1888,32 +2120,31 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
-    letterSpacing: 0.4,
     color: COLORS.ink,
   },
   timelineEntryStack: {
-    gap: 8,
+    gap: SPACING.sm,
   },
   timelineEntryCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderLeftWidth: 3,
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    gap: 6,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    gap: SPACING.sm,
   },
   timelineEntryTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: SPACING.sm,
   },
   timelineScriptGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.xs,
     flexShrink: 1,
   },
   timelineScriptName: {
@@ -1932,7 +2163,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 14,
     fontWeight: '600',
-    lineHeight: 21,
+    lineHeight: 20,
     color: COLORS.ink,
   },
   timelineFooter: {
@@ -1943,7 +2174,7 @@ const styles = StyleSheet.create({
   timelineAuthor: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: SPACING.xs,
     flex: 1,
   },
   timelineAuthorText: {
@@ -1954,12 +2185,12 @@ const styles = StyleSheet.create({
   timelineCounters: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: SPACING.md,
   },
   counterItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: SPACING.xs,
   },
   counterText: {
     fontFamily: FONTS.mono,
@@ -1972,8 +2203,8 @@ const styles = StyleSheet.create({
   emptyState: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 44,
-    gap: 6,
+    paddingVertical: SPACING.xxxl,
+    gap: SPACING.sm,
   },
   emptyTitle: {
     fontFamily: FONTS.display,
@@ -1990,17 +2221,17 @@ const styles = StyleSheet.create({
   emptyActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 10,
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
   },
   emptyActionBtn: {
-    paddingHorizontal: 12,
-    height: 30,
+    paddingHorizontal: SPACING.md,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
   },
   emptyActionBtnAccent: {
@@ -2020,7 +2251,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   loadMoreWrap: {
-    marginTop: 12,
+    marginTop: SPACING.md,
     alignItems: 'center',
   },
 });

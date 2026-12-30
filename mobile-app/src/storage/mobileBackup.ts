@@ -21,6 +21,40 @@ export type ParseMobileBackupResult =
       error: string;
     };
 
+export interface ExportBackupResult {
+  ok: boolean;
+  method: 'web-download' | 'native-share' | 'unavailable' | 'error';
+  message: string;
+}
+
+interface ExpoFileLike {
+  uri: string;
+  create?: (options?: { overwrite?: boolean; intermediates?: boolean }) => void;
+  write: (content: string) => void;
+}
+
+interface ExpoFileSystemLike {
+  File: new (parent: unknown, name: string) => ExpoFileLike;
+  Paths: { cache: unknown };
+}
+
+interface ExpoSharingLike {
+  isAvailableAsync: () => Promise<boolean>;
+  shareAsync: (
+    url: string,
+    options?: {
+      mimeType?: string;
+      UTI?: string;
+      dialogTitle?: string;
+    },
+  ) => Promise<void>;
+}
+
+export interface ExportBackupNativeDeps {
+  fileSystem?: ExpoFileSystemLike;
+  sharing?: ExpoSharingLike;
+}
+
 const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const FORBIDDEN_CREDENTIAL_KEYS_LOWER = new Set(['sessiontoken', 'apikey']);
 
@@ -296,5 +330,114 @@ export function exportBackupJsonOnWeb(
       container.removeChild(anchor);
     }
     URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
+ * Cross-platform backup export:
+ * - On Web: triggers browser download via `exportBackupJsonOnWeb`.
+ * - On Native: writes UTF-8 JSON to `expo-file-system` cache and opens `expo-sharing`.
+ * Never fakes success when the environment or share sheet is unavailable.
+ */
+export async function exportBackupJson(
+  filename: string,
+  jsonText: string,
+  nativeDeps?: ExportBackupNativeDeps,
+): Promise<ExportBackupResult> {
+  const safeFilename =
+    (filename.trim() || 'botc-folio-mobile-backup.json').replace(/[\\/]/g, '_');
+
+  if (typeof document !== 'undefined') {
+    const ok = exportBackupJsonOnWeb(safeFilename, jsonText);
+    if (ok) {
+      return {
+        ok: true,
+        method: 'web-download',
+        message: '已开始下载手札备份文件',
+      };
+    }
+    return {
+      ok: false,
+      method: 'error',
+      message: '当前浏览器无法触发备份文件下载',
+    };
+  }
+
+  let fileSystemMod: ExpoFileSystemLike | null = null;
+  let sharingMod: ExpoSharingLike | null = null;
+
+  try {
+    fileSystemMod =
+      nativeDeps?.fileSystem ??
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      (require('expo-file-system') as ExpoFileSystemLike);
+    sharingMod =
+      nativeDeps?.sharing ??
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      (require('expo-sharing') as ExpoSharingLike);
+  } catch {
+    return {
+      ok: false,
+      method: 'unavailable',
+      message: '当前设备环境暂不支持导出备份文件',
+    };
+  }
+
+  if (
+    !fileSystemMod ||
+    typeof fileSystemMod.File !== 'function' ||
+    !fileSystemMod.Paths ||
+    fileSystemMod.Paths.cache === undefined ||
+    !sharingMod ||
+    typeof sharingMod.isAvailableAsync !== 'function' ||
+    typeof sharingMod.shareAsync !== 'function'
+  ) {
+    return {
+      ok: false,
+      method: 'unavailable',
+      message: '当前设备环境暂不支持导出备份文件',
+    };
+  }
+
+  try {
+    const targetFile = new fileSystemMod.File(
+      fileSystemMod.Paths.cache,
+      safeFilename,
+    );
+    if (typeof targetFile.create === 'function') {
+      targetFile.create({ overwrite: true, intermediates: true });
+    }
+    targetFile.write(jsonText);
+
+    const available = await sharingMod.isAvailableAsync();
+    if (!available) {
+      return {
+        ok: false,
+        method: 'unavailable',
+        message: '当前设备不支持系统分享面板，无法导出备份文件',
+      };
+    }
+
+    await sharingMod.shareAsync(targetFile.uri, {
+      mimeType: 'application/json',
+      UTI: 'public.json',
+      dialogTitle: '导出手札备份',
+    });
+
+    return {
+      ok: true,
+      method: 'native-share',
+      message: '已打开系统分享面板，可保存或发送备份文件',
+    };
+  } catch (err) {
+    const detail =
+      err instanceof Error && err.message.trim().length > 0
+        ? err.message.trim()
+        : '导出手札备份文件失败';
+    return {
+      ok: false,
+      method: 'error',
+      message: detail,
+    };
   }
 }

@@ -47,6 +47,7 @@ import {
   TarotCard,
   WaxSealButton,
 } from './TarotPrimitives';
+import { triggerHaptic } from '../motion/haptics';
 import {
   COLORS,
   FONTS,
@@ -64,6 +65,7 @@ export interface LongImageExportModalProps {
 
 interface RenderState {
   key: string;
+  theme: MobileLongImageTheme | null;
   image: RenderedLongImage | null;
   error: string | null;
 }
@@ -95,6 +97,7 @@ function LongImageExportModalContent({
 
   const [renderState, setRenderState] = useState<RenderState>({
     key: '',
+    theme: null,
     image: null,
     error: null,
   });
@@ -144,6 +147,7 @@ function LongImageExportModalContent({
         if (cancelled) return;
         setRenderState({
           key: renderKey,
+          theme,
           image: rendered,
           error: null,
         });
@@ -154,17 +158,19 @@ function LongImageExportModalContent({
           err instanceof Error && err.message
             ? err.message
             : '长图渲染失败，请重试。';
-        setRenderState((prev) => ({
+        // Clear cached image on render failure so Save/Share can never export a stale theme.
+        setRenderState({
           key: renderKey,
-          image: prev.image,
+          theme: null,
+          image: null,
           error: msg,
-        }));
+        });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [match, options, renderKey]);
+  }, [match, options, renderKey, theme]);
 
   const handlePreviewLayout = useCallback((event: LayoutChangeEvent) => {
     const w = Math.floor(event.nativeEvent.layout.width);
@@ -179,21 +185,29 @@ function LongImageExportModalContent({
     return `说书人手札-${rawTitle}`;
   }, [match]);
 
+  const activeError = renderState.key === renderKey ? renderState.error : null;
+  const activeImage =
+    !activeError && renderState.theme === theme ? renderState.image : null;
+  const actionsDisabled = Boolean(
+    activeError || isRendering || !activeImage || actionBusy !== null,
+  );
+
   const handleSave = useCallback(async () => {
-    const currentImage = renderState.image;
-    if (!currentImage || actionBusy) return;
+    if (!activeImage || activeError || isRendering || actionBusy) return;
     setActionBusy('save');
     setStatusFeedback(null);
     try {
       const result = await saveLongImageToLibrary(
-        currentImage,
+        activeImage,
         `${exportBaseTitle}.png`,
       );
+      triggerHaptic(result.saved ? 'success' : 'warning');
       setStatusFeedback({
         tone: result.saved ? 'ok' : 'warn',
         text: result.message,
       });
     } catch (err: unknown) {
+      triggerHaptic('warning');
       const msg =
         err instanceof Error && err.message
           ? err.message
@@ -202,20 +216,21 @@ function LongImageExportModalContent({
     } finally {
       setActionBusy(null);
     }
-  }, [actionBusy, exportBaseTitle, renderState.image]);
+  }, [actionBusy, activeError, activeImage, exportBaseTitle, isRendering]);
 
   const handleShare = useCallback(async () => {
-    const currentImage = renderState.image;
-    if (!currentImage || actionBusy) return;
+    if (!activeImage || activeError || isRendering || actionBusy) return;
     setActionBusy('share');
     setStatusFeedback(null);
     try {
-      const result = await shareLongImage(currentImage, exportBaseTitle);
+      const result = await shareLongImage(activeImage, exportBaseTitle);
+      triggerHaptic(result.shared ? 'success' : 'warning');
       setStatusFeedback({
         tone: result.shared ? 'ok' : 'warn',
         text: result.message,
       });
     } catch (err: unknown) {
+      triggerHaptic('warning');
       const msg =
         err instanceof Error && err.message
           ? err.message
@@ -224,9 +239,8 @@ function LongImageExportModalContent({
     } finally {
       setActionBusy(null);
     }
-  }, [actionBusy, exportBaseTitle, renderState.image]);
+  }, [actionBusy, activeError, activeImage, exportBaseTitle, isRendering]);
 
-  const activeImage = renderState.image;
   const displayWidth = activeImage?.width ?? planPreviewMeta.width;
   const displayHeight = activeImage?.height ?? planPreviewMeta.height;
   const previewInnerW = Math.max(220, previewContainerW - 24);
@@ -248,6 +262,7 @@ function LongImageExportModalContent({
       accessibilityRole="checkbox"
       accessibilityState={{ checked: active }}
       onPress={() => {
+        triggerHaptic('selection');
         setStatusFeedback(null);
         onPress();
       }}
@@ -269,7 +284,7 @@ function LongImageExportModalContent({
         {label}
       </Text>
       {active ? (
-        <Check size={12} strokeWidth={2.2} color={COLORS.klein} />
+        <Check size={12} strokeWidth={1.6} color={COLORS.klein} />
       ) : null}
     </Pressable>
   );
@@ -280,8 +295,8 @@ function LongImageExportModalContent({
       style={[
         styles.modalRoot,
         {
-          paddingTop: Math.max(insets.top, 10),
-          paddingBottom: Math.max(insets.bottom, 12),
+          paddingTop: Math.max(insets.top, SPACING.md),
+          paddingBottom: Math.max(insets.bottom, SPACING.md),
         },
       ]}
     >
@@ -308,13 +323,16 @@ function LongImageExportModalContent({
           testID="export-close-btn"
           accessibilityRole="button"
           accessibilityLabel="关闭导出弹窗"
-          onPress={onClose}
+          onPress={() => {
+            triggerHaptic('selection');
+            onClose();
+          }}
           style={({ pressed }) => [
             styles.closeBtn,
             pressed ? styles.pressed : null,
           ]}
         >
-          <X size={18} strokeWidth={1.7} color={COLORS.ink} />
+          <X size={18} strokeWidth={1.6} color={COLORS.ink} />
         </Pressable>
       </View>
 
@@ -326,6 +344,7 @@ function LongImageExportModalContent({
             accessibilityRole="radio"
             accessibilityState={{ selected: theme === 'gothic-tarot' }}
             onPress={() => {
+              triggerHaptic('selection');
               setStatusFeedback(null);
               setTheme('gothic-tarot');
             }}
@@ -337,7 +356,7 @@ function LongImageExportModalContent({
           >
             <Clock
               size={14}
-              strokeWidth={1.7}
+              strokeWidth={1.6}
               color={
                 theme === 'gothic-tarot' ? '#FFFFFF' : COLORS.inkSecondary
               }
@@ -357,6 +376,7 @@ function LongImageExportModalContent({
             accessibilityRole="radio"
             accessibilityState={{ selected: theme === 'classic-vellum' }}
             onPress={() => {
+              triggerHaptic('selection');
               setStatusFeedback(null);
               setTheme('classic-vellum');
             }}
@@ -368,7 +388,7 @@ function LongImageExportModalContent({
           >
             <ScrollText
               size={14}
-              strokeWidth={1.7}
+              strokeWidth={1.6}
               color={
                 theme === 'classic-vellum' ? '#FFFFFF' : COLORS.inkSecondary
               }
@@ -391,8 +411,8 @@ function LongImageExportModalContent({
             () => setShowBluffs((prev) => !prev),
             'export-toggle-bluffs',
             <Flame
-              size={13}
-              strokeWidth={1.7}
+              size={14}
+              strokeWidth={1.6}
               color={showBluffs ? COLORS.klein : COLORS.inkMuted}
             />,
             !hasBluffData,
@@ -403,8 +423,8 @@ function LongImageExportModalContent({
             () => setShowAwards((prev) => !prev),
             'export-toggle-awards',
             <Award
-              size={13}
-              strokeWidth={1.7}
+              size={14}
+              strokeWidth={1.6}
               color={showAwards ? COLORS.klein : COLORS.inkMuted}
             />,
             !hasAwardData,
@@ -415,8 +435,8 @@ function LongImageExportModalContent({
             () => setMaskPlayerNames((prev) => !prev),
             'export-toggle-mask',
             <EyeOff
-              size={13}
-              strokeWidth={1.7}
+              size={14}
+              strokeWidth={1.6}
               color={maskPlayerNames ? COLORS.klein : COLORS.inkMuted}
             />,
           )}
@@ -430,16 +450,19 @@ function LongImageExportModalContent({
           contentContainerStyle={styles.previewScrollContent}
           showsVerticalScrollIndicator
         >
-          {renderState.error && !activeImage ? (
+          {activeError ? (
             <TarotCard variant="inset" style={styles.stateCard}>
               <Text style={styles.errorTitle}>长图渲染失败</Text>
-              <Text style={styles.errorDetail}>{renderState.error}</Text>
+              <Text style={styles.errorDetail}>{activeError}</Text>
               <WaxSealButton
                 label="重新生成"
                 variant="gold"
                 size="sm"
-                icon={<RefreshCw size={14} strokeWidth={1.8} color={COLORS.ink} />}
-                onPress={() => setRetryToken((t) => t + 1)}
+                icon={<RefreshCw size={14} strokeWidth={1.6} color={COLORS.ink} />}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setRetryToken((t) => t + 1);
+                }}
               />
             </TarotCard>
           ) : activeImage ? (
@@ -473,7 +496,7 @@ function LongImageExportModalContent({
           )}
         </ScrollView>
 
-        {/* Subtle non-blocking re-render indicator when toggling theme/options */}
+        {/* Subtle non-blocking re-render indicator when toggling options on same theme */}
         {isRendering && activeImage ? (
           <View pointerEvents="none" style={styles.rerenderPill}>
             <ActivityIndicator size="small" color={COLORS.klein} />
@@ -481,13 +504,6 @@ function LongImageExportModalContent({
           </View>
         ) : null}
       </View>
-
-      {/* Inline error / action status feedback */}
-      {renderState.error && activeImage ? (
-        <View style={styles.statusBannerWarn}>
-          <Text style={styles.statusTextWarn}>{renderState.error}</Text>
-        </View>
-      ) : null}
 
       {statusFeedback ? (
         <View
@@ -516,8 +532,8 @@ function LongImageExportModalContent({
           testID="export-save-btn"
           label={actionBusy === 'save' ? '保存中...' : '存入系统相册'}
           variant="klein"
-          disabled={!activeImage || isRendering || actionBusy !== null}
-          icon={<Download size={16} strokeWidth={1.8} color="#FFFFFF" />}
+          disabled={actionsDisabled}
+          icon={<Download size={16} strokeWidth={1.6} color="#FFFFFF" />}
           onPress={handleSave}
           style={styles.footerBtnFlex}
         />
@@ -525,8 +541,8 @@ function LongImageExportModalContent({
           testID="export-share-btn"
           label={actionBusy === 'share' ? '分享中...' : '转发分享'}
           variant="gold"
-          disabled={!activeImage || isRendering || actionBusy !== null}
-          icon={<Share2 size={16} strokeWidth={1.8} color={COLORS.ink} />}
+          disabled={actionsDisabled}
+          icon={<Share2 size={16} strokeWidth={1.6} color={COLORS.ink} />}
           onPress={handleShare}
           style={styles.footerBtnFlex}
         />
@@ -575,13 +591,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: SPACING.sm,
-    borderBottomWidth: 1.5,
-    borderBottomColor: COLORS.ink,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.hairline,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACING.sm,
     flex: 1,
     minWidth: 0,
   },
@@ -596,20 +612,20 @@ const styles = StyleSheet.create({
   dimensionsText: {
     fontFamily: FONTS.mono,
     fontSize: 11,
-    lineHeight: 15,
+    lineHeight: 16,
     fontVariant: ['tabular-nums'],
     color: COLORS.inkSecondary,
     marginTop: 2,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.ink,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
     marginLeft: SPACING.sm,
   },
   controlsWrap: {
@@ -618,11 +634,11 @@ const styles = StyleSheet.create({
   },
   themeSwitchTrack: {
     flexDirection: 'row',
-    gap: 4,
-    padding: 3,
+    gap: SPACING.xs,
+    padding: SPACING.xs,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
     borderColor: COLORS.ink,
   },
   themeBtn: {
@@ -630,15 +646,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    height: 36,
+    gap: SPACING.xs,
+    height: 40,
     borderRadius: RADII.xs,
     backgroundColor: 'transparent',
   },
   themeBtnActive: {
     backgroundColor: COLORS.klein,
-    borderWidth: 1,
-    borderColor: COLORS.klein,
   },
   themeBtnLabel: {
     fontFamily: FONTS.body,
@@ -653,18 +667,19 @@ const styles = StyleSheet.create({
   chipsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: SPACING.sm,
   },
   toggleChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    minHeight: 40,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.ink,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
   },
   toggleChipActive: {
     backgroundColor: COLORS.kleinTint,
@@ -691,9 +706,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 200,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.ink,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -701,7 +716,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   previewScrollContent: {
-    padding: 12,
+    padding: SPACING.md,
     alignItems: 'center',
   },
   imageStage: {
@@ -711,8 +726,6 @@ const styles = StyleSheet.create({
   previewImage: {
     borderRadius: RADII.xs,
     backgroundColor: COLORS.elevated,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
   },
   truncatedBadge: {
     marginTop: SPACING.sm,
@@ -725,6 +738,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     ...TYPOGRAPHY.caption,
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkSecondary,
   },
   stateCard: {
@@ -744,17 +758,17 @@ const styles = StyleSheet.create({
   },
   rerenderPill: {
     position: 'absolute',
-    top: 10,
-    right: 10,
+    top: SPACING.md,
+    right: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.ink,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
   },
   rerenderText: {
     fontFamily: FONTS.body,
@@ -765,7 +779,7 @@ const styles = StyleSheet.create({
   statusBannerOk: {
     marginTop: SPACING.sm,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: 'rgba(30, 122, 70, 0.08)',
     borderWidth: 1,
@@ -779,7 +793,7 @@ const styles = StyleSheet.create({
   statusBannerWarn: {
     marginTop: SPACING.sm,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.crimsonTint,
     borderWidth: 1,
@@ -795,8 +809,8 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     paddingTop: SPACING.md,
     marginTop: SPACING.sm,
-    borderTopWidth: 1.5,
-    borderTopColor: COLORS.ink,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
   },
   footerBtnFlex: {
     flex: 1,

@@ -15,7 +15,7 @@ export const HOROLOGY_DURATION = {
   press: 120,
   exit: 150,
   enter: 220,
-  page: 190,
+  page: 150,
   introFull: 840,
   introQuick: 150,
 } as const;
@@ -163,12 +163,12 @@ export interface HorologyRevealProps {
 }
 
 /**
- * 190ms pure GPU opacity + translateY entrance reveal respecting reduced-motion.
+ * 150ms pure GPU opacity + translateY entrance reveal respecting reduced-motion.
  */
 export function HorologyReveal({
   children,
   delay = 0,
-  distance = 12,
+  distance = 8,
   style,
   keyTrigger,
 }: HorologyRevealProps) {

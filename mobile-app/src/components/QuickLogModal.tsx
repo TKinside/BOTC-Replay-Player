@@ -1,14 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
-import { Check, Minus, Plus, ScrollText, X } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Check, Minus, Plus, ScrollText, Search, X } from 'lucide-react-native';
+import { customStatusKey } from '@/lib/playerStatusSync';
 import {
   composeAnnounceWinnerSnippet,
   localizeRoleName,
@@ -21,6 +26,7 @@ import {
   type PlayerStatusSyncResult,
   type StatusPatch,
 } from '../core/sharedEngine';
+import { triggerHaptic } from '../motion/haptics';
 import { WaxSealButton } from './TarotPrimitives';
 import {
   COLORS,
@@ -43,6 +49,10 @@ export interface QuickLogModalProps {
 
 type QuickLogTabId = 'custom' | 'whisper' | 'deaths' | 'vote' | 'outcome';
 
+const GHOST_VOTE_SPENT_LABEL = '已用幽灵票';
+const INITIAL_ROLE_LIMIT = 36;
+const HIT_SLOP_SM = { top: 4, bottom: 4, left: 4, right: 4 } as const;
+
 const TABS: readonly { id: QuickLogTabId; label: string }[] = [
   { id: 'custom', label: '自定义' },
   { id: 'whisper', label: '私聊' },
@@ -57,6 +67,7 @@ export function QuickLogModal(props: QuickLogModalProps) {
     <Modal
       visible={props.visible}
       transparent
+      statusBarTranslucent
       animationType="fade"
       onRequestClose={props.onClose}
     >
@@ -73,9 +84,14 @@ function QuickLogModalBody({
   onClose,
   onCommitEvent,
 }: QuickLogModalProps) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+
   const [tab, setTab] = useState<QuickLogTabId>('custom');
   // Custom
   const [customText, setCustomText] = useState<string>('');
+  const [roleQuery, setRoleQuery] = useState<string>('');
+  const [showAllRoles, setShowAllRoles] = useState<boolean>(false);
   // Whisper
   const [whisperSeats, setWhisperSeats] = useState<string[]>([]);
   const [whisperNote, setWhisperNote] = useState<string>('');
@@ -89,20 +105,97 @@ function QuickLogModalBody({
     Math.max(1, Math.ceil(allPlayers.length / 2)),
   );
   const [voteExecuted, setVoteExecuted] = useState<boolean>(true);
+  const [selectedGhostVoterIds, setSelectedGhostVoterIds] = useState<string[]>(
+    [],
+  );
   // Outcome
   const [winnerKind, setWinnerKind] = useState<'good' | 'evil' | 'draw'>('good');
   const [outcomeNote, setOutcomeNote] = useState<string>('');
+
+  const sheetMaxWidth = Math.min(windowWidth, 460);
+  const sheetMaxHeight = Math.min(windowHeight * 0.72, 560) + insets.bottom;
+  const contentInnerWidth = Math.max(280, sheetMaxWidth - SPACING.lg * 2);
+  const seatChipWidth = Math.floor((contentInnerWidth - SPACING.sm * 2) / 3);
+
+  const filteredRoles = useMemo(() => {
+    const q = roleQuery.trim().toLowerCase();
+    if (!q) return match.script.roles;
+    return match.script.roles.filter((r) => {
+      const zh = localizeRoleName(r, 'zh-CN').toLowerCase();
+      return (
+        zh.includes(q) ||
+        r.name.toLowerCase().includes(q) ||
+        r.id.toLowerCase().includes(q)
+      );
+    });
+  }, [match.script.roles, roleQuery]);
+
+  const isSearchingRoles = roleQuery.trim().length > 0;
+  const visibleRoles =
+    isSearchingRoles || showAllRoles
+      ? filteredRoles
+      : filteredRoles.slice(0, INITIAL_ROLE_LIMIT);
+  const hiddenRoleCount = filteredRoles.length - visibleRoles.length;
+
+  const deadPlayers = useMemo(
+    () =>
+      allPlayers.filter((p) => Boolean(liveStatusSync.byPlayerId.get(p.id)?.dead)),
+    [allPlayers, liveStatusSync],
+  );
+
+  const spentGhostVoterIds = useMemo(() => {
+    const spent = new Set<string>();
+    for (const p of deadPlayers) {
+      const live = liveStatusSync.byPlayerId.get(p.id);
+      if (live?.customStatuses.includes(GHOST_VOTE_SPENT_LABEL)) {
+        spent.add(p.id);
+      }
+    }
+    for (const ev of match.events) {
+      const raw = ev.payload?.ghostVoterIds;
+      if (Array.isArray(raw)) {
+        for (const id of raw) {
+          if (typeof id === 'string') spent.add(id);
+        }
+      }
+    }
+    return spent;
+  }, [deadPlayers, liveStatusSync, match.events]);
+
+  const availableGhostCount = useMemo(
+    () => deadPlayers.filter((p) => !spentGhostVoterIds.has(p.id)).length,
+    [deadPlayers, spentGhostVoterIds],
+  );
 
   const toggleSeatInList = (
     list: readonly string[],
     id: string,
     setter: (next: string[]) => void,
   ) => {
+    triggerHaptic('selection');
     if (list.includes(id)) {
       setter(list.filter((item) => item !== id));
     } else {
       setter([...list, id]);
     }
+  };
+
+  const handleSelectNominator = (playerId: string) => {
+    triggerHaptic('selection');
+    setNominatorId(playerId);
+    if (nomineeId === playerId) {
+      setNomineeId(null);
+    }
+  };
+
+  const handleToggleGhostVoter = (playerId: string) => {
+    if (spentGhostVoterIds.has(playerId)) return;
+    triggerHaptic('selection');
+    setSelectedGhostVoterIds((prev) =>
+      prev.includes(playerId)
+        ? prev.filter((id) => id !== playerId)
+        : [...prev, playerId],
+    );
   };
 
   const makeEventId = (tag: string) =>
@@ -186,23 +279,37 @@ function QuickLogModalBody({
     }
 
     if (tab === 'vote') {
-      if (!nominatorId || !nomineeId) return;
+      if (!nominatorId || !nomineeId || nominatorId === nomineeId) return;
       const eventId = makeEventId('vote');
       const a = playerMentionToken(nominatorId);
       const b = playerMentionToken(nomineeId);
+      const ghostTokens = selectedGhostVoterIds.map((id) =>
+        playerMentionToken(id),
+      );
+      const ghostSuffix =
+        ghostTokens.length > 0
+          ? `（${ghostTokens.join('、')} 使用了幽灵票）`
+          : '';
       const text = voteExecuted
-        ? `${a} 提名了 ${b}，获得 ${voteCount} 票，${b} 被处决死亡。`
-        : `${a} 提名了 ${b}，获得 ${voteCount} 票，未能处决。`;
-      const statusApply: StatusPatch[] = voteExecuted
-        ? [
-            {
-              playerId: nomineeId,
-              statusId: 'dead',
-              op: 'add',
-              sourceEventId: eventId,
-            },
-          ]
-        : [];
+        ? `${a} 提名了 ${b}，获得 ${voteCount} 票${ghostSuffix}，${b} 被处决死亡。`
+        : `${a} 提名了 ${b}，获得 ${voteCount} 票${ghostSuffix}，未能处决。`;
+      const statusApply: StatusPatch[] = [];
+      if (voteExecuted) {
+        statusApply.push({
+          playerId: nomineeId,
+          statusId: 'dead',
+          op: 'add',
+          sourceEventId: eventId,
+        });
+      }
+      for (const ghostId of selectedGhostVoterIds) {
+        statusApply.push({
+          playerId: ghostId,
+          statusId: customStatusKey(GHOST_VOTE_SPENT_LABEL),
+          op: 'add',
+          sourceEventId: eventId,
+        });
+      }
       onCommitEvent({
         id: eventId,
         typeId: voteExecuted ? 'nominate-execute' : 'custom',
@@ -215,6 +322,9 @@ function QuickLogModalBody({
           quickLogTab: 'vote',
           votes: voteCount,
           executed: voteExecuted,
+          ...(selectedGhostVoterIds.length > 0
+            ? { ghostVoterIds: selectedGhostVoterIds }
+            : {}),
         },
         text,
       });
@@ -270,445 +380,667 @@ function QuickLogModalBody({
       case 'deaths':
         return true;
       case 'vote':
-        return Boolean(nominatorId && nomineeId);
+        return Boolean(nominatorId && nomineeId && nominatorId !== nomineeId);
       case 'outcome':
         return true;
     }
   })();
 
   return (
-    <View testID="quick-log-modal" style={styles.backdrop}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View style={styles.sheetCard}>
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <ScrollText size={16} strokeWidth={1.6} color={COLORS.silver} />
-            <Text style={styles.headerTitle}>记一笔 · {phase.label}</Text>
-          </View>
-          <Pressable
-            testID="quick-log-close"
-            accessibilityRole="button"
-            accessibilityLabel="关闭快速记录"
-            onPress={onClose}
-            style={styles.closeBtn}
-          >
-            <X size={16} strokeWidth={1.6} color={COLORS.silver} />
-          </Pressable>
-        </View>
-
-        {/* 5 Clean Underline Tabs */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabRow}
-          style={styles.tabScroll}
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={styles.keyboardWrap}
+    >
+      <View testID="quick-log-modal" style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
+          style={[
+            styles.sheetCard,
+            { maxWidth: sheetMaxWidth, maxHeight: sheetMaxHeight },
+          ]}
         >
-          {TABS.map((item) => {
-            const active = tab === item.id;
-            return (
-              <Pressable
-                key={item.id}
-                testID={`quick-log-tab-${item.id}`}
-                onPress={() => setTab(item.id)}
-                style={[styles.tabItem, active ? styles.tabItemActive : null]}
-              >
-                <Text
-                  style={[
-                    styles.tabItemText,
-                    active ? styles.tabItemTextActive : null,
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.headerLeft}>
+              <ScrollText size={16} strokeWidth={1.6} color={COLORS.silver} />
+              <Text style={styles.headerTitle}>记一笔 · {phase.label}</Text>
+            </View>
+            <Pressable
+              testID="quick-log-close"
+              accessibilityRole="button"
+              accessibilityLabel="关闭快速记录"
+              onPress={() => {
+                triggerHaptic('selection');
+                onClose();
+              }}
+              style={({ pressed }) => [
+                styles.closeBtn,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <X size={18} strokeWidth={1.6} color={COLORS.silver} />
+            </Pressable>
+          </View>
+
+          {/* 5 Clean Underline Tabs */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.tabRow}
+            style={styles.tabScroll}
+          >
+            {TABS.map((item) => {
+              const active = tab === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  testID={`quick-log-tab-${item.id}`}
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setTab(item.id);
+                  }}
+                  style={({ pressed }) => [
+                    styles.tabItem,
+                    active ? styles.tabItemActive : null,
+                    pressed ? styles.pressed : null,
                   ]}
                 >
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        <ScrollView
-          style={styles.bodyScroll}
-          contentContainerStyle={styles.bodyContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {tab === 'custom' ? (
-            <View style={styles.sectionBlock}>
-              <Text style={TYPOGRAPHY.overline}>日志内容</Text>
-              <TextInput
-                testID="quick-log-custom-input"
-                value={customText}
-                onChangeText={setCustomText}
-                placeholder={`记入 ${phase.label} 事件，可点击下方芯片快速插入 @玩家 或 @角色`}
-                placeholderTextColor={COLORS.inkMuted}
-                multiline
-                style={styles.textArea}
-              />
-
-              <Text style={TYPOGRAPHY.overline}>快捷插入 @玩家</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                {allPlayers.map((p) => (
-                  <Pressable
-                    key={p.id}
-                    testID={`quick-insert-seat-${p.id}`}
-                    onPress={() =>
-                      setCustomText((prev) =>
-                        prev
-                          ? `${prev}${prev.endsWith(' ') ? '' : ' '}${playerMentionToken(p.id)} `
-                          : `${playerMentionToken(p.id)} `,
-                      )
-                    }
-                    style={styles.insertChip}
+                  <Text
+                    style={[
+                      styles.tabItemText,
+                      active ? styles.tabItemTextActive : null,
+                    ]}
                   >
-                    <Text style={styles.insertChipText}>
-                      {p.seatIndex + 1}号·{p.name}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-              <Text style={TYPOGRAPHY.overline}>快捷插入 @角色</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                {match.script.roles.slice(0, 24).map((r) => (
-                  <Pressable
-                    key={r.id}
-                    testID={`quick-insert-role-${r.id}`}
-                    onPress={() =>
-                      setCustomText((prev) =>
-                        prev
-                          ? `${prev}${prev.endsWith(' ') ? '' : ' '}@${r.id} `
-                          : `@${r.id} `,
-                      )
-                    }
-                    style={styles.insertChip}
-                  >
-                    <Text
-                      style={[
-                        styles.insertChipText,
-                        { color: getFactionColor(r.faction) },
-                      ]}
-                    >
-                      {localizeRoleName(r, 'zh-CN')}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          ) : tab === 'whisper' ? (
-            <View style={styles.sectionBlock}>
-              <Text style={TYPOGRAPHY.overline}>
-                选择私聊双方（已选 {whisperSeats.length} 人，至少 2 人）
-              </Text>
-              <View style={styles.seatGrid}>
-                {allPlayers.map((p) => {
-                  const picked = whisperSeats.includes(p.id);
-                  return (
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {tab === 'custom' ? (
+              <View style={styles.sectionBlock}>
+                <Text style={TYPOGRAPHY.overline}>日志内容</Text>
+                <TextInput
+                  testID="quick-log-custom-input"
+                  value={customText}
+                  onChangeText={setCustomText}
+                  placeholder={`记入 ${phase.label} 事件，可点击下方芯片快速插入 @玩家 或 @角色`}
+                  placeholderTextColor={COLORS.inkMuted}
+                  multiline
+                  style={styles.textArea}
+                />
+
+                <Text style={TYPOGRAPHY.overline}>快捷插入 @玩家</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.chipRow}
+                >
+                  {allPlayers.map((p) => (
                     <Pressable
                       key={p.id}
-                      testID={`whisper-seat-${p.id}`}
-                      onPress={() =>
-                        toggleSeatInList(whisperSeats, p.id, setWhisperSeats)
-                      }
-                      style={[
-                        styles.seatChip,
-                        picked ? styles.seatChipActive : null,
+                      testID={`quick-insert-seat-${p.id}`}
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setCustomText((prev) =>
+                          prev
+                            ? `${prev}${prev.endsWith(' ') ? '' : ' '}${playerMentionToken(p.id)} `
+                            : `${playerMentionToken(p.id)} `,
+                        );
+                      }}
+                      style={({ pressed }) => [
+                        styles.insertChip,
+                        pressed ? styles.pressed : null,
                       ]}
                     >
-                      <Text style={styles.seatNum}>{p.seatIndex + 1}号</Text>
-                      <Text style={styles.seatName} numberOfLines={1}>
-                        {p.name}
+                      <Text style={styles.insertChipText}>
+                        {p.seatIndex + 1}号·{p.name}
                       </Text>
                     </Pressable>
-                  );
-                })}
-              </View>
+                  ))}
+                </ScrollView>
 
-              <Text style={TYPOGRAPHY.overline}>私聊摘要（可选）</Text>
-              <TextInput
-                testID="whisper-note-input"
-                value={whisperNote}
-                onChangeText={setWhisperNote}
-                placeholder="例如：互换首夜信息并排除了 3 号嫌疑"
-                placeholderTextColor={COLORS.inkMuted}
-                style={styles.textInput}
-              />
-            </View>
-          ) : tab === 'deaths' ? (
-            <View style={styles.sectionBlock}>
-              <View style={styles.rowBetween}>
-                <Text style={TYPOGRAPHY.overline}>
-                  点选昨夜死亡玩家（不选即记为平安夜）
-                </Text>
-                {deathSeats.length > 0 ? (
-                  <Pressable onPress={() => setDeathSeats([])}>
-                    <Text style={styles.clearLink}>改为平安夜</Text>
+                <Text style={TYPOGRAPHY.overline}>快捷插入 @角色</Text>
+                <View style={styles.searchBox}>
+                  <Search size={14} strokeWidth={1.6} color={COLORS.inkMuted} />
+                  <TextInput
+                    testID="quick-log-role-search"
+                    value={roleQuery}
+                    onChangeText={setRoleQuery}
+                    placeholder="搜索本局全部角色..."
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.searchInput}
+                  />
+                  {roleQuery ? (
+                    <Pressable
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setRoleQuery('');
+                      }}
+                      style={styles.clearSearchBtn}
+                    >
+                      <X size={14} strokeWidth={1.6} color={COLORS.inkMuted} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                <View style={styles.roleWrapGrid}>
+                  {visibleRoles.map((r) => (
+                    <Pressable
+                      key={r.id}
+                      testID={`quick-insert-role-${r.id}`}
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setCustomText((prev) =>
+                          prev
+                            ? `${prev}${prev.endsWith(' ') ? '' : ' '}@${r.id} `
+                            : `@${r.id} `,
+                        );
+                      }}
+                      style={({ pressed }) => [
+                        styles.insertChip,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.insertChipText,
+                          { color: getFactionColor(r.faction) },
+                        ]}
+                      >
+                        {localizeRoleName(r, 'zh-CN')}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                {hiddenRoleCount > 0 ? (
+                  <Pressable
+                    testID="quick-log-role-expand-all"
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setShowAllRoles(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.expandAllBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Text style={styles.expandAllBtnText}>
+                      显示全部 {filteredRoles.length} 个角色
+                    </Text>
                   </Pressable>
                 ) : null}
               </View>
+            ) : tab === 'whisper' ? (
+              <View style={styles.sectionBlock}>
+                <Text style={[TYPOGRAPHY.overline, styles.tabularText]}>
+                  选择私聊双方（已选 {whisperSeats.length} 人，至少 2 人）
+                </Text>
+                <View style={styles.seatGrid}>
+                  {allPlayers.map((p) => {
+                    const picked = whisperSeats.includes(p.id);
+                    return (
+                      <Pressable
+                        key={p.id}
+                        testID={`whisper-seat-${p.id}`}
+                        onPress={() =>
+                          toggleSeatInList(whisperSeats, p.id, setWhisperSeats)
+                        }
+                        style={({ pressed }) => [
+                          styles.seatChip,
+                          { width: seatChipWidth },
+                          picked ? styles.seatChipActive : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text style={styles.seatNum}>{p.seatIndex + 1}号</Text>
+                        <Text style={styles.seatName} numberOfLines={1}>
+                          {p.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
 
-              <View style={styles.seatGrid}>
-                {allPlayers.map((p) => {
-                  const picked = deathSeats.includes(p.id);
-                  const alreadyDead = Boolean(
-                    liveStatusSync.byPlayerId.get(p.id)?.dead,
-                  );
-                  return (
+                <Text style={TYPOGRAPHY.overline}>私聊摘要（可选）</Text>
+                <TextInput
+                  testID="whisper-note-input"
+                  value={whisperNote}
+                  onChangeText={setWhisperNote}
+                  placeholder="例如：互换首夜信息并排除了 3 号嫌疑"
+                  placeholderTextColor={COLORS.inkMuted}
+                  style={styles.textInput}
+                />
+              </View>
+            ) : tab === 'deaths' ? (
+              <View style={styles.sectionBlock}>
+                <View style={styles.rowBetween}>
+                  <Text style={TYPOGRAPHY.overline}>
+                    点选昨夜死亡玩家（不选即记为平安夜）
+                  </Text>
+                  {deathSeats.length > 0 ? (
                     <Pressable
-                      key={p.id}
-                      testID={`deaths-seat-${p.id}`}
-                      onPress={() =>
-                        toggleSeatInList(deathSeats, p.id, setDeathSeats)
-                      }
-                      style={[
-                        styles.seatChip,
-                        picked ? styles.seatChipDangerActive : null,
-                        alreadyDead ? styles.seatChipDead : null,
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setDeathSeats([]);
+                      }}
+                      style={({ pressed }) => [
+                        styles.inlineTextBtn,
+                        pressed ? styles.pressed : null,
                       ]}
                     >
-                      <Text style={styles.seatNum}>
-                        {p.seatIndex + 1}号{alreadyDead ? '·亡' : ''}
-                      </Text>
-                      <Text style={styles.seatName} numberOfLines={1}>
-                        {p.name}
-                      </Text>
+                      <Text style={styles.clearLink}>改为平安夜</Text>
                     </Pressable>
-                  );
-                })}
-              </View>
+                  ) : null}
+                </View>
 
-              {deathSeats.length > 0 ? (
+                <View style={styles.seatGrid}>
+                  {allPlayers.map((p) => {
+                    const picked = deathSeats.includes(p.id);
+                    const alreadyDead = Boolean(
+                      liveStatusSync.byPlayerId.get(p.id)?.dead,
+                    );
+                    return (
+                      <Pressable
+                        key={p.id}
+                        testID={`deaths-seat-${p.id}`}
+                        onPress={() =>
+                          toggleSeatInList(deathSeats, p.id, setDeathSeats)
+                        }
+                        style={({ pressed }) => [
+                          styles.seatChip,
+                          { width: seatChipWidth },
+                          picked ? styles.seatChipDangerActive : null,
+                          alreadyDead ? styles.seatChipDead : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text style={styles.seatNum}>
+                          {p.seatIndex + 1}号{alreadyDead ? '·亡' : ''}
+                        </Text>
+                        <Text style={styles.seatName} numberOfLines={1}>
+                          {p.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {deathSeats.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setSyncDeathsToTable((prev) => !prev);
+                    }}
+                    style={({ pressed }) => [
+                      styles.toggleRow,
+                      syncDeathsToTable ? styles.toggleRowActive : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.checkBox,
+                        syncDeathsToTable ? styles.checkBoxDangerActive : null,
+                      ]}
+                    >
+                      {syncDeathsToTable ? (
+                        <Check size={12} strokeWidth={1.6} color="#FFFFFF" />
+                      ) : null}
+                    </View>
+                    <Text style={styles.toggleText}>
+                      同步为所选座位添加死亡标记
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : tab === 'vote' ? (
+              <View style={styles.sectionBlock}>
+                <Text style={TYPOGRAPHY.overline}>提名者</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.chipRow}
+                >
+                  {allPlayers.map((p) => {
+                    const active = nominatorId === p.id;
+                    return (
+                      <Pressable
+                        key={p.id}
+                        testID={`vote-nominator-${p.id}`}
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => handleSelectNominator(p.id)}
+                        style={({ pressed }) => [
+                          styles.insertChip,
+                          active ? styles.insertChipActive : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.insertChipText,
+                            active ? styles.insertChipTextActive : null,
+                          ]}
+                        >
+                          {p.seatIndex + 1}号·{p.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.rowBetween}>
+                  <Text style={TYPOGRAPHY.overline}>被提名者</Text>
+                  {nominatorId ? (
+                    <Text style={styles.selfNomHint}>
+                      不可提名自己，已禁用本人座位
+                    </Text>
+                  ) : null}
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.chipRow}
+                >
+                  {allPlayers.map((p) => {
+                    const isSelf = nominatorId === p.id;
+                    const active = !isSelf && nomineeId === p.id;
+                    return (
+                      <Pressable
+                        key={p.id}
+                        testID={`vote-nominee-${p.id}`}
+                        disabled={isSelf}
+                        accessibilityState={{ disabled: isSelf, selected: active }}
+                        hitSlop={HIT_SLOP_SM}
+                        onPress={() => {
+                          if (isSelf) return;
+                          triggerHaptic('selection');
+                          setNomineeId(p.id);
+                        }}
+                        style={({ pressed }) => [
+                          styles.insertChip,
+                          active ? styles.insertChipActive : null,
+                          isSelf ? styles.insertChipDisabled : null,
+                          pressed && !isSelf ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.insertChipText,
+                            active ? styles.insertChipTextActive : null,
+                            isSelf ? styles.insertChipTextDisabled : null,
+                          ]}
+                        >
+                          {p.seatIndex + 1}号·{p.name}
+                          {isSelf ? '（本人）' : ''}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.voteControlRow}>
+                  <Text style={TYPOGRAPHY.overline}>得票数</Text>
+                  <View style={styles.stepper}>
+                    <Pressable
+                      testID="vote-count-dec"
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setVoteCount((v) => Math.max(0, v - 1));
+                      }}
+                      style={({ pressed }) => [
+                        styles.stepBtn,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Minus
+                        size={14}
+                        strokeWidth={1.6}
+                        color={COLORS.silverBright}
+                      />
+                    </Pressable>
+                    <Text style={styles.voteNum}>{voteCount} 票</Text>
+                    <Pressable
+                      testID="vote-count-inc"
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setVoteCount((v) => v + 1);
+                      }}
+                      style={({ pressed }) => [
+                        styles.stepBtn,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Plus
+                        size={14}
+                        strokeWidth={1.6}
+                        color={COLORS.silverBright}
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+
+                {/* Dead-Player Ghost Vote Availability Indicator & Toggle */}
+                <View style={styles.ghostSection}>
+                  <View style={styles.rowBetween}>
+                    <Text style={TYPOGRAPHY.overline}>死亡玩家幽灵票</Text>
+                    <Text style={styles.ghostCountText}>
+                      可用 {availableGhostCount}/{deadPlayers.length}
+                      {selectedGhostVoterIds.length > 0
+                        ? ` · 本次消耗 ${selectedGhostVoterIds.length}`
+                        : ''}
+                    </Text>
+                  </View>
+
+                  {deadPlayers.length === 0 ? (
+                    <Text style={styles.ghostEmptyHint}>
+                      当前场上无死亡玩家，暂无可用幽灵票。
+                    </Text>
+                  ) : (
+                    <View style={styles.roleWrapGrid}>
+                      {deadPlayers.map((p) => {
+                        const alreadySpent = spentGhostVoterIds.has(p.id);
+                        const pickedNow = selectedGhostVoterIds.includes(p.id);
+                        return (
+                          <Pressable
+                            key={p.id}
+                            testID={`vote-ghost-${p.id}`}
+                            disabled={alreadySpent}
+                            accessibilityState={{
+                              disabled: alreadySpent,
+                              selected: pickedNow,
+                            }}
+                            onPress={() => handleToggleGhostVoter(p.id)}
+                            style={({ pressed }) => [
+                              styles.ghostChip,
+                              pickedNow ? styles.ghostChipActive : null,
+                              alreadySpent ? styles.ghostChipSpent : null,
+                              pressed && !alreadySpent ? styles.pressed : null,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.ghostChipSeat,
+                                pickedNow ? styles.ghostChipTextActive : null,
+                              ]}
+                            >
+                              {p.seatIndex + 1}号·{p.name}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.ghostChipBadge,
+                                pickedNow
+                                  ? styles.ghostChipTextActive
+                                  : alreadySpent
+                                    ? styles.ghostChipBadgeSpent
+                                    : null,
+                              ]}
+                            >
+                              {alreadySpent
+                                ? '已用'
+                                : pickedNow
+                                  ? '本次使用'
+                                  : '可用'}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+
                 <Pressable
-                  onPress={() => setSyncDeathsToTable((prev) => !prev)}
-                  style={[
+                  testID="vote-executed-toggle"
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setVoteExecuted((prev) => !prev);
+                  }}
+                  style={({ pressed }) => [
                     styles.toggleRow,
-                    syncDeathsToTable ? styles.toggleRowActive : null,
+                    voteExecuted ? styles.toggleRowActive : null,
+                    pressed ? styles.pressed : null,
                   ]}
                 >
                   <View
                     style={[
                       styles.checkBox,
-                      syncDeathsToTable ? styles.checkBoxDangerActive : null,
+                      voteExecuted ? styles.checkBoxDangerActive : null,
                     ]}
                   >
-                    {syncDeathsToTable ? (
-                      <Check size={12} color="#FFFFFF" />
+                    {voteExecuted ? (
+                      <Check size={12} strokeWidth={1.6} color="#FFFFFF" />
                     ) : null}
                   </View>
                   <Text style={styles.toggleText}>
-                    同步为所选座位添加死亡标记
+                    处决生效（自动标记被提名者死亡）
                   </Text>
                 </Pressable>
-              ) : null}
-            </View>
-          ) : tab === 'vote' ? (
-            <View style={styles.sectionBlock}>
-              <Text style={TYPOGRAPHY.overline}>提名者</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                {allPlayers.map((p) => {
-                  const active = nominatorId === p.id;
-                  return (
-                    <Pressable
-                      key={p.id}
-                      testID={`vote-nominator-${p.id}`}
-                      onPress={() => setNominatorId(p.id)}
-                      style={[
-                        styles.insertChip,
-                        active ? styles.insertChipActive : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.insertChipText,
-                          active ? styles.insertChipTextActive : null,
-                        ]}
-                      >
-                        {p.seatIndex + 1}号·{p.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              <Text style={TYPOGRAPHY.overline}>被提名者</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                {allPlayers.map((p) => {
-                  const active = nomineeId === p.id;
-                  return (
-                    <Pressable
-                      key={p.id}
-                      testID={`vote-nominee-${p.id}`}
-                      onPress={() => setNomineeId(p.id)}
-                      style={[
-                        styles.insertChip,
-                        active ? styles.insertChipActive : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.insertChipText,
-                          active ? styles.insertChipTextActive : null,
-                        ]}
-                      >
-                        {p.seatIndex + 1}号·{p.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              <View style={styles.voteControlRow}>
-                <Text style={TYPOGRAPHY.overline}>得票数</Text>
-                <View style={styles.stepper}>
-                  <Pressable
-                    testID="vote-count-dec"
-                    onPress={() => setVoteCount((v) => Math.max(0, v - 1))}
-                    style={styles.stepBtn}
-                  >
-                    <Minus size={14} color={COLORS.silverBright} />
-                  </Pressable>
-                  <Text style={styles.voteNum}>{voteCount} 票</Text>
-                  <Pressable
-                    testID="vote-count-inc"
-                    onPress={() => setVoteCount((v) => v + 1)}
-                    style={styles.stepBtn}
-                  >
-                    <Plus size={14} color={COLORS.silverBright} />
-                  </Pressable>
-                </View>
               </View>
-
-              <Pressable
-                testID="vote-executed-toggle"
-                onPress={() => setVoteExecuted((prev) => !prev)}
-                style={[
-                  styles.toggleRow,
-                  voteExecuted ? styles.toggleRowActive : null,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.checkBox,
-                    voteExecuted ? styles.checkBoxDangerActive : null,
-                  ]}
-                >
-                  {voteExecuted ? <Check size={12} color="#FFFFFF" /> : null}
-                </View>
-                <Text style={styles.toggleText}>
-                  处决生效（自动标记被提名者死亡）
-                </Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.sectionBlock}>
-              <Text style={TYPOGRAPHY.overline}>选择本局胜负结果</Text>
-              <View style={styles.outcomeRow}>
-                {(
-                  [
-                    {
-                      id: 'good',
-                      label: '善良胜',
-                      color: COLORS.good,
-                      activeBg: COLORS.kleinTint,
-                    },
-                    {
-                      id: 'evil',
-                      label: '邪恶胜',
-                      color: COLORS.evil,
-                      activeBg: COLORS.crimsonTint,
-                    },
-                    {
-                      id: 'draw',
-                      label: '平局',
-                      color: COLORS.ink,
-                      activeBg: COLORS.elevated,
-                    },
-                  ] as const
-                ).map((item) => {
-                  const active = winnerKind === item.id;
-                  return (
-                    <Pressable
-                      key={item.id}
-                      testID={`outcome-opt-${item.id}`}
-                      onPress={() => setWinnerKind(item.id)}
-                      style={[
-                        styles.outcomeBtn,
-                        active
-                          ? {
-                              borderColor: item.color,
-                              backgroundColor: item.activeBg,
-                            }
-                          : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.outcomeBtnText,
-                          active ? { color: item.color } : null,
+            ) : (
+              <View style={styles.sectionBlock}>
+                <Text style={TYPOGRAPHY.overline}>选择本局胜负结果</Text>
+                <View style={styles.outcomeRow}>
+                  {(
+                    [
+                      {
+                        id: 'good',
+                        label: '善良胜',
+                        color: COLORS.good,
+                        activeBg: COLORS.kleinTint,
+                      },
+                      {
+                        id: 'evil',
+                        label: '邪恶胜',
+                        color: COLORS.evil,
+                        activeBg: COLORS.crimsonTint,
+                      },
+                      {
+                        id: 'draw',
+                        label: '平局',
+                        color: COLORS.ink,
+                        activeBg: COLORS.elevated,
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const active = winnerKind === item.id;
+                    return (
+                      <Pressable
+                        key={item.id}
+                        testID={`outcome-opt-${item.id}`}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setWinnerKind(item.id);
+                        }}
+                        style={({ pressed }) => [
+                          styles.outcomeBtn,
+                          active
+                            ? {
+                                borderColor: item.color,
+                                backgroundColor: item.activeBg,
+                              }
+                            : null,
+                          pressed ? styles.pressed : null,
                         ]}
                       >
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                        <Text
+                          style={[
+                            styles.outcomeBtnText,
+                            active ? { color: item.color } : null,
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text style={TYPOGRAPHY.overline}>胜负说明（可选）</Text>
+                <TextInput
+                  testID="outcome-note-input"
+                  value={outcomeNote}
+                  onChangeText={setOutcomeNote}
+                  placeholder="例如：决赛圈成功处决小恶魔"
+                  placeholderTextColor={COLORS.inkMuted}
+                  style={styles.textInput}
+                />
               </View>
+            )}
+          </ScrollView>
 
-              <Text style={TYPOGRAPHY.overline}>胜负说明（可选）</Text>
-              <TextInput
-                testID="outcome-note-input"
-                value={outcomeNote}
-                onChangeText={setOutcomeNote}
-                placeholder="例如：决赛圈成功处决小恶魔"
-                placeholderTextColor={COLORS.inkMuted}
-                style={styles.textInput}
-              />
-            </View>
-          )}
-        </ScrollView>
-
-        <View style={styles.footer}>
-          <WaxSealButton
-            testID="quick-log-commit"
-            label={
-              tab === 'deaths' && deathSeats.length === 0
-                ? '写入平安夜宣告'
-                : tab === 'outcome'
-                  ? '宣布胜负并写入日志'
-                  : '写入本阶段日志'
-            }
-            variant={
-              (tab === 'deaths' && deathSeats.length > 0) ||
-              (tab === 'vote' && voteExecuted) ||
-              (tab === 'outcome' && winnerKind === 'evil')
-                ? 'danger'
-                : 'klein'
-            }
-            fullWidth
-            disabled={!canCommit}
-            onPress={handleCommit}
-          />
+          <View
+            style={[
+              styles.footer,
+              { paddingBottom: Math.max(insets.bottom, SPACING.lg) },
+            ]}
+          >
+            <WaxSealButton
+              testID="quick-log-commit"
+              label={
+                tab === 'deaths' && deathSeats.length === 0
+                  ? '写入平安夜宣告'
+                  : tab === 'outcome'
+                    ? '宣布胜负并写入日志'
+                    : '写入本阶段日志'
+              }
+              variant={
+                (tab === 'deaths' && deathSeats.length > 0) ||
+                (tab === 'vote' && voteExecuted) ||
+                (tab === 'outcome' && winnerKind === 'evil')
+                  ? 'danger'
+                  : 'klein'
+              }
+              fullWidth
+              disabled={!canCommit}
+              onPress={handleCommit}
+            />
+          </View>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardWrap: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: COLORS.scrim,
@@ -717,8 +1049,6 @@ const styles = StyleSheet.create({
   },
   sheetCard: {
     width: '100%',
-    maxWidth: 390,
-    maxHeight: '86%',
     backgroundColor: COLORS.surface,
     borderTopLeftRadius: RADII.sm,
     borderTopRightRadius: RADII.sm,
@@ -731,15 +1061,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 12,
+    paddingLeft: SPACING.lg,
+    paddingRight: SPACING.sm,
+    paddingVertical: SPACING.sm,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.ink,
+    borderBottomColor: COLORS.hairline,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   headerTitle: {
     fontFamily: FONTS.display,
@@ -748,24 +1079,24 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   closeBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabScroll: {
-    maxHeight: 42,
+    flexGrow: 0,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
   },
   tabRow: {
     paddingHorizontal: SPACING.lg,
-    gap: 18,
+    gap: SPACING.lg,
   },
   tabItem: {
-    height: 41,
+    minHeight: 44,
     justifyContent: 'center',
     borderBottomWidth: 2,
     borderBottomColor: 'transparent',
@@ -784,88 +1115,158 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   bodyScroll: {
-    maxHeight: 400,
+    flexShrink: 1,
   },
   bodyContent: {
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
   },
   sectionBlock: {
-    gap: 10,
+    gap: SPACING.md,
   },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  tabularText: {
+    fontVariant: ['tabular-nums'],
+  },
+  inlineTextBtn: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.xs,
   },
   clearLink: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     color: COLORS.klein,
   },
-  textInput: {
-    height: 38,
-    paddingHorizontal: 10,
+  selfNomHint: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.inkMuted,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    minHeight: 40,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: COLORS.ink,
+  },
+  clearSearchBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textInput: {
+    height: 40,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
     color: COLORS.ink,
     fontFamily: FONTS.body,
     fontSize: 13,
   },
   textArea: {
-    height: 92,
-    paddingHorizontal: 10,
-    paddingTop: 10,
+    height: 96,
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.md,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     color: COLORS.ink,
     fontFamily: FONTS.body,
     fontSize: 13,
     textAlignVertical: 'top',
   },
   chipRow: {
-    gap: 6,
+    gap: SPACING.sm,
+  },
+  roleWrapGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
   },
   insertChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: SPACING.md,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
   },
   insertChipActive: {
     backgroundColor: COLORS.kleinTint,
     borderColor: COLORS.klein,
   },
+  insertChipDisabled: {
+    opacity: 0.42,
+    backgroundColor: COLORS.elevated,
+  },
   insertChipText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
   },
   insertChipTextActive: {
     color: COLORS.klein,
     fontWeight: '600',
   },
-  seatGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+  insertChipTextDisabled: {
+    color: COLORS.inkMuted,
   },
-  seatChip: {
-    width: '31.5%',
-    paddingHorizontal: 8,
-    paddingVertical: 7,
+  expandAllBtn: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.kleinHairline,
+  },
+  expandAllBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.klein,
+    fontVariant: ['tabular-nums'],
+  },
+  seatGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  seatChip: {
+    minHeight: 44,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    justifyContent: 'center',
     gap: 2,
   },
   seatChipActive: {
@@ -896,20 +1297,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 4,
+    paddingVertical: SPACING.xs,
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: SPACING.md,
   },
   stepBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -918,15 +1319,71 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: COLORS.ink,
-    minWidth: 48,
+    minWidth: 52,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
-  toggleRow: {
+  ghostSection: {
+    gap: SPACING.sm,
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+  },
+  ghostCountText: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  ghostEmptyHint: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    color: COLORS.inkMuted,
+  },
+  ghostChip: {
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 8,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+  },
+  ghostChipActive: {
+    backgroundColor: COLORS.kleinTint,
+    borderColor: COLORS.klein,
+  },
+  ghostChipSpent: {
+    opacity: 0.48,
+    backgroundColor: COLORS.elevated,
+  },
+  ghostChipSeat: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  ghostChipBadge: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.inkSecondary,
+  },
+  ghostChipTextActive: {
+    color: COLORS.klein,
+  },
+  ghostChipBadgeSpent: {
+    color: COLORS.inkMuted,
+  },
+  toggleRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    paddingVertical: SPACING.sm,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
   },
@@ -934,18 +1391,14 @@ const styles = StyleSheet.create({
     opacity: 1,
   },
   checkBox: {
-    width: 18,
-    height: 18,
+    width: 20,
+    height: 20,
     borderRadius: RADII.xs,
     borderWidth: 1,
     borderColor: COLORS.lineStrong,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  checkBoxActive: {
-    backgroundColor: COLORS.klein,
-    borderColor: COLORS.klein,
   },
   checkBoxDangerActive: {
     backgroundColor: COLORS.crimson,
@@ -959,15 +1412,15 @@ const styles = StyleSheet.create({
   },
   outcomeRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: SPACING.sm,
   },
   outcomeBtn: {
     flex: 1,
-    height: 46,
+    height: 48,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -979,10 +1432,13 @@ const styles = StyleSheet.create({
   },
   footer: {
     paddingHorizontal: SPACING.lg,
-    paddingTop: 10,
+    paddingTop: SPACING.md,
     paddingBottom: SPACING.lg,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

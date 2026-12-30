@@ -643,6 +643,147 @@ describe('authSyncStore', () => {
     expect(summary).toBeNull();
     expect(store.getSnapshot().syncState).toBe('offline');
     expect(store.getSnapshot().error).toContain('Network request failed');
+    expect(store.getSnapshot().lastError).toContain('Network request failed');
+  });
+
+  it('sets calm lastError when initialize() detects an expired 401 or invalidated token', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_expired_401');
+
+    // Case 1: /api/capabilities returns HTTP 401
+    const fetch401: typeof fetch = vi.fn(async () =>
+      jsonResponse({ error: 'Unauthorized' }, 401),
+    );
+    const store1 = createAuthSyncStore({
+      database: db,
+      secureStore,
+      fetchImpl: fetch401,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+
+    await store1.initialize();
+    expect(store1.getSnapshot().authenticated).toBe(false);
+    expect(store1.getSnapshot().sessionToken).toBeNull();
+    expect(store1.getSnapshot().lastError).toBe('登录状态已失效，请重新登录');
+    expect(store1.getSnapshot().error).toBe('登录状态已失效，请重新登录');
+    expect(await secureStore.getSecret(SESSION_TOKEN_SECRET_KEY)).toBeNull();
+    store1.dispose();
+
+    // Case 2: /api/capabilities returns authenticated: false for a stored token
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_invalidated_200');
+    const fetchUnauth: typeof fetch = vi.fn(async () =>
+      jsonResponse({
+        available: true,
+        auth: true,
+        sync: true,
+        social: true,
+        liveBridge: false,
+        media: false,
+        registrationMode: 'open',
+        cosBackupConfigured: false,
+        cosMediaConfigured: false,
+        maintenance: null,
+        authenticated: false,
+        user: null,
+      }),
+    );
+    const store2 = createAuthSyncStore({
+      database: db,
+      secureStore,
+      fetchImpl: fetchUnauth,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+
+    await store2.initialize();
+    expect(store2.getSnapshot().authenticated).toBe(false);
+    expect(store2.getSnapshot().lastError).toBe('登录状态已失效，请重新登录');
+    expect(await secureStore.getSecret(SESSION_TOKEN_SECRET_KEY)).toBeNull();
+    store2.dispose();
+  });
+
+  it('catches persistPendingQueue storage failures cleanly and surfaces lastError', async () => {
+    const baseDb = createWebMobileDatabase(createMemoryStorage());
+    let failPendingWrite = false;
+    const flakyDb: typeof baseDb = {
+      ...baseDb,
+      setPreference: async (key, value) => {
+        if (failPendingWrite && key === 'authSync.pendingQueue.v1') {
+          throw new Error('SQLite disk full');
+        }
+        return baseDb.setPreference(key, value);
+      },
+    };
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_flaky_queue');
+    const matchStore = createMobileMatchStore({
+      adapter: baseDb,
+      seedMatches: [],
+    });
+    await matchStore.ensureSeeded();
+
+    const m = makeTestMatch({
+      id: 'match-flaky-del',
+      title: '待删测试',
+      updatedAt: '2026-04-06T12:00:00.000Z',
+    });
+    await matchStore.saveMatch(m);
+
+    const mockFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-04-06T12:00:00.000Z',
+          serverTime: '2026-04-06T12:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      return jsonResponse({ ok: true, version: 1, serverUpdatedAt: '2026-04-06T12:00:00.000Z', created: true, deduped: false, usage: EMPTY_USAGE });
+    });
+
+    const store = createAuthSyncStore({
+      database: flakyDb,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: true,
+      autoSyncDebounceMs: 5000,
+    });
+    await store.initialize();
+    await vi.waitFor(() => expect(store.getSnapshot().authenticated).toBe(true));
+
+    failPendingWrite = true;
+    await matchStore.deleteMatch(m.id);
+
+    await vi.waitFor(() => {
+      expect(store.getSnapshot().lastError).toContain('SQLite disk full');
+    });
+    store.dispose();
   });
 
   it('checks latest native app release via checkAppUpdate and updates snapshot', async () => {

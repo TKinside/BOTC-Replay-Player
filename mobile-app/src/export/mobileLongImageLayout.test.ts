@@ -192,7 +192,7 @@ describe('mobileLongImageLayout vector plan engine', () => {
       const expectedEditionFooter =
         theme === 'gothic-tarot'
           ? '血染钟楼复盘长图 · 建筑结构白版'
-          : '血染钟楼复盘长图 · 经典亮色版';
+          : '血染钟楼复盘长图 · 暖羊皮纸版';
       const hasEditionFooter = plan.commands.some(
         (cmd) => cmd.kind === 'text' && cmd.text.includes(expectedEditionFooter),
       );

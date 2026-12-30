@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Image,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import Svg, { Circle, Line, Path, Polygon } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookOpen, Compass, Plus, Trophy, User } from 'lucide-react-native';
 import type { FactionId } from '../core/sharedEngine';
+import { triggerHaptic } from '../motion/haptics';
 import {
   HOROLOGY_SPRINGS,
   USE_NATIVE_DRIVER,
@@ -617,17 +617,14 @@ export function WaxSealButton({
     [],
   );
 
+  const isDanger = destructive || variant === 'danger';
+
   const handlePress = () => {
     if (disabled) return;
-    if (Platform.OS !== 'web') {
-      void import('expo-haptics')
-        .then((haptics) => haptics.selectionAsync())
-        .catch(() => {});
-    }
+    triggerHaptic(isDanger ? 'warning' : 'selection');
     onPress?.();
   };
 
-  const isDanger = destructive || variant === 'danger';
   const containerVariant = isDanger
     ? styles.waxDanger
     : variant === 'ink'
@@ -1211,7 +1208,7 @@ export function GothicBottomBar({
     const anim = Animated.parallel([
       Animated.spring(indicatorX, {
         toValue: targetX,
-        ...HOROLOGY_SPRINGS.smooth,
+        ...HOROLOGY_SPRINGS.snappy,
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(indicatorOpacity, {
@@ -1238,12 +1235,15 @@ export function GothicBottomBar({
         accessibilityRole="tab"
         accessibilityState={{ selected: isActive }}
         accessibilityLabel={item.label}
-        onPress={() => onSelectTab(item.key)}
+        onPress={() => {
+          triggerHaptic('selection');
+          onSelectTab(item.key);
+        }}
         style={styles.bottomTabSlot}
       >
         <Icon
           size={18}
-          strokeWidth={isActive ? 1.8 : 1.5}
+          strokeWidth={isActive ? 1.8 : 1.6}
           color={isActive ? COLORS.klein : COLORS.inkMuted}
         />
         <Text
@@ -1259,6 +1259,7 @@ export function GothicBottomBar({
   };
 
   const handleNewPress = () => {
+    triggerHaptic('light');
     if (onPressNewMatch) {
       onPressNewMatch();
       return;
@@ -1304,7 +1305,7 @@ export function GothicBottomBar({
               activeTab === 'new' ? styles.centerPlinthSquareActive : null,
             ]}
           >
-            <Plus size={18} strokeWidth={1.85} color="#FFFFFF" />
+            <Plus size={18} strokeWidth={1.8} color="#FFFFFF" />
           </View>
         </Pressable>
 
@@ -1583,7 +1584,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 7,
+    paddingBottom: 8,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.ink,
   },
@@ -1640,7 +1641,7 @@ const styles = StyleSheet.create({
   cardFolio: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: 'rgba(11, 12, 16, 0.18)',
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
   },
   cardInset: {
@@ -1677,12 +1678,12 @@ const styles = StyleSheet.create({
   },
   waxMd: {
     minHeight: 46,
-    paddingVertical: 11,
+    paddingVertical: 12,
   },
   waxSm: {
     minHeight: 44,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 9,
+    paddingVertical: 8,
   },
   waxFullWidth: {
     width: '100%',
@@ -1848,10 +1849,9 @@ const styles = StyleSheet.create({
   // GothicBottomBar (sharp architectural marble plinth)
   bottomBarShell: {
     backgroundColor: COLORS.surface,
-    borderTopWidth: 1.5,
+    borderTopWidth: 1,
     borderTopColor: COLORS.ink,
     zIndex: 20,
-    elevation: 8,
   },
   bottomBarRow: {
     position: 'relative',
@@ -1912,12 +1912,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     borderRadius: RADII.sm,
     borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
   },
   badgeCompact: {
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
   badgeText: {
     fontFamily: FONTS.body,

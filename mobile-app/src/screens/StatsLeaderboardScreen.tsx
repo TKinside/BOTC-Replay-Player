@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,13 +10,23 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Line, Path, Polygon, Rect } from 'react-native-svg';
+import Svg, {
+  Circle,
+  Defs,
+  Ellipse,
+  G,
+  Line,
+  Mask,
+  Polygon,
+  Rect,
+} from 'react-native-svg';
 import { LogIn, RefreshCw, Search, X } from 'lucide-react-native';
 import {
   fetchGlobalStats,
   fetchGlobalStatsTeaser,
   type GlobalStatsResponse,
   type GlobalStatsTeaserResponse,
+  type MobileGlobalStatsTimeRange,
 } from '../api/mobileApiClient';
 import {
   CelestialBackdrop,
@@ -30,11 +40,7 @@ import {
   type Match,
   type MatchStatsSummary,
 } from '../core/sharedEngine';
-import {
-  HOROLOGY_SPRINGS,
-  USE_NATIVE_DRIVER,
-  useReducedMotionPref,
-} from '../motion/horologyMotion';
+import { triggerHaptic } from '../motion/haptics';
 import { useAuthSync } from '../storage/authSyncStore';
 import { useMobileMatches } from '../storage/matchStore';
 import {
@@ -42,7 +48,6 @@ import {
   FONTS,
   RADII,
   SPACING,
-  TYPOGRAPHY,
   getFactionColor,
   getFactionLabel,
 } from '../theme/gothicTarot';
@@ -56,6 +61,16 @@ type StatsScopeTab = 'global' | 'mine';
 type LeaderboardSubTab = 'scripts' | 'roles' | 'contributors';
 type SourceFilter = 'all' | 'official' | 'custom';
 type SortMode = 'matches' | 'goodRate' | 'balance';
+
+const TIME_RANGE_OPTIONS: ReadonlyArray<{
+  key: MobileGlobalStatsTimeRange;
+  label: string;
+}> = [
+  { key: 'all', label: '全部' },
+  { key: '30d', label: '近30天' },
+  { key: '90d', label: '近90天' },
+  { key: 'year', label: '今年' },
+];
 
 interface LeaderboardScriptRow {
   scriptId: string;
@@ -96,6 +111,7 @@ interface MyStatsDisplayModel {
   totalMatches: number;
   goodWins: number;
   evilWins: number;
+  decidedMatches: number;
   goodWinRatePct: number;
   evilWinRatePct: number;
   favoriteScript: string;
@@ -145,8 +161,12 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-function formatNumber(n: number): string {
-  return n.toLocaleString('en-US');
+function toSafeCount(val: number | null | undefined): number {
+  return typeof val === 'number' && Number.isFinite(val) ? val : 0;
+}
+
+function formatNumber(n: number | null | undefined): string {
+  return toSafeCount(n).toLocaleString('en-US');
 }
 
 function normalizeServerPct(
@@ -194,7 +214,7 @@ function buildRecentStreakLabel(computed: MatchStatsSummary): string {
   if (computed.ongoingMatches > 0) {
     return `${computed.ongoingMatches} 局进行中`;
   }
-  return '暂无已完结局';
+  return '暂无完结局';
 }
 
 function buildRealMyStatsModel(
@@ -222,10 +242,11 @@ function buildRealMyStatsModel(
   return {
     computed,
     isRealLocal: true,
-    sourceLabel: `本地 ${computed.totalMatches} 局真实记录`,
+    sourceLabel: `本地 ${computed.totalMatches} 局记录`,
     totalMatches: computed.totalMatches,
     goodWins: computed.goodWins,
     evilWins: computed.evilWins,
+    decidedMatches: decided,
     goodWinRatePct,
     evilWinRatePct,
     favoriteScript: computed.scripts[0]?.scriptName ?? '待开局',
@@ -233,49 +254,66 @@ function buildRealMyStatsModel(
   };
 }
 
-function mapLiveGlobalRows(res: GlobalStatsResponse): {
+function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
   scripts: LeaderboardScriptRow[];
   roles: LeaderboardRoleRow[];
   contributors: LeaderboardContributorRow[];
 } {
-  const scripts: LeaderboardScriptRow[] = (res.scripts ?? []).map((item) => {
+  const rawScripts = Array.isArray(res?.scripts) ? res.scripts : [];
+  const rawRoles = Array.isArray(res?.roles) ? res.roles : [];
+  const rawContributors = Array.isArray(res?.contributors)
+    ? res.contributors
+    : [];
+
+  const scripts: LeaderboardScriptRow[] = rawScripts.map((item) => {
     const goodPct = normalizeServerPct(item.goodRate, 50);
     const evilPct = Math.round((100 - goodPct) * 10) / 10;
+    const key = typeof item.scriptKey === 'string' ? item.scriptKey : '';
     return {
-      scriptId: item.scriptKey,
-      scriptName: item.nameZh || item.nameEn || item.scriptKey,
+      scriptId: key || item.nameZh || item.nameEn || 'script',
+      scriptName: item.nameZh || item.nameEn || key || '未命名剧本',
       editionType: item.isOfficial ? 'official' : 'custom',
-      matches: item.matches,
+      matches: toSafeCount(item.matches),
       goodWinRatePct: goodPct,
       evilWinRatePct: evilPct,
-      avgPlayers: item.avgPlayers,
+      avgPlayers: toSafeCount(item.avgPlayers),
     };
   });
 
-  const roles: LeaderboardRoleRow[] = (res.roles ?? []).map((item) => ({
-    roleId: item.roleKey,
-    roleName: item.nameZh || item.nameEn || item.roleKey,
-    faction: normalizeFactionId(item.faction),
-    isOfficial: item.isOfficial,
-    appearances: item.appearances,
-    winRatePct: normalizeServerPct(item.winRate, 0),
-    survivalRatePct: normalizeServerPct(item.survivalRate, 0),
-  }));
+  const roles: LeaderboardRoleRow[] = rawRoles.map((item) => {
+    const key = typeof item.roleKey === 'string' ? item.roleKey : '';
+    return {
+      roleId: key || item.nameZh || item.nameEn || 'role',
+      roleName: item.nameZh || item.nameEn || key || '未知角色',
+      faction: normalizeFactionId(
+        typeof item.faction === 'string' ? item.faction : 'unknown',
+      ),
+      isOfficial: Boolean(item.isOfficial),
+      appearances: toSafeCount(item.appearances),
+      winRatePct: normalizeServerPct(item.winRate, 0),
+      survivalRatePct: normalizeServerPct(item.survivalRate, 0),
+    };
+  });
 
-  const contributors: LeaderboardContributorRow[] = (res.contributors ?? []).map(
+  const contributors: LeaderboardContributorRow[] = rawContributors.map(
     (item) => {
-      const cleanHandle = item.handle.replace(/^@+/, '');
+      const rawHandle = typeof item.handle === 'string' ? item.handle : '';
+      const cleanHandle = rawHandle.replace(/^@+/, '') || 'storyteller';
       const goodPct = normalizeServerPct(item.goodRate, 50);
+      const rawDisplayName =
+        typeof item.displayName === 'string' ? item.displayName.trim() : '';
       return {
         storytellerId: cleanHandle,
-        displayName: item.displayName.trim() || cleanHandle,
+        displayName: rawDisplayName || cleanHandle,
         handle: `@${cleanHandle}`,
-        publicMatches: item.eligibleMatches,
+        publicMatches: toSafeCount(item.eligibleMatches),
         goodWinRatePct: goodPct,
         badgeLabel: item.groupBadge?.label ?? '统计贡献者',
         subtitleText: `@${cleanHandle} · 全站统计贡献`,
         trailingMetricText:
-          item.goodRate !== null ? `善胜 ${goodPct}%` : '待完结',
+          item.goodRate !== null && item.goodRate !== undefined
+            ? `善胜 ${goodPct}%`
+            : '待完结',
         editionHint: 'all',
       };
     },
@@ -285,425 +323,332 @@ function mapLiveGlobalRows(res: GlobalStatsResponse): {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Doric Column 1px Geometric Architectural Balance Scale                     */
+/* Celestial Syzygy Win-Rate Artwork (Hero Card)                              */
 /* -------------------------------------------------------------------------- */
 
-const SCALE_W = 300;
-const SCALE_H = 148;
-const PIVOT_X = 150;
-const PIVOT_Y = 38;
-const BEAM_W = 196;
-const BEAM_H = 24;
-const HALF_BEAM = 84;
-const PAN_BOX_W = 64;
-const PAN_BOX_H = 140; // Center at y=70 aligns strictly with beam tip; pan hangs strictly below y=70
+const SYZYGY_W = 324;
+const SYZYGY_H = 156;
+const SYZYGY_CY = SYZYGY_H / 2 + 2;
 
-const SCALE_INK = COLORS.ink;
-const SCALE_MUTED = COLORS.inkMuted;
-const SCALE_GOOD = COLORS.klein;
-const SCALE_EVIL = COLORS.crimson;
+const SYZYGY_INK = COLORS.ink;
+const SYZYGY_GOOD = COLORS.klein;
+const SYZYGY_EVIL = COLORS.crimson;
 
-const CALIBRATION_ANGLES = [-12, -6, 0, 6, 12] as const;
+const SYZYGY_HATCH_INDICES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+const SYZYGY_HALFTONE_DOTS = Array.from({ length: 12 }, (_, idx) => {
+  const row = Math.floor(idx / 4);
+  const col = idx % 4;
+  return {
+    key: `ht-${row}-${col}`,
+    cx: 16 + col * 9,
+    cy: SYZYGY_H - 12 - row * 9,
+    r: 3 - col >= row ? 1.5 : 0.9,
+  };
+});
 
-interface HorologicalBalanceScaleProps {
+interface CelestialSyzygyChartProps {
   goodPct: number;
   evilPct: number;
   totalMatches: number;
   contextLabel: string;
+  maskIdSuffix: string;
 }
 
-function HorologicalBalanceScale({
+function CelestialSyzygyChart({
   goodPct,
   evilPct,
   totalMatches,
   contextLabel,
-}: HorologicalBalanceScaleProps) {
-  const reducedMotion = useReducedMotionPref();
-  // Positive diff (goodPct > evilPct) => left pan sinks => counter-clockwise negative angle.
+  maskIdSuffix,
+}: CelestialSyzygyChartProps) {
+  const clampedGood = clamp(goodPct, 0, 100);
+  const clampedEvil = clamp(100 - clampedGood, 0, 100);
   const diff = goodPct - evilPct;
-  const targetAngle = clamp(-diff * 0.6, -12, 12);
-
-  const [tiltAnim] = useState(() => new Animated.Value(0));
-  const springRef = useRef<Animated.CompositeAnimation | null>(null);
-
-  useEffect(() => {
-    springRef.current?.stop();
-    if (reducedMotion) {
-      tiltAnim.setValue(targetAngle);
-      return undefined;
-    }
-    const anim = Animated.spring(tiltAnim, {
-      toValue: targetAngle,
-      ...HOROLOGY_SPRINGS.mechanical,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    });
-    springRef.current = anim;
-    anim.start();
-    return () => {
-      anim.stop();
-    };
-  }, [reducedMotion, targetAngle, tiltAnim]);
-
-  const beamRotate = tiltAnim.interpolate({
-    inputRange: [-12, 12],
-    outputRange: ['-12deg', '12deg'],
-  });
-
-  // Exact counter-rotation keeps suspension cords vertical and pans horizontal under gravity.
-  const panCounterRotate = tiltAnim.interpolate({
-    inputRange: [-12, 12],
-    outputRange: ['12deg', '-12deg'],
-  });
-
   const balanceTag =
     Math.abs(diff) <= 2 ? '势均力敌' : diff > 0 ? '善良占优' : '邪恶占优';
   const balanceColor =
     Math.abs(diff) <= 2
-      ? SCALE_INK
+      ? SYZYGY_INK
       : diff > 0
-        ? SCALE_GOOD
-        : SCALE_EVIL;
+        ? SYZYGY_GOOD
+        : SYZYGY_EVIL;
 
-  const renderPanHanger = (side: 'left' | 'right') => {
-    const tipX = side === 'left' ? BEAM_W / 2 - HALF_BEAM : BEAM_W / 2 + HALF_BEAM;
-    const tipY = BEAM_H / 2;
-    const accent = side === 'left' ? SCALE_GOOD : SCALE_EVIL;
-    const cx = PAN_BOX_W / 2;
-    const cy = PAN_BOX_H / 2; // Exact pivot center == beam tip
-    const panY = cy + 44;
+  const rGood = 27 + (clampedGood / 100) * 25;
+  const rEvil = 27 + (clampedEvil / 100) * 25;
+  const delta = (clampedGood - clampedEvil) * 0.34;
+  const cxGood = 132 + delta * 0.34;
+  const cxEvil = 196 + delta * 0.34;
+  const pivotX = (cxGood + rGood + (cxEvil - rEvil)) / 2;
+  const maskId = `syzygy-moon-mask-${maskIdSuffix}`;
 
-    return (
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.panHangerWrap,
-          {
-            width: PAN_BOX_W,
-            height: PAN_BOX_H,
-            left: tipX - cx,
-            top: tipY - cy,
-            transform: [{ rotate: panCounterRotate }],
-          },
-        ]}
-      >
-        <Svg
-          width={PAN_BOX_W}
-          height={PAN_BOX_H}
-          viewBox={`0 0 ${PAN_BOX_W} ${PAN_BOX_H}`}
-          fill="none"
-        >
-          {/* Strictly vertical suspension rod */}
-          <Line
-            x1={cx}
-            y1={cy + 2.5}
-            x2={cx}
-            y2={panY - 16}
-            stroke={SCALE_INK}
-            strokeWidth={1}
-          />
-          {/* Dual symmetric suspension wires */}
-          <Line
-            x1={cx}
-            y1={panY - 16}
-            x2={cx - 22}
-            y2={panY}
-            stroke={SCALE_INK}
-            strokeWidth={0.85}
-            strokeOpacity={0.78}
-          />
-          <Line
-            x1={cx}
-            y1={panY - 16}
-            x2={cx + 22}
-            y2={panY}
-            stroke={SCALE_INK}
-            strokeWidth={0.85}
-            strokeOpacity={0.78}
-          />
-          {/* Geometric poise marker */}
-          <Rect
-            x={cx - 3}
-            y={panY - 11}
-            width={6}
-            height={6}
-            fill={accent}
-          />
-          {/* Architectural horizontal trapezoidal pan */}
-          <Polygon
-            points={`${cx - 24},${panY} ${cx + 24},${panY} ${cx + 18},${panY + 7} ${cx - 18},${panY + 7}`}
-            fill={COLORS.surface}
-            stroke={accent}
-            strokeWidth={1.25}
-          />
-          <Line
-            x1={cx - 20}
-            y1={panY + 2.5}
-            x2={cx + 20}
-            y2={panY + 2.5}
-            stroke={accent}
-            strokeWidth={1.3}
-          />
-        </Svg>
-      </Animated.View>
-    );
-  };
+  const solarRays = Array.from({ length: 17 }, (_, i) => {
+    const deg = 100 + (i / 16) * 160;
+    const rad = (deg * Math.PI) / 180;
+    const isMajor = i % 2 === 0;
+    const len = isMajor
+      ? 13 + (clampedGood / 100) * 13
+      : 6 + (clampedGood / 100) * 6;
+    const r0 = rGood + 2.5;
+    const r1 = r0 + len;
+    const spread = isMajor ? 0.045 : 0.025;
+    const x0a = cxGood + Math.cos(rad - spread) * r0;
+    const y0a = SYZYGY_CY + Math.sin(rad - spread) * r0;
+    const x0b = cxGood + Math.cos(rad + spread) * r0;
+    const y0b = SYZYGY_CY + Math.sin(rad + spread) * r0;
+    const xt = cxGood + Math.cos(rad) * r1;
+    const yt = SYZYGY_CY + Math.sin(rad) * r1;
+    return {
+      key: `ray-${i}`,
+      isMajor,
+      points: `${x0a.toFixed(1)},${y0a.toFixed(1)} ${xt.toFixed(1)},${yt.toFixed(1)} ${x0b.toFixed(1)},${y0b.toFixed(1)}`,
+    };
+  });
 
   return (
     <View testID="stats-balance-scale-card" style={styles.heroScaleCard}>
       <View style={styles.heroTopRow}>
-        <Text style={styles.heroOverline}>阵营胜率天平</Text>
+        <Text style={styles.heroOverline}>阵营胜率</Text>
         <Text style={[styles.heroBalanceLabel, { color: balanceColor }]}>
           {balanceTag}
         </Text>
       </View>
 
-      <View style={styles.scaleStageWrap}>
-        <View style={styles.scaleStage}>
-          {/* Static Doric fluted column, calibration arc & stepped plinth */}
-          <Svg
-            width={SCALE_W}
-            height={SCALE_H}
-            viewBox={`0 0 ${SCALE_W} ${SCALE_H}`}
-            fill="none"
-            style={StyleSheet.absoluteFill}
-          >
-            {/* Horizontal precision datum reference line */}
-            <Line
-              x1={42}
-              y1={PIVOT_Y}
-              x2={258}
-              y2={PIVOT_Y}
-              stroke={SCALE_INK}
-              strokeWidth={0.65}
-              strokeOpacity={0.18}
-              strokeDasharray="3 4"
-            />
+      <View style={styles.syzygyStageWrap}>
+        <Svg
+          width="100%"
+          height={SYZYGY_H}
+          viewBox={`0 0 ${SYZYGY_W} ${SYZYGY_H}`}
+          fill="none"
+        >
+          <Defs>
+            <Mask id={maskId}>
+              <Rect x={0} y={0} width={SYZYGY_W} height={SYZYGY_H} fill="#FFFFFF" />
+              <Circle
+                cx={cxEvil - rEvil * 0.28}
+                cy={SYZYGY_CY - rEvil * 0.06}
+                r={rEvil * 0.88}
+                fill="#000000"
+              />
+            </Mask>
+          </Defs>
 
-            {/* Precision calibration arc behind pivot */}
-            <Path
-              d={`M ${PIVOT_X - 30} ${PIVOT_Y} A 30 30 0 0 1 ${PIVOT_X + 30} ${PIVOT_Y}`}
-              stroke={SCALE_MUTED}
+          {/* Corner architectural registration ticks */}
+          <Line
+            x1={8}
+            y1={8}
+            x2={18}
+            y2={8}
+            stroke={SYZYGY_INK}
+            strokeWidth={0.85}
+            strokeOpacity={0.35}
+          />
+          <Line
+            x1={8}
+            y1={8}
+            x2={8}
+            y2={18}
+            stroke={SYZYGY_INK}
+            strokeWidth={0.85}
+            strokeOpacity={0.35}
+          />
+          <Line
+            x1={SYZYGY_W - 18}
+            y1={SYZYGY_H - 8}
+            x2={SYZYGY_W - 8}
+            y2={SYZYGY_H - 8}
+            stroke={SYZYGY_INK}
+            strokeWidth={0.85}
+            strokeOpacity={0.35}
+          />
+          <Line
+            x1={SYZYGY_W - 8}
+            y1={SYZYGY_H - 18}
+            x2={SYZYGY_W - 8}
+            y2={SYZYGY_H - 8}
+            stroke={SYZYGY_INK}
+            strokeWidth={0.85}
+            strokeOpacity={0.35}
+          />
+
+          {/* Top-right crimson architectural hatching & bottom-left Klein halftone dots */}
+          {SYZYGY_HATCH_INDICES.map((i) => {
+            const ox = 228 + i * 11;
+            return (
+              <Line
+                key={`h-${i}`}
+                x1={ox}
+                y1={14}
+                x2={ox + 26}
+                y2={40}
+                stroke={SYZYGY_EVIL}
+                strokeWidth={0.7}
+                strokeOpacity={0.28}
+              />
+            );
+          })}
+          {SYZYGY_HALFTONE_DOTS.map((dot) => (
+            <Circle
+              key={dot.key}
+              cx={dot.cx}
+              cy={dot.cy}
+              r={dot.r}
+              fill={SYZYGY_GOOD}
+              fillOpacity={0.26}
+            />
+          ))}
+
+          {/* Tilted celestial orbital ellipses */}
+          <G transform={`rotate(-14 ${SYZYGY_W / 2} ${SYZYGY_CY})`}>
+            <Ellipse
+              cx={SYZYGY_W / 2}
+              cy={SYZYGY_CY}
+              rx={136}
+              ry={36}
+              stroke={SYZYGY_GOOD}
               strokeWidth={0.85}
-              strokeDasharray="2 3"
+              strokeOpacity={0.45}
             />
-            {CALIBRATION_ANGLES.map((deg) => {
-              const rad = ((deg - 90) * Math.PI) / 180;
-              const rIn = deg === 0 ? 24 : 27;
-              const rOut = 33;
-              return (
-                <Line
-                  key={deg}
-                  x1={PIVOT_X + Math.cos(rad) * rIn}
-                  y1={PIVOT_Y + Math.sin(rad) * rIn}
-                  x2={PIVOT_X + Math.cos(rad) * rOut}
-                  y2={PIVOT_Y + Math.sin(rad) * rOut}
-                  stroke={deg === 0 ? SCALE_GOOD : SCALE_INK}
-                  strokeWidth={deg === 0 ? 1.25 : 0.85}
-                  strokeOpacity={deg === 0 ? 1 : 0.65}
-                />
-              );
-            })}
+            <Ellipse
+              cx={SYZYGY_W / 2}
+              cy={SYZYGY_CY}
+              rx={120}
+              ry={52}
+              stroke={SYZYGY_INK}
+              strokeWidth={0.65}
+              strokeOpacity={0.16}
+              strokeDasharray="2 5"
+            />
+            <Circle
+              cx={SYZYGY_W / 2 - 136}
+              cy={SYZYGY_CY}
+              r={2.5}
+              fill={SYZYGY_GOOD}
+            />
+            <Rect
+              x={SYZYGY_W / 2 + 133.5}
+              y={SYZYGY_CY - 2.5}
+              width={5}
+              height={5}
+              fill={SYZYGY_EVIL}
+            />
+          </G>
 
-            {/* Upper finial spire above pivot */}
-            <Line
-              x1={PIVOT_X}
-              y1={14}
-              x2={PIVOT_X}
-              y2={PIVOT_Y - 4}
-              stroke={SCALE_INK}
-              strokeWidth={1}
-            />
+          {/* Horizontal Klein Blue calibration datum line */}
+          <Line
+            x1={12}
+            y1={SYZYGY_CY}
+            x2={SYZYGY_W - 12}
+            y2={SYZYGY_CY}
+            stroke={SYZYGY_GOOD}
+            strokeWidth={0.9}
+            strokeOpacity={0.55}
+          />
+
+          {/* Good daylight sun disc & tapered rays */}
+          {solarRays.map((ray) => (
             <Polygon
-              points={`${PIVOT_X},9 ${PIVOT_X + 3},13 ${PIVOT_X},17 ${PIVOT_X - 3},13`}
-              fill={SCALE_GOOD}
+              key={ray.key}
+              points={ray.points}
+              fill={ray.isMajor ? SYZYGY_GOOD : SYZYGY_INK}
+              fillOpacity={ray.isMajor ? 0.88 : 0.32}
             />
+          ))}
+          <Circle
+            cx={cxGood}
+            cy={SYZYGY_CY}
+            r={rGood}
+            fill={COLORS.surface}
+            stroke={SYZYGY_GOOD}
+            strokeWidth={1.35}
+          />
+          <Circle
+            cx={cxGood}
+            cy={SYZYGY_CY}
+            r={rGood * 0.72}
+            stroke={SYZYGY_GOOD}
+            strokeWidth={0.7}
+            strokeOpacity={0.4}
+            strokeDasharray="2 4"
+          />
+          <Circle
+            cx={cxGood}
+            cy={SYZYGY_CY}
+            r={rGood * 0.34}
+            fill={SYZYGY_GOOD}
+          />
+          <Circle
+            cx={cxGood}
+            cy={SYZYGY_CY}
+            r={rGood * 0.13}
+            fill={COLORS.surface}
+          />
 
-            {/* Doric abacus & echinus capital under pivot */}
-            <Rect
-              x={PIVOT_X - 10}
-              y={42}
-              width={20}
-              height={3.5}
-              fill={COLORS.surface}
-              stroke={SCALE_INK}
-              strokeWidth={1}
-            />
-            <Polygon
-              points={`${PIVOT_X - 9},45.5 ${PIVOT_X + 9},45.5 ${PIVOT_X + 6.5},49 ${PIVOT_X - 6.5},49`}
-              fill={COLORS.elevated}
-              stroke={SCALE_INK}
-              strokeWidth={1}
-            />
+          {/* Evil eclipse body: charcoal core + razor crimson crescent limb */}
+          <Circle
+            cx={cxEvil}
+            cy={SYZYGY_CY}
+            r={rEvil}
+            fill={SYZYGY_INK}
+            fillOpacity={0.96}
+          />
+          <Circle
+            cx={cxEvil}
+            cy={SYZYGY_CY}
+            r={rEvil}
+            fill={SYZYGY_EVIL}
+            mask={`url(#${maskId})`}
+          />
+          <Circle
+            cx={cxEvil}
+            cy={SYZYGY_CY}
+            r={rEvil + 4.5}
+            stroke={SYZYGY_EVIL}
+            strokeWidth={0.75}
+            strokeOpacity={0.5}
+            strokeDasharray="1.5 4"
+          />
 
-            {/* Doric fluted column shaft (1px #0B0C10 edges + 3 vertical flutes) */}
-            <Rect
-              x={PIVOT_X - 6.5}
-              y={49}
-              width={13}
-              height={73}
-              fill={COLORS.surface}
-              stroke={SCALE_INK}
-              strokeWidth={1}
-            />
-            <Line
-              x1={PIVOT_X - 3}
-              y1={51}
-              x2={PIVOT_X - 3}
-              y2={120}
-              stroke={SCALE_INK}
-              strokeWidth={0.75}
-              strokeOpacity={0.7}
-            />
-            <Line
-              x1={PIVOT_X}
-              y1={51}
-              x2={PIVOT_X}
-              y2={120}
-              stroke={SCALE_INK}
-              strokeWidth={0.75}
-              strokeOpacity={0.7}
-            />
-            <Line
-              x1={PIVOT_X + 3}
-              y1={51}
-              x2={PIVOT_X + 3}
-              y2={120}
-              stroke={SCALE_INK}
-              strokeWidth={0.75}
-              strokeOpacity={0.7}
-            />
-
-            {/* Stepped architectural plinth base */}
-            <Rect
-              x={PIVOT_X - 22}
-              y={122}
-              width={44}
-              height={5.5}
-              fill={COLORS.surface}
-              stroke={SCALE_INK}
-              strokeWidth={1}
-            />
-            <Rect
-              x={PIVOT_X - 34}
-              y={127.5}
-              width={68}
-              height={6.5}
-              fill={COLORS.elevated}
-              stroke={SCALE_INK}
-              strokeWidth={1}
-            />
-            <Line
-              x1={PIVOT_X - 52}
-              y1={137}
-              x2={PIVOT_X + 52}
-              y2={137}
-              stroke={SCALE_INK}
-              strokeWidth={1.2}
-            />
-            <Line
-              x1={PIVOT_X - 10}
-              y1={137}
-              x2={PIVOT_X + 10}
-              y2={137}
-              stroke={SCALE_GOOD}
-              strokeWidth={1.6}
-            />
-          </Svg>
-
-          {/* Animated mechanical beam rotating purely on GPU around (PIVOT_X, PIVOT_Y) */}
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.beamLayer,
-              {
-                width: BEAM_W,
-                height: BEAM_H,
-                left: PIVOT_X - BEAM_W / 2,
-                top: PIVOT_Y - BEAM_H / 2,
-                transform: [{ rotate: beamRotate }],
-              },
-            ]}
-          >
-            <Svg
-              width={BEAM_W}
-              height={BEAM_H}
-              viewBox={`0 0 ${BEAM_W} ${BEAM_H}`}
-              fill="none"
-            >
-              {/* 1px charcoal architectural beam */}
-              <Line
-                x1={BEAM_W / 2 - HALF_BEAM}
-                y1={BEAM_H / 2}
-                x2={BEAM_W / 2 + HALF_BEAM}
-                y2={BEAM_H / 2}
-                stroke={SCALE_INK}
-                strokeWidth={1.35}
-              />
-              {/* Klein Blue precision pointer needle rising from pivot */}
-              <Line
-                x1={BEAM_W / 2}
-                y1={BEAM_H / 2}
-                x2={BEAM_W / 2}
-                y2={2}
-                stroke={SCALE_GOOD}
-                strokeWidth={1.2}
-                strokeLinecap="square"
-              />
-              {/* Center pivot bearing */}
-              <Circle
-                cx={BEAM_W / 2}
-                cy={BEAM_H / 2}
-                r={4}
-                fill={COLORS.surface}
-                stroke={SCALE_INK}
-                strokeWidth={1.15}
-              />
-              <Circle
-                cx={BEAM_W / 2}
-                cy={BEAM_H / 2}
-                r={1.9}
-                fill={SCALE_GOOD}
-              />
-              {/* Tip bearings */}
-              <Circle
-                cx={BEAM_W / 2 - HALF_BEAM}
-                cy={BEAM_H / 2}
-                r={2.4}
-                fill={COLORS.surface}
-                stroke={SCALE_GOOD}
-                strokeWidth={1.15}
-              />
-              <Circle
-                cx={BEAM_W / 2 + HALF_BEAM}
-                cy={BEAM_H / 2}
-                r={2.4}
-                fill={COLORS.surface}
-                stroke={SCALE_EVIL}
-                strokeWidth={1.15}
-              />
-            </Svg>
-
-            {renderPanHanger('left')}
-            {renderPanHanger('right')}
-          </Animated.View>
-        </View>
+          {/* Vertical syzygy meridian needle & diamond pivot */}
+          <Line
+            x1={pivotX}
+            y1={12}
+            x2={pivotX}
+            y2={SYZYGY_H - 12}
+            stroke={SYZYGY_INK}
+            strokeWidth={1}
+          />
+          <Polygon
+            points={`${pivotX.toFixed(1)},${(SYZYGY_CY - 5.5).toFixed(1)} ${(pivotX + 4.5).toFixed(1)},${SYZYGY_CY.toFixed(1)} ${pivotX.toFixed(1)},${(SYZYGY_CY + 5.5).toFixed(1)} ${(pivotX - 4.5).toFixed(1)},${SYZYGY_CY.toFixed(1)}`}
+            fill={COLORS.surface}
+            stroke={SYZYGY_GOOD}
+            strokeWidth={1.3}
+          />
+          <Circle cx={pivotX} cy={SYZYGY_CY} r={1.6} fill={SYZYGY_GOOD} />
+        </Svg>
       </View>
 
-      {/* Left / Center / Right numeric readout */}
-      <View style={styles.scaleReadoutRow}>
-        <View style={styles.scaleSideLeft}>
-          <Text style={styles.scaleSideLabelGood}>善良阵营</Text>
-          <Text style={styles.scalePctGood}>{goodPct.toFixed(1)}%</Text>
+      <View style={styles.editorialReadoutRow}>
+        <View style={styles.readoutSideLeft}>
+          <View style={styles.readoutLabelRow}>
+            <View style={styles.readoutDotGood} />
+            <Text style={styles.readoutLabelGood}>善良阵营</Text>
+          </View>
+          <Text style={styles.readoutPctGood}>{goodPct.toFixed(1)}%</Text>
         </View>
 
-        <View style={styles.scaleCenterCol}>
-          <Text style={styles.scaleTotalNum}>{formatNumber(totalMatches)}</Text>
-          <Text style={styles.scaleTotalLabel}>{contextLabel}</Text>
+        <View style={styles.readoutCenter}>
+          <Text style={styles.readoutTotalNum}>{formatNumber(totalMatches)}</Text>
+          <Text style={styles.readoutTotalLabel} numberOfLines={1}>
+            {contextLabel}
+          </Text>
         </View>
 
-        <View style={styles.scaleSideRight}>
-          <Text style={styles.scaleSideLabelEvil}>邪恶阵营</Text>
-          <Text style={styles.scalePctEvil}>{evilPct.toFixed(1)}%</Text>
+        <View style={styles.readoutSideRight}>
+          <View style={styles.readoutLabelRow}>
+            <Text style={styles.readoutLabelEvil}>邪恶阵营</Text>
+            <View style={styles.readoutDotEvil} />
+          </View>
+          <Text style={styles.readoutPctEvil}>{evilPct.toFixed(1)}%</Text>
         </View>
       </View>
     </View>
@@ -763,29 +708,34 @@ export function StatsLeaderboardScreen({
 
   const [scopeTab, setScopeTab] = useState<StatsScopeTab>('global');
   const [subTab, setSubTab] = useState<LeaderboardSubTab>('scripts');
+  const [timeRange, setTimeRange] =
+    useState<MobileGlobalStatsTimeRange>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('matches');
   const [visibleLimit, setVisibleLimit] = useState<number>(STATS_PAGE_SIZE);
 
-  // Local matches loaded lazily when viewing "我的统计"
+  // Local matches loaded lazily when viewing "我的统计" (derived loading state, zero setState in effect)
+  const [localReloadNonce, setLocalReloadNonce] = useState(0);
   const [localLoadState, setLocalLoadState] = useState<{
     fingerprint: string;
     matches: Match[];
-    loading: boolean;
-  }>({ fingerprint: '', matches: [], loading: false });
+  }>({ fingerprint: '', matches: [] });
 
   // Cloud global stats & teaser state for "全站大榜"
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [pullRefreshNonce, setPullRefreshNonce] = useState(0);
   const [globalFetchState, setGlobalFetchState] =
     useState<GlobalStatsFetchState>(INITIAL_GLOBAL_FETCH_STATE);
-  const [globalTeaser, setGlobalTeaser] =
-    useState<GlobalStatsTeaserResponse | null>(null);
+  const [teaserState, setTeaserState] = useState<{
+    nonce: number;
+    data: GlobalStatsTeaserResponse | null;
+  }>({ nonce: -1, data: null });
 
   const isLoggedIn = Boolean(auth.user && auth.sessionToken);
   const cacheKey =
     isLoggedIn && auth.user
-      ? `${auth.serverBaseUrl}::${auth.user.id}`
+      ? `${auth.serverBaseUrl}::${auth.user.id}::${timeRange}`
       : null;
   const activeGlobalRequestKey =
     isLoggedIn && auth.sessionToken
@@ -794,8 +744,9 @@ export function StatsLeaderboardScreen({
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const localSummaryFingerprint = useMemo(
-    () => localSummaries.map((s) => `${s.id}:${s.updatedAt}`).join('|'),
-    [localSummaries],
+    () =>
+      `${localReloadNonce}::${localSummaries.map((s) => `${s.id}:${s.updatedAt}`).join('|')}`,
+    [localReloadNonce, localSummaries],
   );
 
   // Clear module-level cache on logout.
@@ -836,14 +787,12 @@ export function StatsLeaderboardScreen({
         setLocalLoadState({
           fingerprint: targetFingerprint,
           matches: loaded,
-          loading: false,
         });
       } catch {
         if (cancelled) return;
         setLocalLoadState({
           fingerprint: targetFingerprint,
           matches: [],
-          loading: false,
         });
       }
     })();
@@ -859,7 +808,7 @@ export function StatsLeaderboardScreen({
     scopeTab,
   ]);
 
-  // Fetch live global stats when signed in (using 60s module cache), or real teaser when guest.
+  // Fetch live global stats when signed in (using 60s module cache keyed by timeRange), or real teaser when guest.
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -883,7 +832,7 @@ export function StatsLeaderboardScreen({
       void fetchGlobalStats(
         auth.serverBaseUrl,
         token,
-        { timeRange: 'all', scope: 'all' },
+        { timeRange, scope: 'all' },
         { signal: controller.signal },
       )
         .then((res) => {
@@ -913,22 +862,24 @@ export function StatsLeaderboardScreen({
           })
             .then((teaserRes) => {
               if (!active) return;
-              setGlobalTeaser(teaserRes);
+              setTeaserState({ nonce: refreshNonce, data: teaserRes });
             })
             .catch(() => {
               // Silent degrade
             });
         });
     } else {
+      const currentNonce = refreshNonce;
       void fetchGlobalStatsTeaser(auth.serverBaseUrl, {
         signal: controller.signal,
       })
         .then((teaserRes) => {
           if (!active) return;
-          setGlobalTeaser(teaserRes);
+          setTeaserState({ nonce: currentNonce, data: teaserRes });
         })
         .catch(() => {
-          // Silent degrade when offline
+          if (!active) return;
+          setTeaserState((prev) => ({ nonce: currentNonce, data: prev.data }));
         });
     }
 
@@ -946,17 +897,48 @@ export function StatsLeaderboardScreen({
     auth.sessionToken,
     cacheKey,
     refreshNonce,
+    timeRange,
   ]);
 
+  const globalTeaser = teaserState.data;
+
   const handleRefreshGlobal = useCallback(() => {
+    triggerHaptic('selection');
     globalStatsCache = null;
     setRefreshNonce((n) => n + 1);
   }, []);
 
+  const handlePullRefresh = useCallback(() => {
+    triggerHaptic('selection');
+    if (scopeTab === 'mine') {
+      setLocalReloadNonce((n) => n + 1);
+      return;
+    }
+    globalStatsCache = null;
+    const nextNonce = refreshNonce + 1;
+    setPullRefreshNonce(nextNonce);
+    setRefreshNonce(nextNonce);
+  }, [refreshNonce, scopeTab]);
+
+  const handleChangeScopeTab = useCallback((next: StatsScopeTab) => {
+    triggerHaptic('selection');
+    setScopeTab(next);
+  }, []);
+
   const handleChangeSubTab = useCallback((next: LeaderboardSubTab) => {
+    triggerHaptic('selection');
     setSubTab(next);
     setVisibleLimit(STATS_PAGE_SIZE);
   }, []);
+
+  const handleChangeTimeRange = useCallback(
+    (next: MobileGlobalStatsTimeRange) => {
+      triggerHaptic('selection');
+      setTimeRange(next);
+      setVisibleLimit(STATS_PAGE_SIZE);
+    },
+    [],
+  );
 
   const handleChangeSearch = useCallback((text: string) => {
     setSearchQuery(text);
@@ -964,11 +946,13 @@ export function StatsLeaderboardScreen({
   }, []);
 
   const handleChangeSource = useCallback((next: SourceFilter) => {
+    triggerHaptic('selection');
     setSourceFilter(next);
     setVisibleLimit(STATS_PAGE_SIZE);
   }, []);
 
   const handleChangeSort = useCallback((next: SortMode) => {
+    triggerHaptic('selection');
     setSortMode(next);
     setVisibleLimit(STATS_PAGE_SIZE);
   }, []);
@@ -994,23 +978,29 @@ export function StatsLeaderboardScreen({
   const localStatsLoading =
     scopeTab === 'mine' &&
     localSummaries.length > 0 &&
-    (localLoadState.loading ||
-      localLoadState.fingerprint !== localSummaryFingerprint);
+    localLoadState.fingerprint !== localSummaryFingerprint;
 
-  // Compute "我的统计" strictly from real local matches (never inject fake sample stats).
+  const isPullRefreshing =
+    scopeTab === 'mine'
+      ? localStatsLoading && localReloadNonce > 0
+      : pullRefreshNonce > 0 &&
+        pullRefreshNonce === refreshNonce &&
+        (isLoggedIn ? globalLoading : teaserState.nonce !== refreshNonce);
+
+  // Compute "我的统计" strictly from real local matches under active timeRange.
   const myStatsModel = useMemo<MyStatsDisplayModel | null>(() => {
     if (effectiveLocalMatches.length === 0) {
       return null;
     }
     const computed = computeMatchStats(effectiveLocalMatches, {
-      timeRange: 'all',
+      timeRange,
       minGames: 1,
     });
     if (computed.totalMatches <= 0) {
       return null;
     }
     return buildRealMyStatsModel(computed);
-  }, [effectiveLocalMatches]);
+  }, [effectiveLocalMatches, timeRange]);
 
   const isGlobalLive = isLoggedIn && liveGlobalStats !== null;
 
@@ -1100,71 +1090,75 @@ export function StatsLeaderboardScreen({
   const scaleMetrics = useMemo(() => {
     if (scopeTab === 'mine') {
       if (!myStatsModel) {
-        return {
-          goodPct: 50,
-          evilPct: 50,
-          totalMatches: 0,
-          contextLabel: '本地总场次',
-        };
+        return null;
       }
       return {
         goodPct: myStatsModel.goodWinRatePct,
         evilPct: myStatsModel.evilWinRatePct,
         totalMatches: myStatsModel.totalMatches,
+        decidedMatches: myStatsModel.decidedMatches,
         contextLabel: '本地总场次',
       };
     }
 
     if (
       isGlobalLive &&
-      liveGlobalStats &&
+      liveGlobalStats?.overview &&
       sourceFilter === 'all' &&
       !normalizedQuery
     ) {
       const ov = liveGlobalStats.overview;
+      const totalMatches = toSafeCount(ov.eligibleMatches);
+      const rawDecided = toSafeCount(ov.goodWins) + toSafeCount(ov.evilWins);
+      const hasRate =
+        typeof ov.goodRate === 'number' && Number.isFinite(ov.goodRate);
       const goodPct = normalizeServerPct(ov.goodRate, 50);
       const evilPct =
-        ov.evilRate !== null
-          ? normalizeServerPct(ov.evilRate, Math.round((100 - goodPct) * 10) / 10)
-          : Math.round((100 - goodPct) * 10) / 10;
-      return {
-        goodPct,
-        evilPct,
-        totalMatches: ov.eligibleMatches,
-        contextLabel: '全站有效局',
-      };
-    }
-
-    if (!isGlobalLive && globalTeaser) {
-      const goodPct = normalizeServerPct(globalTeaser.goodRate, 50);
-      const evilPct =
-        globalTeaser.evilRate !== null
+        ov.evilRate !== null && ov.evilRate !== undefined
           ? normalizeServerPct(
-              globalTeaser.evilRate,
+              ov.evilRate,
               Math.round((100 - goodPct) * 10) / 10,
             )
           : Math.round((100 - goodPct) * 10) / 10;
       return {
         goodPct,
         evilPct,
-        totalMatches: globalTeaser.totalMatches,
+        totalMatches,
+        decidedMatches:
+          rawDecided > 0 ? rawDecided : hasRate ? totalMatches : 0,
+        contextLabel: '全站有效局',
+      };
+    }
+
+    const teaserTotal = toSafeCount(globalTeaser?.totalMatches);
+    if (!isLoggedIn && globalTeaser && teaserTotal > 0) {
+      const goodPct = normalizeServerPct(globalTeaser.goodRate, 50);
+      const evilPct =
+        globalTeaser.evilRate !== null && globalTeaser.evilRate !== undefined
+          ? normalizeServerPct(
+              globalTeaser.evilRate,
+              Math.round((100 - goodPct) * 10) / 10,
+            )
+          : Math.round((100 - goodPct) * 10) / 10;
+      const teaserDecided = toSafeCount(globalTeaser.decidedMatches);
+      return {
+        goodPct,
+        evilPct,
+        totalMatches: teaserTotal,
+        decidedMatches: teaserDecided > 0 ? teaserDecided : teaserTotal,
         contextLabel: '全站累计局',
       };
+    }
+
+    if (!isGlobalLive) {
+      return null;
     }
 
     const sourcePool =
       filteredScripts.length > 0 ? filteredScripts : activeGlobalRows.scripts;
     const total = sourcePool.reduce((sum, s) => sum + s.matches, 0);
     if (total <= 0) {
-      return {
-        goodPct: 50,
-        evilPct: 50,
-        totalMatches:
-          isGlobalLive && liveGlobalStats
-            ? liveGlobalStats.overview.eligibleMatches
-            : 0,
-        contextLabel: '全站有效局',
-      };
+      return null;
     }
     const weightedGood = sourcePool.reduce(
       (sum, s) => sum + s.matches * s.goodWinRatePct,
@@ -1176,6 +1170,7 @@ export function StatsLeaderboardScreen({
       goodPct,
       evilPct,
       totalMatches: total,
+      decidedMatches: total,
       contextLabel:
         sourceFilter === 'all' && !normalizedQuery
           ? '全站有效局'
@@ -1186,6 +1181,7 @@ export function StatsLeaderboardScreen({
     filteredScripts,
     globalTeaser,
     isGlobalLive,
+    isLoggedIn,
     liveGlobalStats,
     myStatsModel,
     normalizedQuery,
@@ -1193,30 +1189,29 @@ export function StatsLeaderboardScreen({
     sourceFilter,
   ]);
 
-  const globalBannerText = useMemo(() => {
-    if (isLoggedIn) {
-      if (globalLoading) {
-        return '正在同步全站实时统计大榜…';
-      }
-      if (isGlobalLive && liveGlobalStats) {
-        const ov = liveGlobalStats.overview;
-        return `全站实时统计 · ${formatNumber(ov.eligibleMatches)} 局有效样本 · ${formatNumber(ov.storytellerCount)} 位说书人`;
-      }
-      if (globalError) {
-        return `全站统计暂不可用：${globalError}`;
-      }
+  const showBalanceScale = useMemo(() => {
+    if (!scaleMetrics || scaleMetrics.totalMatches <= 0) {
+      return false;
     }
-    if (globalTeaser && globalTeaser.totalMatches > 0) {
-      return `全站已累计 ${formatNumber(globalTeaser.totalMatches)} 局 / ${formatNumber(globalTeaser.storytellerCount)} 位说书人 · 登录查看完整榜单`;
+    if (scopeTab === 'mine') {
+      return (
+        !localStatsLoading &&
+        myStatsModel !== null &&
+        myStatsModel.decidedMatches > 0
+      );
     }
-    return '登录账号后查看全站实时统计大榜';
+    if (!isLoggedIn) {
+      return toSafeCount(globalTeaser?.totalMatches) > 0;
+    }
+    return isGlobalLive && scaleMetrics.decidedMatches > 0;
   }, [
-    globalError,
-    globalLoading,
     globalTeaser,
     isGlobalLive,
     isLoggedIn,
-    liveGlobalStats,
+    localStatsLoading,
+    myStatsModel,
+    scaleMetrics,
+    scopeTab,
   ]);
 
   const searchPlaceholder =
@@ -1226,6 +1221,36 @@ export function StatsLeaderboardScreen({
         ? '检索角色名或阵营'
         : '检索说书人或代表剧本';
 
+  const renderTimeRangePills = () => (
+    <View style={styles.timeRangeRow} testID="stats-time-range-bar">
+      {TIME_RANGE_OPTIONS.map((opt) => {
+        const active = timeRange === opt.key;
+        return (
+          <Pressable
+            key={opt.key}
+            testID={`stats-range-${opt.key}`}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => handleChangeTimeRange(opt.key)}
+            style={[
+              styles.timeRangePill,
+              active ? styles.timeRangePillActive : null,
+            ]}
+          >
+            <Text
+              style={[
+                styles.timeRangeText,
+                active ? styles.timeRangeTextActive : null,
+              ]}
+            >
+              {opt.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
   const renderLoadMoreButton = (totalCount: number) => {
     const remaining = totalCount - visibleLimit;
     if (remaining <= 0) return null;
@@ -1234,7 +1259,10 @@ export function StatsLeaderboardScreen({
         testID="stats-load-more-btn"
         accessibilityRole="button"
         accessibilityLabel={`展开更多，剩余 ${remaining} 项`}
-        onPress={() => setVisibleLimit((prev) => prev + STATS_PAGE_SIZE)}
+        onPress={() => {
+          triggerHaptic('selection');
+          setVisibleLimit((prev) => prev + STATS_PAGE_SIZE);
+        }}
         style={({ pressed }) => [
           styles.loadMoreBtn,
           pressed ? styles.rowPressed : null,
@@ -1430,7 +1458,7 @@ export function StatsLeaderboardScreen({
                   <Text style={styles.roleFactionTag}>{item.badgeLabel}</Text>
                 </View>
                 <Text style={styles.rankCountNumeric}>
-                  {item.publicMatches} 局
+                  {formatNumber(item.publicMatches)} 局
                 </Text>
               </View>
 
@@ -1452,36 +1480,73 @@ export function StatsLeaderboardScreen({
 
   const renderGlobalGateOrState = () => {
     if (!isLoggedIn) {
+      const teaserTotal = toSafeCount(globalTeaser?.totalMatches);
+      const teaserStorytellers = toSafeCount(globalTeaser?.storytellerCount);
+      const teaserTopScripts = Array.isArray(globalTeaser?.topScripts)
+        ? globalTeaser.topScripts
+        : [];
       return (
         <View testID="stats-login-required-card" style={styles.gateCard}>
-          <Text style={styles.gateTitle}>登录账号查看完整全站大榜</Text>
+          <View style={styles.gateHeadRow}>
+            <Text style={styles.gateTitle}>登录账号查看完整全站大榜</Text>
+            <Pressable
+              testID="stats-refresh-btn"
+              accessibilityRole="button"
+              accessibilityLabel="刷新全站统计概览"
+              onPress={handleRefreshGlobal}
+              style={({ pressed }) => [
+                styles.iconOnlyBtn,
+                pressed ? styles.rowPressed : null,
+              ]}
+            >
+              <RefreshCw
+                size={16}
+                color={COLORS.inkSecondary}
+                strokeWidth={1.6}
+              />
+            </Pressable>
+          </View>
+
+          {teaserTotal > 0 ? (
+            <Text style={styles.gateCountText}>
+              {teaserStorytellers > 0
+                ? `全站已累计 ${formatNumber(teaserTotal)} 局 · ${formatNumber(teaserStorytellers)} 位说书人`
+                : `全站已累计 ${formatNumber(teaserTotal)} 局`}
+            </Text>
+          ) : null}
+
           <Text style={styles.gateSub}>
-            全站剧本胜率、角色登场率与贡献榜仅对已登录说书人开放，登录后自动与网页端同步。
+            全站剧本胜率、角色登场率与贡献榜面向已登录说书人开放，登录后自动与网页端同步。
           </Text>
+
           {onRequireLogin ? (
             <Pressable
               testID="stats-gate-login-btn"
               accessibilityRole="button"
-              accessibilityLabel="前往登录"
-              onPress={onRequireLogin}
+              accessibilityLabel="登录账号"
+              onPress={() => {
+                triggerHaptic('selection');
+                onRequireLogin();
+              }}
               style={({ pressed }) => [
                 styles.gatePrimaryBtn,
                 pressed ? styles.rowPressed : null,
               ]}
             >
-              <LogIn size={13} color="#FFFFFF" strokeWidth={1.8} />
-              <Text style={styles.gatePrimaryBtnText}>前往登录</Text>
+              <LogIn size={16} color="#FFFFFF" strokeWidth={1.6} />
+              <Text style={styles.gatePrimaryBtnText}>登录账号</Text>
             </Pressable>
           ) : null}
-          {globalTeaser && globalTeaser.topScripts.length > 0 ? (
+
+          {teaserTopScripts.length > 0 ? (
             <View style={styles.teaserSection}>
               <Text style={styles.teaserHeading}>热门剧本概览</Text>
-              {globalTeaser.topScripts.slice(0, 5).map((item, idx) => {
+              {teaserTopScripts.slice(0, 5).map((item, idx) => {
                 const gPct = normalizeServerPct(item.goodRate, 50);
                 const ePct = Math.round((100 - gPct) * 10) / 10;
                 return (
                   <View
-                    key={item.scriptKey}
+                    key={item.scriptKey || `teaser-script-${idx}`}
                     style={[
                       styles.rankRow,
                       idx > 0 ? styles.rankRowDivider : null,
@@ -1522,9 +1587,9 @@ export function StatsLeaderboardScreen({
 
     if (globalLoading && !liveGlobalStats) {
       return (
-        <View testID="stats-global-loading" style={styles.emptyState}>
+        <View testID="stats-global-loading" style={styles.loadingCard}>
           <ActivityIndicator size="small" color={COLORS.klein} />
-          <Text style={styles.emptyTitle}>正在同步全站实时统计大榜…</Text>
+          <Text style={styles.loadingCardText}>正在同步全站统计大榜…</Text>
         </View>
       );
     }
@@ -1544,7 +1609,7 @@ export function StatsLeaderboardScreen({
               pressed ? styles.rowPressed : null,
             ]}
           >
-            <RefreshCw size={13} color="#FFFFFF" strokeWidth={1.8} />
+            <RefreshCw size={16} color="#FFFFFF" strokeWidth={1.6} />
             <Text style={styles.gatePrimaryBtnText}>重试</Text>
           </Pressable>
         </View>
@@ -1557,9 +1622,20 @@ export function StatsLeaderboardScreen({
   const renderMyStatsSection = () => {
     if (localStatsLoading) {
       return (
-        <View style={styles.emptyState} testID="stats-mine-loading">
+        <View style={styles.loadingCard} testID="stats-mine-loading">
           <ActivityIndicator size="small" color={COLORS.klein} />
-          <Text style={styles.emptyTitle}>正在汇总本地对局统计…</Text>
+          <Text style={styles.loadingCardText}>正在汇总本地对局统计…</Text>
+        </View>
+      );
+    }
+
+    if (localSummaries.length === 0) {
+      return (
+        <View style={styles.gateCard} testID="stats-mine-empty">
+          <Text style={styles.gateTitle}>暂无本地对局统计</Text>
+          <Text style={styles.gateSub}>
+            新建对局或登录同步云端记录后，这里会自动汇总个人剧本与角色胜率。
+          </Text>
         </View>
       );
     }
@@ -1567,27 +1643,25 @@ export function StatsLeaderboardScreen({
     if (!myStatsModel) {
       return (
         <View style={styles.myStatsStack} testID="stats-mine-empty">
-          <View style={styles.kpiRow}>
-            <View style={styles.kpiCell}>
-              <Text style={styles.kpiValueSilver}>0</Text>
-              <Text style={styles.kpiLabel}>总局数</Text>
-            </View>
-            <View style={styles.kpiDivider} />
-            <View style={styles.kpiCell}>
-              <Text style={styles.kpiValueGood}>0</Text>
-              <Text style={styles.kpiLabel}>善良胜</Text>
-            </View>
-            <View style={styles.kpiDivider} />
-            <View style={styles.kpiCell}>
-              <Text style={styles.kpiValueEvil}>0</Text>
-              <Text style={styles.kpiLabel}>邪恶胜</Text>
-            </View>
-          </View>
+          {renderTimeRangePills()}
           <View style={styles.gateCard}>
-            <Text style={styles.gateTitle}>暂无本地对局统计</Text>
+            <Text style={styles.gateTitle}>所选时间范围内暂无对局统计</Text>
             <Text style={styles.gateSub}>
-              新建对局或登录同步云端记录后，这里会自动统计个人剧本与角色胜率。
+              可切换时间范围查看全部历史对局数据。
             </Text>
+            {timeRange !== 'all' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="查看全部时间"
+                onPress={() => handleChangeTimeRange('all')}
+                style={({ pressed }) => [
+                  styles.gatePrimaryBtn,
+                  pressed ? styles.rowPressed : null,
+                ]}
+              >
+                <Text style={styles.gatePrimaryBtnText}>查看全部时间</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       );
@@ -1598,12 +1672,12 @@ export function StatsLeaderboardScreen({
 
     return (
       <View style={styles.myStatsStack} testID="stats-mine-content">
-        {/* Data provenance strip (strictly real local matches) */}
+        {/* Data provenance strip */}
         <View
           testID="stats-mine-source-badge"
           style={[styles.statusBanner, styles.statusBannerLive]}
         >
-          <Text style={styles.statusBannerText}>本地对局实时统计</Text>
+          <Text style={styles.statusBannerText}>本地对局统计</Text>
           <View style={[styles.sourceTagStamp, styles.sourceTagStampLive]}>
             <Text
               style={[
@@ -1611,12 +1685,12 @@ export function StatsLeaderboardScreen({
                 styles.sourceTagStampTextLive,
               ]}
             >
-              {myStatsModel.totalMatches} 局有效记录
+              {formatNumber(myStatsModel.totalMatches)} 局有效记录
             </Text>
           </View>
         </View>
 
-        {/* Architectural KPI summary band */}
+        {/* KPI summary band */}
         <View style={styles.mySectionBlock}>
           <SectionHeader
             title="手札战绩概览"
@@ -1626,18 +1700,22 @@ export function StatsLeaderboardScreen({
           <View style={styles.kpiRow}>
             <View style={styles.kpiCell}>
               <Text style={styles.kpiValueSilver}>
-                {myStatsModel.totalMatches}
+                {formatNumber(myStatsModel.totalMatches)}
               </Text>
               <Text style={styles.kpiLabel}>总局数</Text>
             </View>
             <View style={styles.kpiDivider} />
             <View style={styles.kpiCell}>
-              <Text style={styles.kpiValueGood}>{myStatsModel.goodWins}</Text>
+              <Text style={styles.kpiValueGood}>
+                {formatNumber(myStatsModel.goodWins)}
+              </Text>
               <Text style={styles.kpiLabel}>善良胜</Text>
             </View>
             <View style={styles.kpiDivider} />
             <View style={styles.kpiCell}>
-              <Text style={styles.kpiValueEvil}>{myStatsModel.evilWins}</Text>
+              <Text style={styles.kpiValueEvil}>
+                {formatNumber(myStatsModel.evilWins)}
+              </Text>
               <Text style={styles.kpiLabel}>邪恶胜</Text>
             </View>
           </View>
@@ -1655,7 +1733,7 @@ export function StatsLeaderboardScreen({
           </View>
         </View>
 
-        {/* Open-list personal script distribution */}
+        {/* Personal script distribution */}
         <View style={styles.mySectionBlock}>
           <SectionHeader
             title="个人剧本分布"
@@ -1665,11 +1743,11 @@ export function StatsLeaderboardScreen({
           {computed.scripts.length > 0 ? (
             <View style={styles.rankList}>
               {computed.scripts.map((sc, idx) => {
-                const gRate =
-                  sc.goodWinRate !== null
-                    ? Math.round(sc.goodWinRate * 100)
-                    : 50;
-                const eRate = 100 - gRate;
+                const hasDecided = sc.goodWinRate !== null;
+                const gRate = hasDecided
+                  ? Math.round((sc.goodWinRate ?? 0) * 100)
+                  : 0;
+                const eRate = hasDecided ? 100 - gRate : 0;
                 return (
                   <View
                     key={sc.scriptName}
@@ -1686,23 +1764,30 @@ export function StatsLeaderboardScreen({
                         {sc.games} 局 · 均 {sc.avgPlayers.toFixed(1)} 人
                       </Text>
                     </View>
-                    <View style={styles.dualBarRow}>
-                      <Text style={styles.goodPctMicro}>
-                        善 {sc.goodWins} 胜
-                      </Text>
-                      <View style={styles.dualBarTrack}>
-                        <View
-                          style={[styles.dualBarGood, { width: `${gRate}%` }]}
-                        />
-                        <View style={styles.dualBarMidTick} />
-                        <View
-                          style={[styles.dualBarEvil, { width: `${eRate}%` }]}
-                        />
+                    {hasDecided ? (
+                      <View style={styles.dualBarRow}>
+                        <Text style={styles.goodPctMicro}>
+                          善 {sc.goodWins} 胜
+                        </Text>
+                        <View style={styles.dualBarTrack}>
+                          <View
+                            style={[styles.dualBarGood, { width: `${gRate}%` }]}
+                          />
+                          <View style={styles.dualBarMidTick} />
+                          <View
+                            style={[styles.dualBarEvil, { width: `${eRate}%` }]}
+                          />
+                        </View>
+                        <Text style={styles.evilPctMicro}>
+                          恶 {sc.evilWins} 胜
+                        </Text>
                       </View>
-                      <Text style={styles.evilPctMicro}>
-                        恶 {sc.evilWins} 胜
-                      </Text>
-                    </View>
+                    ) : (
+                      <View style={styles.neutralBarRow}>
+                        <View style={styles.neutralBarTrack} />
+                        <Text style={styles.neutralBarLabel}>暂无完结局</Text>
+                      </View>
+                    )}
                   </View>
                 );
               })}
@@ -1714,7 +1799,7 @@ export function StatsLeaderboardScreen({
           )}
         </View>
 
-        {/* Open-list personal frequent roles with pure white RoleMedallion */}
+        {/* Personal frequent roles with marble RoleMedallion */}
         <View style={styles.mySectionBlock}>
           <SectionHeader
             title="个人常驻角色分布"
@@ -1725,8 +1810,10 @@ export function StatsLeaderboardScreen({
             <View style={styles.rankList}>
               {topPersonalRoles.map((row, idx) => {
                 const factionInk = getFactionColor(row.role.faction);
-                const winPct =
-                  row.winRate !== null ? Math.round(row.winRate * 100) : 0;
+                const hasDecided = row.winRate !== null;
+                const winPct = hasDecided
+                  ? Math.round((row.winRate ?? 0) * 100)
+                  : 0;
                 const isEvil =
                   row.role.faction === 'minion' || row.role.faction === 'demon';
 
@@ -1742,7 +1829,7 @@ export function StatsLeaderboardScreen({
                       roleName={row.role.name}
                       faction={row.role.faction}
                       imageUrl={row.role.imageUrl}
-                      size={38}
+                      size={40}
                       onDarkDial={false}
                     />
                     <View style={styles.rankMain}>
@@ -1765,24 +1852,31 @@ export function StatsLeaderboardScreen({
                           {row.games} 局
                         </Text>
                       </View>
-                      <View style={styles.singleBarRow}>
-                        <View style={styles.singleBarTrack}>
-                          <View
-                            style={[
-                              styles.singleBarFill,
-                              {
-                                width: `${winPct}%`,
-                                backgroundColor: isEvil
-                                  ? COLORS.demon
-                                  : COLORS.townsfolk,
-                              },
-                            ]}
-                          />
+                      {hasDecided ? (
+                        <View style={styles.singleBarRow}>
+                          <View style={styles.singleBarTrack}>
+                            <View
+                              style={[
+                                styles.singleBarFill,
+                                {
+                                  width: `${winPct}%`,
+                                  backgroundColor: isEvil
+                                    ? COLORS.demon
+                                    : COLORS.townsfolk,
+                                },
+                              ]}
+                            />
+                          </View>
+                          <Text style={styles.roleWinRateText}>
+                            胜率 {winPct}%
+                          </Text>
                         </View>
-                        <Text style={styles.roleWinRateText}>
-                          胜率 {winPct}%
-                        </Text>
-                      </View>
+                      ) : (
+                        <View style={styles.neutralBarRow}>
+                          <View style={styles.neutralBarTrack} />
+                          <Text style={styles.neutralBarLabel}>暂无完结局</Text>
+                        </View>
+                      )}
                     </View>
                   </View>
                 );
@@ -1806,12 +1900,20 @@ export function StatsLeaderboardScreen({
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: Math.max(insets.top, 14) },
+          { paddingTop: Math.max(insets.top, SPACING.lg) },
         ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={isPullRefreshing}
+            onRefresh={handlePullRefresh}
+            tintColor={COLORS.klein}
+            colors={[COLORS.klein]}
+          />
+        }
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Top architectural entablature header + sharp scope switch */}
+        {/* Top header + scope switch */}
         <SectionHeader
           title="对局统计"
           style={styles.headerSection}
@@ -1821,7 +1923,7 @@ export function StatsLeaderboardScreen({
                 testID="stats-tab-global"
                 accessibilityRole="tab"
                 accessibilityState={{ selected: scopeTab === 'global' }}
-                onPress={() => setScopeTab('global')}
+                onPress={() => handleChangeScopeTab('global')}
                 style={[
                   styles.scopeBtn,
                   scopeTab === 'global' ? styles.scopeBtnActive : null,
@@ -1840,7 +1942,7 @@ export function StatsLeaderboardScreen({
                 testID="stats-tab-mine"
                 accessibilityRole="tab"
                 accessibilityState={{ selected: scopeTab === 'mine' }}
-                onPress={() => setScopeTab('mine')}
+                onPress={() => handleChangeScopeTab('mine')}
                 style={[
                   styles.scopeBtn,
                   styles.scopeBtnDivider,
@@ -1860,69 +1962,57 @@ export function StatsLeaderboardScreen({
           }
         />
 
-        {/* Global live/demo status banner above balance scale when viewing 全站大榜 */}
-        {scopeTab === 'global' ? (
+        {/* Compact live summary strip when signed-in global stats are loaded */}
+        {scopeTab === 'global' && isGlobalLive && liveGlobalStats?.overview ? (
           <View
             testID="stats-status-banner"
-            style={[
-              styles.statusBanner,
-              isGlobalLive ? styles.statusBannerLive : styles.statusBannerDemo,
-            ]}
+            style={[styles.statusBanner, styles.statusBannerLive]}
           >
             <View style={styles.statusBannerTextWrap}>
-              {globalLoading ? (
-                <ActivityIndicator size="small" color={COLORS.klein} />
-              ) : null}
-              <Text style={styles.statusBannerText} numberOfLines={2}>
-                {globalBannerText}
+              <Text style={styles.statusBannerText} numberOfLines={1}>
+                全站 {formatNumber(liveGlobalStats.overview.eligibleMatches)} 局有效样本 ·{' '}
+                {formatNumber(liveGlobalStats.overview.storytellerCount)} 位说书人
               </Text>
             </View>
-            <View style={styles.statusBannerActions}>
-              {!isLoggedIn && onRequireLogin ? (
-                <Pressable
-                  testID="stats-login-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="登录查看全站实时统计"
-                  onPress={onRequireLogin}
-                  style={({ pressed }) => [
-                    styles.bannerPrimaryBtn,
-                    pressed ? styles.rowPressed : null,
-                  ]}
-                >
-                  <LogIn size={12} color="#FFFFFF" strokeWidth={1.8} />
-                  <Text style={styles.bannerPrimaryBtnText}>登录</Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                testID="stats-refresh-btn"
-                accessibilityRole="button"
-                accessibilityLabel="刷新全站统计"
-                onPress={handleRefreshGlobal}
-                disabled={globalLoading}
-                style={({ pressed }) => [
-                  styles.bannerSecondaryBtn,
-                  pressed ? styles.rowPressed : null,
-                ]}
-              >
-                <RefreshCw size={12} color={COLORS.ink} strokeWidth={1.7} />
-                <Text style={styles.bannerSecondaryBtnText}>刷新</Text>
-              </Pressable>
-            </View>
+            <Pressable
+              testID="stats-refresh-btn"
+              accessibilityRole="button"
+              accessibilityLabel="刷新全站统计"
+              onPress={handleRefreshGlobal}
+              disabled={globalLoading}
+              style={({ pressed }) => [
+                styles.bannerSecondaryBtn,
+                pressed ? styles.rowPressed : null,
+              ]}
+            >
+              <RefreshCw size={16} color={COLORS.ink} strokeWidth={1.6} />
+              <Text style={styles.bannerSecondaryBtnText}>刷新</Text>
+            </Pressable>
           </View>
         ) : null}
 
-        {/* Precision 1px geometric architectural balance scale */}
-        <HorologicalBalanceScale
-          goodPct={scaleMetrics.goodPct}
-          evilPct={scaleMetrics.evilPct}
-          totalMatches={scaleMetrics.totalMatches}
-          contextLabel={scaleMetrics.contextLabel}
-        />
+        {/* Time-range segmented pills for logged-in global or non-empty local stats */}
+        {(scopeTab === 'global' && isLoggedIn && isGlobalLive) ||
+        (scopeTab === 'mine' &&
+          !localStatsLoading &&
+          myStatsModel !== null) ? (
+          renderTimeRangePills()
+        ) : null}
+
+        {/* Hero Celestial Syzygy artwork (only when real decided data exists) */}
+        {showBalanceScale && scaleMetrics ? (
+          <CelestialSyzygyChart
+            goodPct={scaleMetrics.goodPct}
+            evilPct={scaleMetrics.evilPct}
+            totalMatches={scaleMetrics.totalMatches}
+            contextLabel={scaleMetrics.contextLabel}
+            maskIdSuffix={scopeTab}
+          />
+        ) : null}
 
         {scopeTab === 'global' ? (
           isGlobalLive ? (
             <>
-              {/* Underline sub-leaderboard tabs */}
               <View style={styles.subTabBar}>
                 {(
                   [
@@ -1957,12 +2047,11 @@ export function StatsLeaderboardScreen({
                 })}
               </View>
 
-              {/* Concise search row + frameless source/sort text selectors */}
               <View style={styles.filterBlock}>
                 <View style={styles.searchBar}>
                   <Search
-                    size={14}
-                    color={COLORS.silverMuted}
+                    size={16}
+                    color={COLORS.inkSecondary}
                     strokeWidth={1.6}
                   />
                   <TextInput
@@ -1979,13 +2068,16 @@ export function StatsLeaderboardScreen({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="清空搜索"
-                      onPress={() => handleChangeSearch('')}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        handleChangeSearch('');
+                      }}
                       hitSlop={8}
                     >
                       <X
-                        size={14}
+                        size={16}
                         color={COLORS.inkSecondary}
-                        strokeWidth={1.8}
+                        strokeWidth={1.6}
                       />
                     </Pressable>
                   ) : null}
@@ -2062,7 +2154,6 @@ export function StatsLeaderboardScreen({
                 </View>
               </View>
 
-              {/* Open hairline leaderboard (zero outer framing box) */}
               <View style={styles.openBoardWrap}>
                 {subTab === 'scripts'
                   ? renderScriptLeaderboard()
@@ -2092,30 +2183,30 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: SPACING.lg,
-    paddingBottom: 28,
+    paddingBottom: SPACING.xxl,
   },
 
   // Header
   headerSection: {
-    marginBottom: SPACING.sm,
+    marginBottom: SPACING.md,
   },
   scopeSwitchShell: {
     flexDirection: 'row',
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     overflow: 'hidden',
   },
   scopeBtn: {
-    paddingHorizontal: 11,
-    height: 28,
+    paddingHorizontal: SPACING.md,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
   scopeBtnDivider: {
     borderLeftWidth: 1,
-    borderLeftColor: COLORS.ink,
+    borderLeftColor: COLORS.hairline,
   },
   scopeBtnActive: {
     backgroundColor: COLORS.klein,
@@ -2130,98 +2221,114 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  // Architectural live/demo source banner (single 1px frame + 3px left bar, zero shadow)
+  // Time-range compact segmented pills
+  timeRangeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  timeRangePill: {
+    flex: 1,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+  },
+  timeRangePillActive: {
+    backgroundColor: COLORS.klein,
+    borderColor: COLORS.klein,
+  },
+  timeRangeText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.inkSecondary,
+  },
+  timeRangeTextActive: {
+    color: '#FFFFFF',
+  },
+
+  // Live status banner (hairline outer frame + 3px Klein datum bar)
   statusBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    marginBottom: 10,
+    gap: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.md,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderLeftWidth: 3,
     borderRadius: RADII.sm,
   },
   statusBannerLive: {
     borderLeftColor: COLORS.klein,
   },
-  statusBannerDemo: {
-    borderLeftColor: COLORS.ink,
-  },
   statusBannerTextWrap: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
   },
   statusBannerText: {
     flex: 1,
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
     fontWeight: '500',
+    fontVariant: ['tabular-nums'],
     color: COLORS.inkSecondary,
-  },
-  statusBannerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  bannerPrimaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    height: 26,
-    backgroundColor: COLORS.klein,
-    borderRadius: RADII.sm,
-  },
-  bannerPrimaryBtnText: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#FFFFFF',
   },
   bannerSecondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    height: 26,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    height: 32,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
   },
   bannerSecondaryBtnText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.ink,
+  },
+  iconOnlyBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
   },
   rowPressed: {
     opacity: 0.78,
   },
   sourceTagStamp: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
     borderRadius: RADII.xs,
     borderWidth: 1,
   },
   sourceTagStampLive: {
-    borderColor: COLORS.klein,
+    borderColor: COLORS.kleinHairline,
     backgroundColor: COLORS.kleinTint,
-  },
-  sourceTagStampDemo: {
-    borderColor: COLORS.ink,
-    backgroundColor: COLORS.elevated,
   },
   sourceTagStampText: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
     color: COLORS.ink,
@@ -2230,7 +2337,7 @@ const styles = StyleSheet.create({
     color: COLORS.klein,
   },
 
-  // Hero Doric column balance scale card (sharp 0-2px marble block, 1px #0B0C10 frame, zero shadow)
+  // Hero Celestial Syzygy card (exclusively keeps 1px #0B0C10 frame)
   heroScaleCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
@@ -2238,117 +2345,122 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
     borderTopWidth: 2,
     borderTopColor: COLORS.klein,
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 14,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.lg,
     marginBottom: SPACING.lg,
   },
   heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 4,
+    marginBottom: SPACING.xs,
   },
   heroOverline: {
-    ...TYPOGRAPHY.overline,
-    color: COLORS.ink,
+    fontFamily: FONTS.body,
+    fontSize: 12,
     fontWeight: '600',
+    color: COLORS.ink,
   },
   heroBalanceLabel: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
-  scaleStageWrap: {
+  syzygyStageWrap: {
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 2,
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.sm,
   },
-  scaleStage: {
-    position: 'relative',
-    width: SCALE_W,
-    height: SCALE_H,
-  },
-  beamLayer: {
-    position: 'absolute',
-    overflow: 'visible',
-  },
-  panHangerWrap: {
-    position: 'absolute',
-    overflow: 'visible',
-  },
-  scaleReadoutRow: {
+  editorialReadoutRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    paddingTop: 10,
+    paddingTop: SPACING.md,
     borderTopWidth: 1,
-    borderTopColor: COLORS.goldLine,
+    borderTopColor: COLORS.hairline,
   },
-  scaleSideLeft: {
+  readoutSideLeft: {
     flex: 1,
     alignItems: 'flex-start',
-    gap: 2,
+    gap: SPACING.xs,
   },
-  scaleSideRight: {
+  readoutSideRight: {
     flex: 1,
     alignItems: 'flex-end',
-    gap: 2,
+    gap: SPACING.xs,
   },
-  scaleSideLabelGood: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.klein,
-  },
-  scaleSideLabelEvil: {
-    fontFamily: FONTS.body,
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.crimson,
-  },
-  scalePctGood: {
-    fontFamily: FONTS.mono,
-    fontSize: 18,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    color: COLORS.klein,
-  },
-  scalePctEvil: {
-    fontFamily: FONTS.mono,
-    fontSize: 18,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    color: COLORS.crimson,
-  },
-  scaleCenterCol: {
+  readoutLabelRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
+    gap: SPACING.xs,
+  },
+  readoutDotGood: {
+    width: 4,
+    height: 4,
+    backgroundColor: COLORS.klein,
+  },
+  readoutDotEvil: {
+    width: 4,
+    height: 4,
+    backgroundColor: COLORS.crimson,
+  },
+  readoutLabelGood: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.klein,
+  },
+  readoutLabelEvil: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.crimson,
+  },
+  readoutPctGood: {
+    fontFamily: FONTS.mono,
+    fontSize: 20,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.klein,
+  },
+  readoutPctEvil: {
+    fontFamily: FONTS.mono,
+    fontSize: 20,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.crimson,
+  },
+  readoutCenter: {
+    alignItems: 'center',
+    paddingHorizontal: SPACING.sm,
     gap: 2,
   },
-  scaleTotalNum: {
+  readoutTotalNum: {
     fontFamily: FONTS.mono,
     fontSize: 14,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
     color: COLORS.ink,
   },
-  scaleTotalLabel: {
+  readoutTotalLabel: {
     fontFamily: FONTS.body,
     fontSize: 10,
     color: COLORS.inkMuted,
   },
 
-  // Sub-leaderboard architectural underline tabs
+  // Sub-leaderboard underline tabs
   subTabBar: {
     flexDirection: 'row',
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.ink,
-    marginBottom: 12,
+    borderBottomColor: COLORS.hairline,
+    marginBottom: SPACING.md,
   },
   subTabBtn: {
     flex: 1,
-    paddingVertical: 9,
+    paddingVertical: SPACING.sm,
     alignItems: 'center',
     justifyContent: 'center',
     borderBottomWidth: 2,
@@ -2369,26 +2481,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  // Search & sharp filter/sort entablature row
+  // Search & filter/sort row
   filterBlock: {
-    gap: 8,
-    marginBottom: 8,
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 36,
-    paddingHorizontal: 10,
+    height: 40,
+    paddingHorizontal: SPACING.md,
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
-    gap: 8,
+    borderColor: COLORS.hairline,
+    gap: SPACING.sm,
   },
   searchInput: {
     flex: 1,
     fontFamily: FONTS.body,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '400',
     color: COLORS.ink,
     paddingVertical: 0,
@@ -2397,32 +2509,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingVertical: 2,
+    gap: SPACING.sm,
+    paddingVertical: SPACING.xs,
   },
   inlineGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.xs,
   },
   quietFilterBtn: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
     borderRadius: RADII.xs,
     borderWidth: 1,
     borderColor: 'transparent',
   },
   quietFilterBtnActive: {
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
   },
   quietSortBtnActive: {
-    borderColor: COLORS.klein,
+    borderColor: COLORS.kleinHairline,
     backgroundColor: COLORS.kleinTint,
   },
   quietFilterText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     color: COLORS.inkMuted,
   },
@@ -2435,10 +2547,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  // Open hairline leaderboard (zero outer framing box)
+  // Open hairline leaderboard
   openBoardWrap: {
     borderTopWidth: 1,
-    borderTopColor: COLORS.ink,
+    borderTopColor: COLORS.hairline,
   },
   rankList: {
     gap: 0,
@@ -2446,8 +2558,8 @@ const styles = StyleSheet.create({
   rankRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    gap: 10,
+    paddingVertical: SPACING.md,
+    gap: SPACING.md,
   },
   rankRowDivider: {
     borderTopWidth: 1,
@@ -2468,7 +2580,7 @@ const styles = StyleSheet.create({
   },
   rankStampThird: {
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.ink,
   },
   rankStampPlain: {
@@ -2499,19 +2611,19 @@ const styles = StyleSheet.create({
   },
   rankMain: {
     flex: 1,
-    gap: 6,
+    gap: SPACING.xs,
   },
   rankTitleLine: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: SPACING.sm,
   },
   rankNameWrap: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 6,
+    gap: SPACING.xs,
   },
   rankPrimaryName: {
     fontFamily: FONTS.display,
@@ -2528,7 +2640,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.loric,
     borderRadius: RADII.xs,
-    paddingHorizontal: 3,
+    paddingHorizontal: SPACING.xs,
   },
   rankCountNumeric: {
     fontFamily: FONTS.mono,
@@ -2538,11 +2650,11 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
 
-  // Sharp architectural fluted groove progress bars (0px radius)
+  // Progress bars
   dualBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   dualBarTrack: {
     flex: 1,
@@ -2568,29 +2680,47 @@ const styles = StyleSheet.create({
     left: '50%',
     top: 0,
     bottom: 0,
-    width: 1.5,
+    width: 1,
     backgroundColor: COLORS.ink,
     zIndex: 2,
   },
   goodPctMicro: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
     color: COLORS.klein,
-    minWidth: 42,
+    minWidth: 48,
   },
   evilPctMicro: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
     color: COLORS.crimson,
-    minWidth: 42,
+    minWidth: 48,
     textAlign: 'right',
   },
+  neutralBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  neutralBarTrack: {
+    flex: 1,
+    height: 6,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.elevated,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+  },
+  neutralBarLabel: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.inkMuted,
+  },
 
-  // Role fluted groove bar
+  // Role bar
   roleFactionTag: {
     fontFamily: FONTS.body,
     fontSize: 11,
@@ -2600,7 +2730,7 @@ const styles = StyleSheet.create({
   singleBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   singleBarTrack: {
     flex: 1,
@@ -2624,7 +2754,7 @@ const styles = StyleSheet.create({
   },
   roleSurvivalText: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
     color: COLORS.inkMuted,
   },
@@ -2634,7 +2764,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: SPACING.sm,
   },
   contributorFolio: {
     fontFamily: FONTS.body,
@@ -2654,26 +2784,26 @@ const styles = StyleSheet.create({
     gap: SPACING.xl,
   },
   mySectionBlock: {
-    gap: 8,
+    gap: SPACING.sm,
   },
   kpiRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: SPACING.md,
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
   },
   kpiCell: {
     flex: 1,
     alignItems: 'center',
-    gap: 3,
+    gap: SPACING.xs,
   },
   kpiDivider: {
     width: 1,
-    height: 26,
-    backgroundColor: COLORS.goldLine,
+    height: 28,
+    backgroundColor: COLORS.hairline,
   },
   kpiValueSilver: {
     fontFamily: FONTS.mono,
@@ -2698,20 +2828,20 @@ const styles = StyleSheet.create({
   },
   kpiLabel: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.inkSecondary,
   },
   myFavoriteStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingTop: 2,
+    gap: SPACING.sm,
+    paddingTop: SPACING.xs,
   },
   myFavoritePair: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
   },
   myFavoriteKey: {
     fontFamily: FONTS.body,
@@ -2726,21 +2856,22 @@ const styles = StyleSheet.create({
   },
   myStreakText: {
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     color: COLORS.klein,
   },
   myScriptRow: {
-    paddingVertical: 11,
-    gap: 6,
+    paddingVertical: SPACING.md,
+    gap: SPACING.sm,
   },
 
-  // Empty state & gate cards
+  // Empty, loading & gate cards (softened hairline border)
   emptyState: {
-    paddingVertical: 32,
+    paddingVertical: SPACING.xxl,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   emptyTitle: {
     fontFamily: FONTS.display,
@@ -2748,69 +2879,103 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.inkMuted,
   },
+  loadingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    paddingVertical: SPACING.xl,
+    paddingHorizontal: SPACING.lg,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+  },
+  loadingCardText: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: COLORS.inkSecondary,
+  },
   gateCard: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderLeftWidth: 3,
     borderLeftColor: COLORS.klein,
     borderRadius: RADII.sm,
     padding: SPACING.lg,
-    gap: 10,
+    gap: SPACING.md,
+  },
+  gateHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
   gateTitle: {
+    flex: 1,
     fontFamily: FONTS.display,
     fontSize: 15,
     fontWeight: '600',
     color: COLORS.ink,
   },
+  gateCountText: {
+    fontFamily: FONTS.mono,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.klein,
+  },
   gateSub: {
     fontFamily: FONTS.body,
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 20,
     color: COLORS.inkSecondary,
   },
   gatePrimaryBtn: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    height: 34,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    height: 40,
     backgroundColor: COLORS.klein,
     borderRadius: RADII.sm,
   },
   gatePrimaryBtnText: {
     fontFamily: FONTS.body,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     color: '#FFFFFF',
   },
   teaserSection: {
-    marginTop: 8,
-    paddingTop: 10,
+    marginTop: SPACING.xs,
+    paddingTop: SPACING.md,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
   },
   teaserHeading: {
-    ...TYPOGRAPHY.overline,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
     color: COLORS.inkSecondary,
-    marginBottom: 4,
+    marginBottom: SPACING.xs,
   },
   loadMoreBtn: {
-    marginTop: 12,
+    marginTop: SPACING.md,
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
   },
   loadMoreBtnText: {
     fontFamily: FONTS.body,
     fontSize: 12,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     color: COLORS.ink,
   },
 });

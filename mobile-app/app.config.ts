@@ -38,6 +38,8 @@ const config: ExpoConfig = {
   android: {
     package: 'top.botcreplayer.app',
     versionCode,
+    softwareKeyboardLayoutMode: 'resize',
+    edgeToEdgeEnabled: true,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#F6F6F3',
@@ -61,6 +63,10 @@ const config: ExpoConfig = {
         category: ['BROWSABLE', 'DEFAULT'],
       },
     ],
+  },
+  androidNavigationBar: {
+    backgroundColor: '#FFFFFF',
+    barStyle: 'dark-content',
   },
   web: {
     bundler: 'metro',

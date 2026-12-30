@@ -41,6 +41,7 @@ import {
   mobileMatchStore,
   type MobileMatchStore,
 } from '../storage/matchStore';
+import { triggerHaptic } from '../motion/haptics';
 import {
   ClocktowerCrestIcon,
   GothicBadge,
@@ -208,6 +209,7 @@ function ExpandedRoleShelf({ roles, testIDPrefix }: RoleShelfProps) {
       {showFilter ? (
         <ScrollView
           horizontal
+          keyboardShouldPersistTaps="handled"
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.roleFilterRow}
         >
@@ -524,6 +526,7 @@ function ScriptLibraryModalContent({
         updatedAt: new Date().toISOString(),
       };
       await store.saveCustomScript(updated);
+      triggerHaptic('selection');
       setLocalUpserts((prev) => ({ ...prev, [updated.id]: updated }));
       onScriptsChanged?.();
     } catch (err) {
@@ -540,6 +543,7 @@ function ScriptLibraryModalContent({
     setBusyActionId(script.id);
     try {
       await store.deleteCustomScript(script.id);
+      triggerHaptic('warning');
       setLocalDeletedIds((prev) =>
         prev.includes(script.id) ? prev : [...prev, script.id],
       );
@@ -562,6 +566,7 @@ function ScriptLibraryModalContent({
   };
 
   const handleUseOfficialEdition = (editionId: OfficialEditionId) => {
+    triggerHaptic('selection');
     const snapshot =
       officialSnapshotCache.get(editionId) ??
       officialRoleLibrary.buildEditionSnapshot(editionId, 'zh-CN');
@@ -569,10 +574,12 @@ function ScriptLibraryModalContent({
   };
 
   const toggleCustomExpanded = (id: string) => {
+    triggerHaptic('selection');
     setExpandedCustomIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const toggleOfficialExpanded = (id: OfficialEditionId) => {
+    triggerHaptic('selection');
     setExpandedOfficialIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
@@ -580,7 +587,7 @@ function ScriptLibraryModalContent({
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.backdrop}
     >
       <View
@@ -640,6 +647,7 @@ function ScriptLibraryModalContent({
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={tab.label}
                 onPress={() => {
+                  triggerHaptic('selection');
                   setActiveTab(tab.key);
                   setConfirmDeleteId(null);
                 }}
@@ -684,7 +692,7 @@ function ScriptLibraryModalContent({
             <View style={styles.tabPanel}>
               {customTabFeedback ? (
                 <View style={styles.feedbackBar}>
-                  <Check size={14} strokeWidth={1.8} color={COLORS.klein} />
+                  <Check size={14} strokeWidth={1.6} color={COLORS.klein} />
                   <Text style={styles.feedbackText}>{customTabFeedback}</Text>
                   <Pressable
                     accessibilityRole="button"
@@ -692,14 +700,14 @@ function ScriptLibraryModalContent({
                     onPress={() => setCustomTabFeedback(null)}
                     style={styles.feedbackClose}
                   >
-                    <X size={13} color={COLORS.inkMuted} />
+                    <X size={14} strokeWidth={1.6} color={COLORS.inkMuted} />
                   </Pressable>
                 </View>
               ) : null}
 
               {effectiveCustomScripts.length === 0 ? (
                 <View style={styles.emptyBlock}>
-                  <BookOpen size={24} strokeWidth={1.4} color={COLORS.inkMuted} />
+                  <BookOpen size={24} strokeWidth={1.6} color={COLORS.inkMuted} />
                   <Text style={styles.emptyTitle}>尚未保存自定义剧本</Text>
                   <Text style={styles.emptyDesc}>
                     支持导入 Townsquare 格式剧本 JSON，自动匹配官方角色并保留自定义能力文本。
@@ -778,13 +786,13 @@ function ScriptLibraryModalContent({
                             >
                               {script.pinned ? (
                                 <PinOff
-                                  size={15}
-                                  strokeWidth={1.7}
+                                  size={16}
+                                  strokeWidth={1.6}
                                   color={COLORS.klein}
                                 />
                               ) : (
                                 <Pin
-                                  size={15}
+                                  size={16}
                                   strokeWidth={1.6}
                                   color={COLORS.inkSecondary}
                                 />
@@ -810,7 +818,7 @@ function ScriptLibraryModalContent({
                               ]}
                             >
                               <Trash2
-                                size={15}
+                                size={16}
                                 strokeWidth={1.6}
                                 color={COLORS.crimson}
                               />
@@ -835,13 +843,13 @@ function ScriptLibraryModalContent({
                             {isExpanded ? (
                               <ChevronUp
                                 size={14}
-                                strokeWidth={1.7}
+                                strokeWidth={1.6}
                                 color={COLORS.ink}
                               />
                             ) : (
                               <ChevronDown
                                 size={14}
-                                strokeWidth={1.7}
+                                strokeWidth={1.6}
                                 color={COLORS.ink}
                               />
                             )}
@@ -855,17 +863,18 @@ function ScriptLibraryModalContent({
                               testID={`script-custom-use-${script.id}`}
                               accessibilityRole="button"
                               accessibilityLabel={`使用 ${script.name} 建桌`}
-                              onPress={() =>
-                                onUseScript(script.snapshot, script)
-                              }
+                              onPress={() => {
+                                triggerHaptic('selection');
+                                onUseScript(script.snapshot, script);
+                              }}
                               style={({ pressed }) => [
                                 styles.primaryActionBtn,
                                 pressed ? styles.pressed : null,
                               ]}
                             >
                               <Play
-                                size={13}
-                                strokeWidth={1.8}
+                                size={14}
+                                strokeWidth={1.6}
                                 color="#FFFFFF"
                               />
                               <Text style={styles.primaryActionBtnText}>
@@ -996,13 +1005,13 @@ function ScriptLibraryModalContent({
                           {isExpanded ? (
                             <ChevronUp
                               size={14}
-                              strokeWidth={1.7}
+                              strokeWidth={1.6}
                               color={COLORS.ink}
                             />
                           ) : (
                             <ChevronDown
                               size={14}
-                              strokeWidth={1.7}
+                              strokeWidth={1.6}
                               color={COLORS.ink}
                             />
                           )}
@@ -1023,8 +1032,8 @@ function ScriptLibraryModalContent({
                             ]}
                           >
                             <Play
-                              size={13}
-                              strokeWidth={1.8}
+                              size={14}
+                              strokeWidth={1.6}
                               color="#FFFFFF"
                             />
                             <Text style={styles.primaryActionBtnText}>
@@ -1051,9 +1060,7 @@ function ScriptLibraryModalContent({
           {activeTab === 'import' ? (
             <View style={styles.tabPanel}>
               <View style={styles.importHeaderRow}>
-                <Text style={TYPOGRAPHY.overline}>
-                  TOWNSQUARE 剧本 JSON 文本
-                </Text>
+                <Text style={TYPOGRAPHY.overline}>剧本代码文本</Text>
                 <View style={styles.importHeaderActions}>
                   {jsonText.trim().length > 0 ? (
                     <Pressable
@@ -1078,7 +1085,7 @@ function ScriptLibraryModalContent({
                       pressed ? styles.pressed : null,
                     ]}
                   >
-                    <Upload size={13} strokeWidth={1.8} color={COLORS.klein} />
+                    <Upload size={14} strokeWidth={1.6} color={COLORS.klein} />
                     <Text style={styles.filePickBtnText}>选择 .json 文件</Text>
                   </Pressable>
                 </View>
@@ -1109,11 +1116,11 @@ function ScriptLibraryModalContent({
                   {importFeedback.tone === 'error' ? (
                     <AlertCircle
                       size={14}
-                      strokeWidth={1.8}
+                      strokeWidth={1.6}
                       color={COLORS.crimson}
                     />
                   ) : (
-                    <Check size={14} strokeWidth={1.8} color={COLORS.klein} />
+                    <Check size={14} strokeWidth={1.6} color={COLORS.klein} />
                   )}
                   <Text
                     style={[
@@ -1137,10 +1144,10 @@ function ScriptLibraryModalContent({
                   <View style={styles.parseErrorHead}>
                     <AlertCircle
                       size={15}
-                      strokeWidth={1.8}
+                      strokeWidth={1.6}
                       color={COLORS.crimson}
                     />
-                    <Text style={styles.parseErrorTitle}>JSON 解析失败</Text>
+                    <Text style={styles.parseErrorTitle}>剧本解析失败</Text>
                   </View>
                   {parseOutcome.errors.map((err, index) => (
                     <Text key={index} style={styles.parseErrorLine}>
@@ -1314,6 +1321,7 @@ export function ScriptLibraryModal({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="slide"
       onRequestClose={onClose}
     >
@@ -1354,7 +1362,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.klein,
   },
   header: {
-    height: 52,
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1366,7 +1374,7 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACING.sm,
   },
   headerTitle: {
     fontFamily: FONTS.display,
@@ -1376,8 +1384,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   closeButton: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
+    marginRight: -SPACING.sm,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1439,12 +1448,13 @@ const styles = StyleSheet.create({
   feedbackBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 9,
+    gap: SPACING.sm,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    paddingVertical: SPACING.xs,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.kleinHairline,
+    borderLeftWidth: 2,
+    borderLeftColor: COLORS.klein,
     backgroundColor: COLORS.kleinTint,
   },
   feedbackText: {
@@ -1455,7 +1465,10 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   feedbackClose: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   // Empty state
@@ -1464,9 +1477,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: SPACING.xxxl,
     paddingHorizontal: SPACING.xl,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.elevated,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
     gap: SPACING.sm,
   },
@@ -1475,7 +1488,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.ink,
-    marginTop: 4,
+    marginTop: SPACING.xs,
   },
   emptyDesc: {
     fontFamily: FONTS.body,
@@ -1486,12 +1499,12 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
 
-  // Script architectural card (single outer frame + left structural rail, zero box-in-box)
+  // Script architectural card (single hairline frame + left structural rail, zero box-in-box)
   scriptItem: {
     flexDirection: 'row',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
     overflow: 'hidden',
   },
@@ -1516,13 +1529,13 @@ const styles = StyleSheet.create({
   },
   scriptTitleWrap: {
     flex: 1,
-    gap: 3,
+    gap: SPACING.xs,
   },
   scriptTitleLine: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: SPACING.sm,
   },
   scriptName: {
     fontFamily: FONTS.display,
@@ -1546,11 +1559,11 @@ const styles = StyleSheet.create({
   iconActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.xs,
   },
   iconBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.hairline,
@@ -1571,17 +1584,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-    paddingTop: 2,
+    paddingTop: SPACING.xs,
   },
   secondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    minHeight: 36,
-    paddingHorizontal: 10,
+    gap: SPACING.xs,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
   },
   secondaryBtnText: {
@@ -1593,9 +1606,9 @@ const styles = StyleSheet.create({
   primaryActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 36,
-    paddingHorizontal: 12,
+    gap: SPACING.xs,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.klein,
     borderWidth: 1,
@@ -1610,12 +1623,11 @@ const styles = StyleSheet.create({
 
   // Inline delete confirmation (selective crimson #C81D2B)
   deleteConfirmBar: {
-    marginTop: 4,
+    marginTop: SPACING.xs,
     padding: SPACING.sm,
     borderRadius: RADII.xs,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: COLORS.crimson,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
     backgroundColor: COLORS.crimsonTint,
     gap: SPACING.sm,
   },
@@ -1631,11 +1643,11 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   deleteCancelBtn: {
-    minHeight: 32,
-    paddingHorizontal: 12,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.lineStrong,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1647,8 +1659,8 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   deleteConfirmBtn: {
-    minHeight: 32,
-    paddingHorizontal: 12,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.crimson,
     borderWidth: 1,
@@ -1665,7 +1677,7 @@ const styles = StyleSheet.create({
 
   // Expanded role shelf (flat hairline divider, zero nested frame)
   roleShelf: {
-    marginTop: 4,
+    marginTop: SPACING.xs,
     paddingTop: SPACING.sm,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
@@ -1673,16 +1685,18 @@ const styles = StyleSheet.create({
   },
   roleFilterRow: {
     flexDirection: 'row',
-    gap: 6,
-    paddingBottom: 2,
+    gap: SPACING.sm,
+    paddingBottom: SPACING.xs,
   },
   roleFilterBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.hairline,
     backgroundColor: COLORS.canvas,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   roleFilterBtnActive: {
     borderColor: COLORS.klein,
@@ -1708,12 +1722,12 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 4,
+    gap: SPACING.sm,
+    paddingVertical: SPACING.xs,
   },
   roleCellText: {
     flex: 1,
-    gap: 1,
+    gap: 2,
   },
   roleCellName: {
     fontFamily: FONTS.body,
@@ -1740,8 +1754,8 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   inlineGhostBtn: {
-    minHeight: 32,
-    paddingHorizontal: 8,
+    minHeight: 44,
+    paddingHorizontal: SPACING.sm,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1754,9 +1768,9 @@ const styles = StyleSheet.create({
   filePickBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    minHeight: 32,
-    paddingHorizontal: 10,
+    gap: SPACING.xs,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.klein,
@@ -1773,7 +1787,7 @@ const styles = StyleSheet.create({
     maxHeight: 240,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
     padding: SPACING.md,
     fontFamily: FONTS.mono,
@@ -1784,16 +1798,16 @@ const styles = StyleSheet.create({
   importStatusBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.kleinHairline,
+    borderLeftWidth: 2,
+    borderLeftColor: COLORS.klein,
     backgroundColor: COLORS.kleinTint,
   },
   importStatusBannerError: {
-    borderColor: COLORS.crimson,
+    borderLeftColor: COLORS.crimson,
     backgroundColor: COLORS.crimsonTint,
   },
   importStatusText: {
@@ -1810,16 +1824,16 @@ const styles = StyleSheet.create({
   parseErrorBox: {
     padding: SPACING.md,
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.crimson,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
     backgroundColor: COLORS.crimsonTint,
-    gap: 4,
+    gap: SPACING.xs,
   },
   parseErrorHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
+    gap: SPACING.sm,
+    marginBottom: SPACING.xs,
   },
   parseErrorTitle: {
     fontFamily: FONTS.body,
@@ -1838,7 +1852,7 @@ const styles = StyleSheet.create({
   parsePreviewBox: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
     padding: SPACING.md,
     gap: SPACING.sm,
@@ -1851,7 +1865,7 @@ const styles = StyleSheet.create({
   },
   parsePreviewTitleWrap: {
     flex: 1,
-    gap: 2,
+    gap: SPACING.xs,
   },
   parsePreviewName: {
     fontFamily: FONTS.display,
@@ -1879,7 +1893,7 @@ const styles = StyleSheet.create({
   },
   parseMetricDivider: {
     width: 1,
-    height: 26,
+    height: 24,
     backgroundColor: COLORS.hairline,
   },
   parseMetricValue: {
@@ -1897,7 +1911,7 @@ const styles = StyleSheet.create({
   factionBreakdownRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: SPACING.sm,
   },
   factionBreakdownTag: {
     fontFamily: FONTS.mono,
@@ -1909,14 +1923,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
-    paddingTop: 4,
+    gap: SPACING.sm,
+    paddingTop: SPACING.xs,
   },
   previewMedallionChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingRight: 4,
+    gap: SPACING.xs,
+    paddingRight: SPACING.xs,
   },
   previewMedallionName: {
     fontFamily: FONTS.body,
@@ -1931,10 +1945,10 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   warningList: {
-    paddingTop: 6,
+    paddingTop: SPACING.sm,
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
-    gap: 2,
+    gap: SPACING.xs,
   },
   warningText: {
     fontFamily: FONTS.body,
@@ -1945,13 +1959,13 @@ const styles = StyleSheet.create({
 
   // Editable Name
   nameFieldBlock: {
-    gap: 6,
+    gap: SPACING.sm,
   },
   nameInput: {
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.md,
     fontFamily: FONTS.body,

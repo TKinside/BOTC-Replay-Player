@@ -438,6 +438,11 @@ export async function renderMobileLongImage(
     marble: roleDiscMarbleImg,
   });
 
+  // Yield a frame before synchronous PNG encoding so loading UI paints smoothly.
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
   let dataUrl: string;
   try {
     dataUrl = canvas.toDataURL('image/png');

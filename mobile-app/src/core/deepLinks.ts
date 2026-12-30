@@ -62,8 +62,7 @@ function parseTargetFromRawQuery(rawQuery: string): MobileDeepLinkTarget | null 
     return null;
   }
 
-  let shareCandidate: string | null = null;
-  let handleCandidate: string | null = null;
+  let firstValidTarget: MobileDeepLinkTarget | null = null;
 
   for (const part of cleaned.split('&')) {
     if (!part) continue;
@@ -74,24 +73,24 @@ function parseTargetFromRawQuery(rawQuery: string): MobileDeepLinkTarget | null 
 
     if (key === 'share') {
       if (hasUnsafeRawChars(rawVal)) return null;
-      shareCandidate = rawVal;
+      if (firstValidTarget === null && rawVal.length > 0) {
+        const slug = validateSlug(rawVal);
+        if (slug) {
+          firstValidTarget = { kind: 'share', slug };
+        }
+      }
     } else if (key === 'handle') {
       if (hasUnsafeRawChars(rawVal)) return null;
-      handleCandidate = rawVal;
+      if (firstValidTarget === null && rawVal.length > 0) {
+        const handle = validateHandle(rawVal);
+        if (handle) {
+          firstValidTarget = { kind: 'profile', handle };
+        }
+      }
     }
   }
 
-  if (shareCandidate !== null) {
-    const slug = validateSlug(shareCandidate);
-    return slug ? { kind: 'share', slug } : null;
-  }
-
-  if (handleCandidate !== null) {
-    const handle = validateHandle(handleCandidate);
-    return handle ? { kind: 'profile', handle } : null;
-  }
-
-  return null;
+  return firstValidTarget;
 }
 
 function stripHash(input: string): string {
