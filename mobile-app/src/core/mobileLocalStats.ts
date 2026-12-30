@@ -117,14 +117,40 @@ function defaultAlignmentForFaction(
   return 'unknown';
 }
 
-function resolveAlignmentKind(
+interface EffectiveAlignmentInfo {
+  kind: 'good' | 'evil' | 'custom' | 'unknown';
+  label: string;
+}
+
+function extractCustomAlignmentName(alignment: string | undefined): string | undefined {
+  if (!alignment || !alignment.startsWith('custom:')) return undefined;
+  return alignment.slice('custom:'.length);
+}
+
+function normalizeCustomAlignmentLabelZh(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower === 'good' || lower === 'good team') return '善良阵营';
+  if (lower === 'evil' || lower === 'evil team') return '邪恶阵营';
+  return trimmed.endsWith('阵营') ? trimmed : `${trimmed}阵营`;
+}
+
+function resolveEffectiveAlignmentInfo(
   alignment: string | undefined,
   trueRole: RoleDef | undefined,
-): 'good' | 'evil' | 'custom' | 'unknown' {
-  if (alignment === 'good') return 'good';
-  if (alignment === 'evil') return 'evil';
-  if (alignment && alignment.trim().length > 0) return 'custom';
-  return defaultAlignmentForFaction(trueRole?.faction);
+): EffectiveAlignmentInfo {
+  if (alignment === 'good') return { kind: 'good', label: '善良阵营' };
+  if (alignment === 'evil') return { kind: 'evil', label: '邪恶阵营' };
+  if (alignment) {
+    const customRaw = extractCustomAlignmentName(alignment) ?? '';
+    const label = normalizeCustomAlignmentLabelZh(customRaw);
+    if (label) return { kind: 'custom', label };
+  }
+  const fallback = defaultAlignmentForFaction(trueRole?.faction);
+  if (fallback === 'good') return { kind: 'good', label: '善良阵营' };
+  if (fallback === 'evil') return { kind: 'evil', label: '邪恶阵营' };
+  return { kind: 'unknown', label: '未知' };
 }
 
 function normalizeNameKey(name: string): string {
@@ -161,7 +187,9 @@ function hasRoleOrAlignmentChangeEvent(match: Match): boolean {
     }
     if (
       ev.text &&
-      /转变|变成|转为|改为|成为|交换角色|变为/.test(ev.text)
+      /现在是|转变|变成|变回|转为|改为|改成|成为|交换角色|变为|阵营|is now|became|turned/i.test(
+        ev.text,
+      )
     ) {
       return true;
     }
@@ -263,10 +291,16 @@ export async function aggregateLocalMatchStatsAsync(
 
         let outcomeKind: 'good' | 'evil' | 'draw' | 'ended' | 'custom' | 'ongoing' =
           'ongoing';
+        let outcomeCustomLabel = '';
         if (!outcome) {
           ongoingMatches += 1;
         } else {
           outcomeKind = outcome.kind;
+          if (outcome.kind === 'custom') {
+            outcomeCustomLabel = normalizeCustomAlignmentLabelZh(
+              outcome.customLabel ?? outcome.note ?? '',
+            );
+          }
           if (outcome.kind === 'good') {
             goodWins += 1;
             scriptAcc.goodWins += 1;
@@ -289,7 +323,8 @@ export async function aggregateLocalMatchStatsAsync(
           roleById.set(r.id, r);
         }
 
-        const needsTimeline = hasRoleOrAlignmentChangeEvent(match);
+        const needsTimeline =
+          outcomeKind === 'custom' || hasRoleOrAlignmentChangeEvent(match);
         const timeline = needsTimeline ? derivePlayerTimeline(match) : null;
         const initialById = timeline
           ? new Map(timeline.initialPlayers.map((p) => [p.id, p]))
@@ -312,7 +347,7 @@ export async function aggregateLocalMatchStatsAsync(
             latestSeat === initialSeat
               ? initialRole
               : resolveSeatRoles(latestSeat, roleById, 'zh-CN').trueRole;
-          const alignmentKind = resolveAlignmentKind(
+          const alignmentInfo = resolveEffectiveAlignmentInfo(
             (latestSeat as { alignment?: string }).alignment,
             latestRole,
           );
@@ -322,20 +357,26 @@ export async function aggregateLocalMatchStatsAsync(
             result = 'draw';
           } else if (outcomeKind === 'good') {
             result =
-              alignmentKind === 'unknown'
+              alignmentInfo.kind === 'unknown'
                 ? 'ongoing'
-                : alignmentKind === 'good'
+                : alignmentInfo.kind === 'good'
                   ? 'win'
                   : 'loss';
           } else if (outcomeKind === 'evil') {
             result =
-              alignmentKind === 'unknown'
+              alignmentInfo.kind === 'unknown'
                 ? 'ongoing'
-                : alignmentKind === 'evil'
+                : alignmentInfo.kind === 'evil'
                   ? 'win'
                   : 'loss';
           } else if (outcomeKind === 'custom') {
-            result = alignmentKind === 'unknown' ? 'ongoing' : 'loss';
+            result =
+              alignmentInfo.kind === 'unknown'
+                ? 'ongoing'
+                : alignmentInfo.kind === 'custom' &&
+                    alignmentInfo.label === outcomeCustomLabel
+                  ? 'win'
+                  : 'loss';
           }
 
           const groupKey = buildRoleGroupKey(initialRole);

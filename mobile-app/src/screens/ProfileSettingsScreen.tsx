@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Linking,
   Modal,
@@ -55,9 +55,9 @@ import {
 } from '../storage/authSyncStore';
 import { mobileMatchStore } from '../storage/matchStore';
 import {
-  buildMobileBackupBundle,
+  buildMobileBackupBundleAsync,
   exportBackupJson,
-  parseMobileBackupBundle,
+  parseMobileBackupBundleAsync,
 } from '../storage/mobileBackup';
 import {
   checkAndFetchOtaUpdate,
@@ -75,6 +75,27 @@ import {
 const APP_VERSION_LABEL = 'v1.0.0';
 const APP_VERSION_CODE = 1;
 const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{2,23}$/;
+const BACKUP_IO_YIELD_CHUNK = 4;
+
+function yieldUiFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      const timer = setTimeout(done, 16);
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        done();
+      });
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
 
 type AuthFormMode = 'login' | 'register';
 
@@ -245,9 +266,25 @@ export function ProfileSettingsScreen({
   const displayNameInputRef = useRef<TextInput | null>(null);
   const inviteCodeInputRef = useRef<TextInput | null>(null);
 
+  // Lifecycle & double-tap guards
+  const mountedRef = useRef<boolean>(true);
+  const authSubmittingRef = useRef<boolean>(false);
+  const exportingRef = useRef<boolean>(false);
+  const restoringRef = useRef<boolean>(false);
+  const parsingRestoreRef = useRef<boolean>(false);
+  const loggingOutRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   // Cloud sync & pull-to-refresh state
   const [syncActionError, setSyncActionError] = useState<string | null>(null);
   const [pullRefreshing, setPullRefreshing] = useState<boolean>(false);
+  const [loggingOut, setLoggingOut] = useState<boolean>(false);
 
   // Destructive confirmation dialog state
   const [pendingConfirm, setPendingConfirm] =
@@ -286,7 +323,7 @@ export function ProfileSettingsScreen({
   };
 
   const handleAuthSubmit = async () => {
-    if (authSubmitting) return;
+    if (authSubmitting || authSubmittingRef.current) return;
     const trimmedIdentifier = identifier.trim();
     if (!trimmedIdentifier) {
       setAuthActionError(
@@ -322,6 +359,7 @@ export function ProfileSettingsScreen({
     }
 
     triggerHaptic('light');
+    authSubmittingRef.current = true;
     setAuthSubmitting(true);
     setAuthActionError(null);
     setSyncActionError(null);
@@ -337,10 +375,12 @@ export function ProfileSettingsScreen({
           inviteCode: inviteCode.trim() || undefined,
         });
       }
+      if (!mountedRef.current) return;
       setPassword('');
       setShowPassword(false);
       triggerHaptic('success');
     } catch (err) {
+      if (!mountedRef.current) return;
       triggerHaptic('warning');
       setAuthActionError(
         err instanceof Error
@@ -350,7 +390,10 @@ export function ProfileSettingsScreen({
             : '注册失败，请检查填写内容',
       );
     } finally {
-      setAuthSubmitting(false);
+      authSubmittingRef.current = false;
+      if (mountedRef.current) {
+        setAuthSubmitting(false);
+      }
     }
   };
 
@@ -361,6 +404,7 @@ export function ProfileSettingsScreen({
     try {
       await authSyncStore.syncNow(mobileMatchStore);
     } catch (err) {
+      if (!mountedRef.current) return;
       triggerHaptic('warning');
       setSyncActionError(
         err instanceof Error ? err.message : '云端同步失败，请稍后重试',
@@ -380,44 +424,72 @@ export function ProfileSettingsScreen({
         await authSync.initialize();
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       setSyncActionError(
         err instanceof Error ? err.message : '刷新同步状态失败，请稍后重试',
       );
     } finally {
-      setPullRefreshing(false);
+      if (mountedRef.current) {
+        setPullRefreshing(false);
+      }
     }
   };
 
   const handleRequestLogout = () => {
+    if (loggingOut || loggingOutRef.current) return;
     triggerHaptic('warning');
     setPendingConfirm({ kind: 'logout' });
   };
 
   const executeLogout = async () => {
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
+    setLoggingOut(true);
     setPendingConfirm(null);
     setSyncActionError(null);
     setAuthActionError(null);
-    await authSync.logout();
+    try {
+      await authSync.logout();
+    } finally {
+      loggingOutRef.current = false;
+      if (mountedRef.current) {
+        setLoggingOut(false);
+      }
+    }
   };
 
   const handleExportBackup = async () => {
-    if (exportingBackup) return;
+    if (exportingBackup || exportingRef.current) return;
     triggerHaptic('selection');
+    exportingRef.current = true;
     setExportingBackup(true);
     setBackupNotice(null);
     try {
       const summaries = await mobileMatchStore.ensureSeeded();
+      if (!mountedRef.current) return;
       const loadedMatches: Match[] = [];
-      for (const summary of summaries) {
-        const full = await mobileMatchStore.getMatch(summary.id);
+      for (let i = 0; i < summaries.length; i += 1) {
+        const summary = summaries[i]!;
+        const full = await mobileMatchStore.readMatchTransient(summary.id);
+        if (!mountedRef.current) return;
         if (full) {
           loadedMatches.push(full);
         }
+        if ((i + 1) % BACKUP_IO_YIELD_CHUNK === 0 && i + 1 < summaries.length) {
+          await yieldUiFrame();
+          if (!mountedRef.current) return;
+        }
       }
       const scripts = await mobileMatchStore.listCustomScripts();
-      const bundleText = buildMobileBackupBundle(loadedMatches, scripts);
+      if (!mountedRef.current) return;
+      const bundleText = await buildMobileBackupBundleAsync(
+        loadedMatches,
+        scripts,
+      );
+      if (!mountedRef.current) return;
       const filename = buildBackupFilename();
       const result = await exportBackupJson(filename, bundleText);
+      if (!mountedRef.current) return;
       if (result.ok) {
         triggerHaptic('success');
         setBackupNotice({
@@ -432,60 +504,109 @@ export function ProfileSettingsScreen({
         });
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       triggerHaptic('warning');
       setBackupNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : '导出本地备份失败',
       });
     } finally {
-      setExportingBackup(false);
+      exportingRef.current = false;
+      if (mountedRef.current) {
+        setExportingBackup(false);
+      }
     }
   };
 
   const handlePickRestoreFile = async () => {
     triggerHaptic('selection');
     const content = await pickBackupFileOnWeb();
+    if (!mountedRef.current) return;
     if (content !== null) {
       setRestoreBackupText(content);
       setBackupNotice(null);
     }
   };
 
-  const handleRequestRestoreBackup = () => {
-    if (restoringBackup) return;
-    const parsed = parseMobileBackupBundle(restoreBackupText);
-    if (!parsed.ok) {
-      triggerHaptic('warning');
-      setBackupNotice({
-        kind: 'error',
-        text: parsed.error.replace(/JSON/gi, '手札备份'),
-      });
+  const handleRequestRestoreBackup = async () => {
+    if (restoringBackup || restoringRef.current || parsingRestoreRef.current) {
       return;
     }
-    triggerHaptic('selection');
-    setBackupNotice(null);
-    setPendingConfirm({
-      kind: 'restore',
-      matches: parsed.matches,
-      customScripts: parsed.customScripts,
-    });
+    parsingRestoreRef.current = true;
+    try {
+      const parsed = await parseMobileBackupBundleAsync(restoreBackupText);
+      if (!mountedRef.current) return;
+      if (!parsed.ok) {
+        triggerHaptic('warning');
+        setBackupNotice({
+          kind: 'error',
+          text: parsed.error.replace(/JSON/gi, '手札备份'),
+        });
+        return;
+      }
+      triggerHaptic('selection');
+      setBackupNotice(null);
+      setPendingConfirm({
+        kind: 'restore',
+        matches: parsed.matches,
+        customScripts: parsed.customScripts,
+      });
+    } finally {
+      parsingRestoreRef.current = false;
+    }
   };
 
   const executeRestoreBackup = async (
     matches: Match[],
     customScripts: SavedCustomScript[],
   ) => {
+    if (restoringRef.current) return;
+    restoringRef.current = true;
     setPendingConfirm(null);
     setRestoringBackup(true);
     setBackupNotice(null);
+
+    let prevScriptsById: Map<string, SavedCustomScript> | null = null;
+    let scriptsWritten = false;
     try {
       await mobileMatchStore.ensureSeeded();
-      for (const script of customScripts) {
-        await mobileMatchStore.saveCustomScript(script);
+      if (customScripts.length > 0) {
+        const existingScripts = await mobileMatchStore.listCustomScripts();
+        prevScriptsById = new Map(existingScripts.map((s) => [s.id, s]));
+        if (typeof mobileMatchStore.saveCustomScriptsBatch === 'function') {
+          await mobileMatchStore.saveCustomScriptsBatch(customScripts);
+        } else {
+          for (let i = 0; i < customScripts.length; i += 1) {
+            await mobileMatchStore.saveCustomScript(customScripts[i]!);
+            if (
+              (i + 1) % BACKUP_IO_YIELD_CHUNK === 0 &&
+              i + 1 < customScripts.length
+            ) {
+              await yieldUiFrame();
+            }
+          }
+        }
+        scriptsWritten = true;
+        await yieldUiFrame();
       }
-      for (const match of matches) {
-        await mobileMatchStore.saveMatch(match);
+
+      if (matches.length > 0) {
+        if (typeof mobileMatchStore.saveMatchesBatch === 'function') {
+          await mobileMatchStore.saveMatchesBatch(matches);
+        } else {
+          for (let i = 0; i < matches.length; i += 1) {
+            await mobileMatchStore.saveMatch(matches[i]!);
+            if (
+              (i + 1) % BACKUP_IO_YIELD_CHUNK === 0 &&
+              i + 1 < matches.length
+            ) {
+              await yieldUiFrame();
+            }
+          }
+        }
       }
+
+      if (!mountedRef.current) return;
       setRestoreBackupText('');
       setRestorePanelOpen(false);
       triggerHaptic('success');
@@ -495,13 +616,55 @@ export function ProfileSettingsScreen({
       });
       onBackupRestored?.();
     } catch (err) {
+      let rolledBack = false;
+      if (scriptsWritten && prevScriptsById) {
+        try {
+          const restoreOverwritten: SavedCustomScript[] = [];
+          const removeAddedIds: string[] = [];
+          for (const script of customScripts) {
+            const prev = prevScriptsById.get(script.id);
+            if (prev) {
+              restoreOverwritten.push(prev);
+            } else {
+              removeAddedIds.push(script.id);
+            }
+          }
+          if (restoreOverwritten.length > 0) {
+            if (typeof mobileMatchStore.saveCustomScriptsBatch === 'function') {
+              await mobileMatchStore.saveCustomScriptsBatch(restoreOverwritten);
+            } else {
+              for (const prev of restoreOverwritten) {
+                await mobileMatchStore.saveCustomScript(prev);
+              }
+            }
+          }
+          for (const id of removeAddedIds) {
+            await mobileMatchStore.deleteCustomScript(id);
+          }
+          rolledBack = true;
+        } catch {
+          rolledBack = false;
+        }
+      }
+      if (!mountedRef.current) return;
       triggerHaptic('warning');
+      const detail =
+        err instanceof Error && err.message.trim().length > 0
+          ? err.message.trim()
+          : '写回本地备份失败';
       setBackupNotice({
         kind: 'error',
-        text: err instanceof Error ? err.message : '写回本地备份失败',
+        text: scriptsWritten
+          ? rolledBack
+            ? `写回本地备份失败，已回滚本次剧本变更：${detail}`
+            : `写回本地备份中断，部分剧本可能已写入，请重新恢复或检查存储空间：${detail}`
+          : detail,
       });
     } finally {
-      setRestoringBackup(false);
+      restoringRef.current = false;
+      if (mountedRef.current) {
+        setRestoringBackup(false);
+      }
     }
   };
 
@@ -513,6 +676,7 @@ export function ProfileSettingsScreen({
       const release = await authSyncStore.checkAppUpdate({
         currentVersionCode: APP_VERSION_CODE,
       });
+      if (!mountedRef.current) return;
       if (!release) {
         setUpdateCheckResult({
           checked: true,
@@ -529,7 +693,9 @@ export function ProfileSettingsScreen({
         });
       }
     } finally {
-      setCheckingUpdate(false);
+      if (mountedRef.current) {
+        setCheckingUpdate(false);
+      }
     }
   };
 
@@ -540,8 +706,10 @@ export function ProfileSettingsScreen({
     setOtaReloadError(null);
     try {
       const res = await checkAndFetchOtaUpdate();
+      if (!mountedRef.current) return;
       setOtaResult(res);
     } catch (err) {
+      if (!mountedRef.current) return;
       setOtaResult({
         supported: false,
         available: false,
@@ -552,7 +720,9 @@ export function ProfileSettingsScreen({
             : '检查应用内更新失败，请稍后重试。',
       });
     } finally {
-      setCheckingOta(false);
+      if (mountedRef.current) {
+        setCheckingOta(false);
+      }
     }
   };
 
@@ -564,6 +734,7 @@ export function ProfileSettingsScreen({
     try {
       await reloadOtaUpdate();
     } catch (err) {
+      if (!mountedRef.current) return;
       triggerHaptic('warning');
       setOtaReloadError(
         err instanceof Error && err.message.trim().length > 0
@@ -571,7 +742,9 @@ export function ProfileSettingsScreen({
           : '重启应用失败，请手动关闭后重新打开。',
       );
     } finally {
-      setReloadingOta(false);
+      if (mountedRef.current) {
+        setReloadingOta(false);
+      }
     }
   };
 
@@ -813,10 +986,10 @@ export function ProfileSettingsScreen({
                   />
                   <GhostActionButton
                     testID="auth-logout-btn"
-                    label="退出登录"
+                    label={loggingOut ? '正在退出…' : '退出登录'}
                     tone="crimson"
                     size="sm"
-                    disabled={authSync.loading}
+                    disabled={authSync.loading || loggingOut}
                     icon={
                       <LogOut
                         size={16}
@@ -1259,7 +1432,7 @@ export function ProfileSettingsScreen({
                     variant="klein"
                     size="sm"
                     disabled={restoringBackup || !restoreBackupText.trim()}
-                    onPress={handleRequestRestoreBackup}
+                    onPress={() => void handleRequestRestoreBackup()}
                     style={styles.restoreSubmitBtn}
                   />
                 </View>
@@ -1553,6 +1726,7 @@ export function ProfileSettingsScreen({
                   pendingConfirm?.kind === 'logout' ? 'danger' : 'klein'
                 }
                 size="sm"
+                disabled={loggingOut || restoringBackup}
                 onPress={() => {
                   if (pendingConfirm?.kind === 'logout') {
                     void executeLogout();

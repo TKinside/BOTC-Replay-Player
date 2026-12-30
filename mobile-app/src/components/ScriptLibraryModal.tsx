@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -246,11 +246,11 @@ function ExpandedRoleShelf({ roles, testIDPrefix }: RoleShelfProps) {
       ) : null}
 
       <View style={styles.roleGrid}>
-        {visibleRoles.map((role) => {
+        {visibleRoles.map((role, idx) => {
           const localizedName = localizeRoleName(role, 'zh-CN');
           const factionColor = getFactionColor(role.faction);
           return (
-            <View key={role.id} style={styles.roleCell}>
+            <View key={`${role.id}-${idx}`} style={styles.roleCell}>
               <RoleMedallion
                 roleName={localizedName}
                 faction={role.faction}
@@ -284,7 +284,10 @@ function ScriptLibraryModalContent({
   onScriptsChanged,
   initialTab = 'custom',
   testID = 'script-library-modal',
-}: Omit<ScriptLibraryModalProps, 'visible'>) {
+  requestCloseRef,
+}: Omit<ScriptLibraryModalProps, 'visible'> & {
+  requestCloseRef: React.MutableRefObject<() => void>;
+}) {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<ScriptLibraryTab>(initialTab);
 
@@ -315,6 +318,70 @@ function ScriptLibraryModalContent({
     tone: 'ok' | 'error' | 'info';
     text: string;
   } | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
+
+  const submittingRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
+  const opTokenRef = useRef<number>(0);
+  const activeReaderRef = useRef<FileReader | null>(null);
+
+  const abortActiveFileReader = useCallback(() => {
+    const reader = activeReaderRef.current;
+    activeReaderRef.current = null;
+    if (reader) {
+      try {
+        reader.abort();
+      } catch {
+        // Ignore secondary FileReader abort errors
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      opTokenRef.current += 1;
+      submittingRef.current = false;
+      abortActiveFileReader();
+    };
+  }, [abortActiveFileReader]);
+
+  const isBusy = savingImport || busyActionId !== null;
+  const isDirty =
+    jsonText.trim().length > 0 ||
+    (scriptNameEdited && scriptNameDraft.trim().length > 0);
+
+  const forceClose = useCallback(() => {
+    opTokenRef.current += 1;
+    mountedRef.current = false;
+    submittingRef.current = false;
+    abortActiveFileReader();
+    onClose();
+  }, [abortActiveFileReader, onClose]);
+
+  const handleRequestClose = useCallback(() => {
+    if (isBusy || submittingRef.current) {
+      triggerHaptic('warning');
+      return;
+    }
+    if (isDirty) {
+      triggerHaptic('selection');
+      setShowDiscardConfirm(true);
+      return;
+    }
+    triggerHaptic('selection');
+    forceClose();
+  }, [forceClose, isBusy, isDirty]);
+
+  const handleBusyCancel = useCallback(() => {
+    triggerHaptic('warning');
+    forceClose();
+  }, [forceClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = handleRequestClose;
+  }, [handleRequestClose, requestCloseRef]);
 
   const officialEditions = useMemo(
     () => officialRoleLibrary.listEditions('zh-CN'),
@@ -385,6 +452,7 @@ function ScriptLibraryModalContent({
   const handleJsonChange = (next: string) => {
     setJsonText(next);
     setImportFeedback(null);
+    setShowDiscardConfirm(false);
     if (!next.trim()) {
       setScriptNameDraft('');
       setScriptNameEdited(false);
@@ -437,21 +505,41 @@ function ScriptLibraryModalContent({
     input.addEventListener('cancel', cleanup);
     input.addEventListener('change', () => {
       const file = input.files?.[0];
-      if (!file) {
+      if (!file || !mountedRef.current) {
         cleanup();
         return;
       }
+      abortActiveFileReader();
       const reader = new FileReader();
+      activeReaderRef.current = reader;
       reader.onload = () => {
+        const isCurrent =
+          mountedRef.current && activeReaderRef.current === reader;
+        if (activeReaderRef.current === reader) {
+          activeReaderRef.current = null;
+        }
+        cleanup();
+        if (!isCurrent) return;
         const content = typeof reader.result === 'string' ? reader.result : '';
         applyJsonTextFromFile(content, file.name);
-        cleanup();
       };
       reader.onerror = () => {
+        const isCurrent =
+          mountedRef.current && activeReaderRef.current === reader;
+        if (activeReaderRef.current === reader) {
+          activeReaderRef.current = null;
+        }
+        cleanup();
+        if (!isCurrent) return;
         setImportFeedback({
           tone: 'error',
           text: '读取 JSON 文件失败，请检查文件或改用粘贴导入。',
         });
+      };
+      reader.onabort = () => {
+        if (activeReaderRef.current === reader) {
+          activeReaderRef.current = null;
+        }
         cleanup();
       };
       reader.readAsText(file, 'utf-8');
@@ -462,8 +550,13 @@ function ScriptLibraryModalContent({
   };
 
   const handleSaveImportedScript = async () => {
-    if (!parseOutcome || !parseOutcome.ok || savingImport) return;
+    if (!parseOutcome || !parseOutcome.ok || savingImport || submittingRef.current) {
+      return;
+    }
+    submittingRef.current = true;
+    const token = ++opTokenRef.current;
     setSavingImport(true);
+    setShowDiscardConfirm(false);
     setImportFeedback(null);
 
     try {
@@ -497,6 +590,7 @@ function ScriptLibraryModalContent({
       };
 
       await store.saveCustomScript(savedRecord);
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       setLocalDeletedIds((prev) => prev.filter((item) => item !== stableId));
       setLocalUpserts((prev) => ({ ...prev, [stableId]: savedRecord }));
       onScriptsChanged?.();
@@ -507,17 +601,24 @@ function ScriptLibraryModalContent({
       setCustomTabFeedback(`已保存「${resolvedName}」至自定义剧本库`);
       setActiveTab('custom');
     } catch (err) {
-      setImportFeedback({
-        tone: 'error',
-        text: err instanceof Error ? err.message : '保存剧本失败，请重试。',
-      });
+      if (mountedRef.current && opTokenRef.current === token) {
+        setImportFeedback({
+          tone: 'error',
+          text: err instanceof Error ? err.message : '保存剧本失败，请重试。',
+        });
+      }
     } finally {
-      setSavingImport(false);
+      submittingRef.current = false;
+      if (mountedRef.current && opTokenRef.current === token) {
+        setSavingImport(false);
+      }
     }
   };
 
   const handleTogglePin = async (script: SavedCustomScript) => {
-    if (busyActionId) return;
+    if (busyActionId || submittingRef.current) return;
+    submittingRef.current = true;
+    const token = ++opTokenRef.current;
     setBusyActionId(script.id);
     try {
       const updated: SavedCustomScript = {
@@ -526,23 +627,32 @@ function ScriptLibraryModalContent({
         updatedAt: new Date().toISOString(),
       };
       await store.saveCustomScript(updated);
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       triggerHaptic('selection');
       setLocalUpserts((prev) => ({ ...prev, [updated.id]: updated }));
       onScriptsChanged?.();
     } catch (err) {
-      setCustomTabFeedback(
-        err instanceof Error ? err.message : '更新置顶状态失败，请重试。',
-      );
+      if (mountedRef.current && opTokenRef.current === token) {
+        setCustomTabFeedback(
+          err instanceof Error ? err.message : '更新置顶状态失败，请重试。',
+        );
+      }
     } finally {
-      setBusyActionId(null);
+      submittingRef.current = false;
+      if (mountedRef.current && opTokenRef.current === token) {
+        setBusyActionId(null);
+      }
     }
   };
 
   const handleConfirmDelete = async (script: SavedCustomScript) => {
-    if (busyActionId) return;
+    if (busyActionId || submittingRef.current) return;
+    submittingRef.current = true;
+    const token = ++opTokenRef.current;
     setBusyActionId(script.id);
     try {
       await store.deleteCustomScript(script.id);
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       triggerHaptic('warning');
       setLocalDeletedIds((prev) =>
         prev.includes(script.id) ? prev : [...prev, script.id],
@@ -557,11 +667,16 @@ function ScriptLibraryModalContent({
       setCustomTabFeedback(`已删除「${script.name}」`);
       onScriptsChanged?.();
     } catch (err) {
-      setCustomTabFeedback(
-        err instanceof Error ? err.message : '删除剧本失败，请重试。',
-      );
+      if (mountedRef.current && opTokenRef.current === token) {
+        setCustomTabFeedback(
+          err instanceof Error ? err.message : '删除剧本失败，请重试。',
+        );
+      }
     } finally {
-      setBusyActionId(null);
+      submittingRef.current = false;
+      if (mountedRef.current && opTokenRef.current === token) {
+        setBusyActionId(null);
+      }
     }
   };
 
@@ -588,8 +703,15 @@ function ScriptLibraryModalContent({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+      }
       style={styles.backdrop}
     >
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={handleRequestClose}
+      />
       <View
         testID={testID}
         style={[
@@ -610,7 +732,7 @@ function ScriptLibraryModalContent({
             testID="script-library-close"
             accessibilityRole="button"
             accessibilityLabel="关闭剧本库"
-            onPress={onClose}
+            onPress={handleRequestClose}
             style={({ pressed }) => [
               styles.closeButton,
               pressed ? styles.pressed : null,
@@ -619,6 +741,56 @@ function ScriptLibraryModalContent({
             <X size={18} strokeWidth={1.6} color={COLORS.ink} />
           </Pressable>
         </View>
+
+        {isBusy ? (
+          <View testID="modal-busy-bar" style={styles.busyBar}>
+            <Text style={styles.busyBarText}>
+              {savingImport ? '正在保存自定义剧本…' : '正在更新剧本库数据…'}
+            </Text>
+            <Pressable
+              testID="modal-busy-cancel-btn"
+              accessibilityRole="button"
+              accessibilityLabel="取消操作并关闭"
+              onPress={handleBusyCancel}
+              style={({ pressed }) => [
+                styles.busyCancelBtn,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text style={styles.busyCancelBtnText}>取消操作</Text>
+            </Pressable>
+          </View>
+        ) : showDiscardConfirm && isDirty ? (
+          <View testID="modal-discard-confirm" style={styles.discardBar}>
+            <Text style={styles.discardBarText}>
+              有未保存的导入剧本内容，确定放弃并关闭？
+            </Text>
+            <View style={styles.discardActions}>
+              <Pressable
+                testID="modal-discard-keep-btn"
+                accessibilityRole="button"
+                onPress={() => setShowDiscardConfirm(false)}
+                style={({ pressed }) => [
+                  styles.discardKeepBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.discardKeepText}>继续编辑</Text>
+              </Pressable>
+              <Pressable
+                testID="modal-discard-confirm-btn"
+                accessibilityRole="button"
+                onPress={forceClose}
+                style={({ pressed }) => [
+                  styles.discardConfirmBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.discardConfirmText}>放弃关闭</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         {/* Three-Tab Sharp Architectural Entablature Switcher */}
         <View style={styles.tabBar} accessibilityRole="tablist">
@@ -1223,9 +1395,9 @@ function ScriptLibraryModalContent({
                   <View style={styles.previewMedallionRow}>
                     {sortRolesByFaction(parseOutcome.snapshot.roles)
                       .slice(0, 8)
-                      .map((role) => (
+                      .map((role, idx) => (
                         <View
-                          key={role.id}
+                          key={`${role.id}-${idx}`}
                           style={styles.previewMedallionChip}
                         >
                           <RoleMedallion
@@ -1317,13 +1489,20 @@ export function ScriptLibraryModal({
   initialTab = 'custom',
   testID = 'script-library-modal',
 }: ScriptLibraryModalProps) {
+  const requestCloseRef = useRef<() => void>(onClose);
+  useEffect(() => {
+    if (!visible) {
+      requestCloseRef.current = onClose;
+    }
+  }, [onClose, visible]);
+
   return (
     <Modal
       visible={visible}
       transparent
       statusBarTranslucent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={() => requestCloseRef.current()}
     >
       {visible ? (
         <ScriptLibraryModalContent
@@ -1334,6 +1513,7 @@ export function ScriptLibraryModal({
           onScriptsChanged={onScriptsChanged}
           initialTab={initialTab}
           testID={testID}
+          requestCloseRef={requestCloseRef}
         />
       ) : null}
     </Modal>
@@ -1971,6 +2151,93 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 14,
     color: COLORS.ink,
+  },
+  busyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.kleinTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.klein,
+  },
+  busyBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  busyCancelBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.crimson,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  busyCancelBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.crimson,
+  },
+  discardBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.crimsonTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.crimson,
+  },
+  discardBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  discardKeepBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardKeepText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardConfirmBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardConfirmText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   pressed: {
     opacity: 0.78,

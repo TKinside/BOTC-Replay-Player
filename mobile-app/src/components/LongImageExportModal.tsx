@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -82,7 +82,10 @@ function LongImageExportModalContent({
   match,
   onClose,
   initialTheme = 'gothic-tarot',
-}: Omit<LongImageExportModalProps, 'visible'>) {
+  requestCloseRef,
+}: Omit<LongImageExportModalProps, 'visible'> & {
+  requestCloseRef: React.MutableRefObject<() => void>;
+}) {
   const insets = useSafeAreaInsets();
   const [theme, setTheme] = useState<MobileLongImageTheme>(initialTheme);
   const [showBluffs, setShowBluffs] = useState(true);
@@ -107,6 +110,19 @@ function LongImageExportModalContent({
     tone: 'ok' | 'warn';
     text: string;
   } | null>(null);
+
+  const submittingRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
+  const opTokenRef = useRef<number>(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      opTokenRef.current += 1;
+      submittingRef.current = false;
+    };
+  }, []);
 
   const options = useMemo<MobileLongImageOptions>(
     () => ({
@@ -139,12 +155,41 @@ function LongImageExportModalContent({
 
   const renderKey = `${match.id}|${match.updatedAt}|${match.events.length}|${theme}|${showBluffs ? 1 : 0}|${showAwards ? 1 : 0}|${maskPlayerNames ? 1 : 0}|${retryToken}`;
   const isRendering = renderState.key !== renderKey;
+  const isBusy = isRendering || actionBusy !== null;
+
+  const forceClose = useCallback(() => {
+    opTokenRef.current += 1;
+    mountedRef.current = false;
+    submittingRef.current = false;
+    onClose();
+  }, [onClose]);
+
+  const handleRequestClose = useCallback(() => {
+    if (isBusy || submittingRef.current) {
+      triggerHaptic('warning');
+      return;
+    }
+    triggerHaptic('selection');
+    forceClose();
+  }, [forceClose, isBusy]);
+
+  const handleBusyCancel = useCallback(() => {
+    triggerHaptic('warning');
+    forceClose();
+  }, [forceClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = handleRequestClose;
+  }, [handleRequestClose, requestCloseRef]);
 
   useEffect(() => {
     let cancelled = false;
+    const token = opTokenRef.current;
     void renderMobileLongImage(match, options)
       .then((rendered) => {
-        if (cancelled) return;
+        if (cancelled || !mountedRef.current || opTokenRef.current !== token) {
+          return;
+        }
         setRenderState({
           key: renderKey,
           theme,
@@ -153,7 +198,9 @@ function LongImageExportModalContent({
         });
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (cancelled || !mountedRef.current || opTokenRef.current !== token) {
+          return;
+        }
         const msg =
           err instanceof Error && err.message
             ? err.message
@@ -193,7 +240,17 @@ function LongImageExportModalContent({
   );
 
   const handleSave = useCallback(async () => {
-    if (!activeImage || activeError || isRendering || actionBusy) return;
+    if (
+      !activeImage ||
+      activeError ||
+      isRendering ||
+      actionBusy ||
+      submittingRef.current
+    ) {
+      return;
+    }
+    submittingRef.current = true;
+    const token = ++opTokenRef.current;
     setActionBusy('save');
     setStatusFeedback(null);
     try {
@@ -201,12 +258,14 @@ function LongImageExportModalContent({
         activeImage,
         `${exportBaseTitle}.png`,
       );
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       triggerHaptic(result.saved ? 'success' : 'warning');
       setStatusFeedback({
         tone: result.saved ? 'ok' : 'warn',
         text: result.message,
       });
     } catch (err: unknown) {
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       triggerHaptic('warning');
       const msg =
         err instanceof Error && err.message
@@ -214,22 +273,37 @@ function LongImageExportModalContent({
           : '保存长图失败，请稍后重试。';
       setStatusFeedback({ tone: 'warn', text: msg });
     } finally {
-      setActionBusy(null);
+      submittingRef.current = false;
+      if (mountedRef.current && opTokenRef.current === token) {
+        setActionBusy(null);
+      }
     }
   }, [actionBusy, activeError, activeImage, exportBaseTitle, isRendering]);
 
   const handleShare = useCallback(async () => {
-    if (!activeImage || activeError || isRendering || actionBusy) return;
+    if (
+      !activeImage ||
+      activeError ||
+      isRendering ||
+      actionBusy ||
+      submittingRef.current
+    ) {
+      return;
+    }
+    submittingRef.current = true;
+    const token = ++opTokenRef.current;
     setActionBusy('share');
     setStatusFeedback(null);
     try {
       const result = await shareLongImage(activeImage, exportBaseTitle);
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       triggerHaptic(result.shared ? 'success' : 'warning');
       setStatusFeedback({
         tone: result.shared ? 'ok' : 'warn',
         text: result.message,
       });
     } catch (err: unknown) {
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       triggerHaptic('warning');
       const msg =
         err instanceof Error && err.message
@@ -237,7 +311,10 @@ function LongImageExportModalContent({
           : '调起分享失败，请稍后重试。';
       setStatusFeedback({ tone: 'warn', text: msg });
     } finally {
-      setActionBusy(null);
+      submittingRef.current = false;
+      if (mountedRef.current && opTokenRef.current === token) {
+        setActionBusy(null);
+      }
     }
   }, [actionBusy, activeError, activeImage, exportBaseTitle, isRendering]);
 
@@ -323,10 +400,7 @@ function LongImageExportModalContent({
           testID="export-close-btn"
           accessibilityRole="button"
           accessibilityLabel="关闭导出弹窗"
-          onPress={() => {
-            triggerHaptic('selection');
-            onClose();
-          }}
+          onPress={handleRequestClose}
           style={({ pressed }) => [
             styles.closeBtn,
             pressed ? styles.pressed : null,
@@ -335,6 +409,30 @@ function LongImageExportModalContent({
           <X size={18} strokeWidth={1.6} color={COLORS.ink} />
         </Pressable>
       </View>
+
+      {isBusy ? (
+        <View testID="modal-busy-bar" style={styles.busyBar}>
+          <Text style={styles.busyBarText}>
+            {actionBusy === 'save'
+              ? '正在保存长图至系统相册…'
+              : actionBusy === 'share'
+                ? '正在调起系统分享面板…'
+                : '正在渲染 1080px 复盘长图…'}
+          </Text>
+          <Pressable
+            testID="modal-busy-cancel-btn"
+            accessibilityRole="button"
+            accessibilityLabel="取消导出并关闭"
+            onPress={handleBusyCancel}
+            style={({ pressed }) => [
+              styles.busyCancelBtn,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Text style={styles.busyCancelBtnText}>取消操作</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Controls: segmented theme switcher + flat display toggles */}
       <View style={styles.controlsWrap}>
@@ -448,6 +546,7 @@ function LongImageExportModalContent({
         <ScrollView
           style={styles.previewScroll}
           contentContainerStyle={styles.previewScrollContent}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator
         >
           {activeError ? (
@@ -561,12 +660,19 @@ export function LongImageExportModal({
   onClose,
   initialTheme = 'gothic-tarot',
 }: LongImageExportModalProps) {
+  const requestCloseRef = useRef<() => void>(onClose);
+  useEffect(() => {
+    if (!visible) {
+      requestCloseRef.current = onClose;
+    }
+  }, [onClose, visible]);
+
   return (
     <Modal
       visible={visible}
       animationType="slide"
       transparent={false}
-      onRequestClose={onClose}
+      onRequestClose={() => requestCloseRef.current()}
       statusBarTranslucent
     >
       {visible ? (
@@ -574,6 +680,7 @@ export function LongImageExportModal({
           match={match}
           onClose={onClose}
           initialTheme={initialTheme}
+          requestCloseRef={requestCloseRef}
         />
       ) : null}
     </Modal>
@@ -814,6 +921,42 @@ const styles = StyleSheet.create({
   },
   footerBtnFlex: {
     flex: 1,
+  },
+  busyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginTop: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.kleinTint,
+    borderWidth: 1,
+    borderColor: COLORS.klein,
+  },
+  busyBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  busyCancelBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.crimson,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  busyCancelBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.crimson,
   },
   pressed: {
     opacity: 0.78,

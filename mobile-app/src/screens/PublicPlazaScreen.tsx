@@ -83,7 +83,7 @@ interface PlazaStorytellerView {
   displayName: string;
   guildName: string;
   publicMatchCount: number;
-  goodWinRatePct: number;
+  goodWinRatePct: number | null;
   latestUpdatedLabel: string;
   favoriteScripts: string[];
   replays: FolioReplayRow[];
@@ -119,32 +119,74 @@ type PublicStorytellerFolioItem =
 type PublicMatchFeedItem = PublicMatchesFeedResponse['items'][number];
 
 interface PlazaLiveFetchState {
+  authScopeKey: string | null;
   requestKey: string | null;
   storytellers: PlazaStorytellerView[] | null;
   timeline: PlazaTimelineEntryView[] | null;
   totals: { storytellers: number; matches: number } | null;
+  timelinePage: number;
+  timelineHasMore: boolean;
   error: string | null;
 }
 
 const INITIAL_LIVE_FETCH_STATE: PlazaLiveFetchState = {
+  authScopeKey: null,
   requestKey: null,
   storytellers: null,
   timeline: null,
   totals: null,
+  timelinePage: 1,
+  timelineHasMore: false,
   error: null,
 };
 
 const PLAZA_CACHE_TTL_MS = 60_000;
+const PLAZA_CACHE_MAX_ENTRIES = 6;
 const PLAZA_PAGE_SIZE = 25;
+const PLAZA_MATCHES_PAGE_SIZE = 40;
 const SEARCH_DEBOUNCE_MS = 300;
 
-let plazaCache: {
-  key: string;
+interface PlazaCacheEntry {
   storytellers: PlazaStorytellerView[];
   timeline: PlazaTimelineEntryView[];
   totals: { storytellers: number; matches: number };
+  timelinePage: number;
+  timelineHasMore: boolean;
   fetchedAt: number;
-} | null = null;
+}
+
+const plazaCache = new Map<string, PlazaCacheEntry>();
+
+function getFreshPlazaCache(key: string): PlazaCacheEntry | null {
+  const entry = plazaCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.fetchedAt >= PLAZA_CACHE_TTL_MS) {
+    plazaCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function setPlazaCacheEntry(key: string, entry: PlazaCacheEntry): void {
+  if (plazaCache.has(key)) {
+    plazaCache.delete(key);
+  }
+  plazaCache.set(key, entry);
+  while (plazaCache.size > PLAZA_CACHE_MAX_ENTRIES) {
+    let evictKey: string | undefined;
+    for (const candidate of plazaCache.keys()) {
+      if (!candidate.endsWith('::')) {
+        evictKey = candidate;
+        break;
+      }
+    }
+    if (evictKey === undefined) {
+      evictKey = plazaCache.keys().next().value;
+    }
+    if (evictKey === undefined) break;
+    plazaCache.delete(evictKey);
+  }
+}
 
 const EMPTY_STORYTELLERS: PlazaStorytellerView[] = [];
 const EMPTY_TIMELINE: PlazaTimelineEntryView[] = [];
@@ -263,7 +305,7 @@ function mapLiveStorytellers(
         : 0;
     const decided = goodWins + evilWins;
     const goodWinRatePct =
-      decided > 0 ? Math.round((goodWins / decided) * 100) : 50;
+      decided > 0 ? Math.round((goodWins / decided) * 100) : null;
     const topScripts: PublicStorytellerFolioItem['topScripts'] = Array.isArray(
       item.topScripts,
     )
@@ -411,6 +453,7 @@ export function PublicPlazaScreen({
 
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [pullRefreshNonce, setPullRefreshNonce] = useState(0);
+  const consumedRefreshNonceRef = useRef<number>(0);
   const [liveState, setLiveState] = useState<PlazaLiveFetchState>(
     INITIAL_LIVE_FETCH_STATE,
   );
@@ -424,15 +467,23 @@ export function PublicPlazaScreen({
   const [lastFailedReplay, setLastFailedReplay] =
     useState<ReplayOpenTarget | null>(null);
   const openMatchAbortRef = useRef<AbortController | null>(null);
+  const [loadMoreState, setLoadMoreState] = useState<{
+    requestKey: string | null;
+    loading: boolean;
+    error: string | null;
+  }>({ requestKey: null, loading: false, error: null });
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
 
   const isLoggedIn = Boolean(auth.user && auth.sessionToken);
+  const authScopeKey =
+    isLoggedIn && auth.user ? `${auth.serverBaseUrl}::${auth.user.id}` : null;
+  const prevAuthScopeKeyRef = useRef<string | null>(authScopeKey);
   const serverSearchQuery = debouncedQuery.trim();
-  const cacheKey =
-    isLoggedIn && auth.user
-      ? `${auth.serverBaseUrl}::${auth.user.id}::${serverSearchQuery}`
-      : null;
+  const cacheKey = authScopeKey
+    ? `${authScopeKey}::${serverSearchQuery}`
+    : null;
   const activeRequestKey =
-    isLoggedIn && auth.sessionToken
+    isLoggedIn && auth.sessionToken && cacheKey
       ? `${cacheKey}::${refreshNonce}`
       : null;
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -463,16 +514,44 @@ export function PublicPlazaScreen({
     return () => clearTimeout(timer);
   }, [debouncedQuery, searchQuery]);
 
+  // Reset cached/live state and abort in-flight match fetches on logout or account switch.
   useEffect(() => {
-    if (!isLoggedIn) {
-      plazaCache = null;
+    if (prevAuthScopeKeyRef.current === authScopeKey) {
+      return;
     }
-  }, [isLoggedIn]);
+    prevAuthScopeKeyRef.current = authScopeKey;
+    plazaCache.clear();
+    consumedRefreshNonceRef.current = 0;
+    try {
+      openMatchAbortRef.current?.abort();
+    } catch {
+      // Ignore abort errors on Hermes/RN.
+    }
+    openMatchAbortRef.current = null;
+    try {
+      loadMoreAbortRef.current?.abort();
+    } catch {
+      // Ignore abort errors on Hermes/RN.
+    }
+    loadMoreAbortRef.current = null;
+    setLiveState(INITIAL_LIVE_FETCH_STATE);
+    setOpeningReplayId(null);
+    setOpenMatchError(null);
+    setLastFailedReplay(null);
+    setExpandedId(null);
+    setLoadMoreState({ requestKey: null, loading: false, error: null });
+    setPullRefreshNonce(0);
+  }, [authScopeKey]);
 
   useEffect(() => {
     return () => {
       try {
         openMatchAbortRef.current?.abort();
+      } catch {
+        // Ignore abort errors on Hermes/RN.
+      }
+      try {
+        loadMoreAbortRef.current?.abort();
       } catch {
         // Ignore abort errors on Hermes/RN.
       }
@@ -483,18 +562,24 @@ export function PublicPlazaScreen({
     const controller = new AbortController();
     let active = true;
 
-    if (activeRequestKey && auth.sessionToken && cacheKey) {
+    try {
+      loadMoreAbortRef.current?.abort();
+    } catch {
+      // Ignore abort errors on Hermes/RN.
+    }
+    loadMoreAbortRef.current = null;
+
+    if (activeRequestKey && auth.sessionToken && cacheKey && authScopeKey) {
       const token = auth.sessionToken;
       const reqKey = activeRequestKey;
-      const forceRefresh = refreshNonce > 0;
+      const scopeKey = authScopeKey;
+      const forceRefresh = refreshNonce > consumedRefreshNonceRef.current;
+      if (forceRefresh) {
+        consumedRefreshNonceRef.current = refreshNonce;
+      }
       const queryText = serverSearchQuery || undefined;
 
-      if (
-        !forceRefresh &&
-        plazaCache &&
-        plazaCache.key === cacheKey &&
-        Date.now() - plazaCache.fetchedAt < PLAZA_CACHE_TTL_MS
-      ) {
+      if (!forceRefresh && getFreshPlazaCache(cacheKey)) {
         return () => {
           active = false;
         };
@@ -512,7 +597,8 @@ export function PublicPlazaScreen({
           token,
           {
             ...(queryText ? { q: queryText } : {}),
-            pageSize: 40,
+            page: 1,
+            pageSize: PLAZA_MATCHES_PAGE_SIZE,
           },
           { signal: controller.signal },
         ),
@@ -523,33 +609,47 @@ export function PublicPlazaScreen({
             storytellersRes.items ?? [],
           );
           const mappedTimeline = mapLiveTimelineEntries(matchesRes.items ?? []);
+          const totalMatches = matchesRes.total ?? mappedTimeline.length;
           const totals = {
             storytellers:
               storytellersRes.totalStorytellers ?? mappedStorytellers.length,
-            matches: matchesRes.total ?? mappedTimeline.length,
+            matches: totalMatches,
           };
-          plazaCache = {
-            key: cacheKey,
+          const timelinePage =
+            typeof matchesRes.page === 'number' && matchesRes.page >= 1
+              ? matchesRes.page
+              : 1;
+          const timelineHasMore =
+            mappedTimeline.length > 0 && mappedTimeline.length < totalMatches;
+          setPlazaCacheEntry(cacheKey, {
             storytellers: mappedStorytellers,
             timeline: mappedTimeline,
             totals,
+            timelinePage,
+            timelineHasMore,
             fetchedAt: Date.now(),
-          };
+          });
           setLiveState({
+            authScopeKey: scopeKey,
             requestKey: reqKey,
             storytellers: mappedStorytellers,
             timeline: mappedTimeline,
             totals,
+            timelinePage,
+            timelineHasMore,
             error: null,
           });
         })
         .catch((err: unknown) => {
           if (!active || isAbortError(err)) return;
           setLiveState({
+            authScopeKey: scopeKey,
             requestKey: reqKey,
             storytellers: null,
             timeline: null,
             totals: null,
+            timelinePage: 1,
+            timelineHasMore: false,
             error:
               err instanceof Error ? err.message : '无法连接全站公开广场',
           });
@@ -590,34 +690,62 @@ export function PublicPlazaScreen({
     activeRequestKey,
     auth.serverBaseUrl,
     auth.sessionToken,
+    authScopeKey,
     cacheKey,
     refreshNonce,
     serverSearchQuery,
   ]);
 
   const teaser = teaserState.data;
-  const cachedPlaza =
-    cacheKey && plazaCache && plazaCache.key === cacheKey ? plazaCache : null;
+  const cachedPlaza = cacheKey ? getFreshPlazaCache(cacheKey) : null;
   const liveReadyForCurrent =
     activeRequestKey !== null && liveState.requestKey === activeRequestKey;
+  const hasRetainedLiveData =
+    authScopeKey !== null &&
+    liveState.authScopeKey === authScopeKey &&
+    liveState.storytellers !== null &&
+    liveState.timeline !== null;
   const liveStorytellers = liveReadyForCurrent
     ? liveState.storytellers
-    : (cachedPlaza?.storytellers ?? null);
+    : (cachedPlaza?.storytellers ??
+      (hasRetainedLiveData ? liveState.storytellers : null));
   const liveTimeline = liveReadyForCurrent
     ? liveState.timeline
-    : (cachedPlaza?.timeline ?? null);
+    : (cachedPlaza?.timeline ??
+      (hasRetainedLiveData ? liveState.timeline : null));
   const liveTotals = liveReadyForCurrent
     ? liveState.totals
-    : (cachedPlaza?.totals ?? null);
+    : (cachedPlaza?.totals ?? (hasRetainedLiveData ? liveState.totals : null));
+  const currentTimelinePage = liveReadyForCurrent
+    ? liveState.timelinePage
+    : (cachedPlaza?.timelinePage ??
+      (hasRetainedLiveData ? liveState.timelinePage : 1));
+  const currentTimelineHasMore = liveReadyForCurrent
+    ? liveState.timelineHasMore
+    : (cachedPlaza?.timelineHasMore ??
+      (hasRetainedLiveData ? liveState.timelineHasMore : false));
   const liveError = liveReadyForCurrent ? liveState.error : null;
-  const liveLoading =
+  const isFetchingLive =
     activeRequestKey !== null &&
     liveState.requestKey !== activeRequestKey &&
     !cachedPlaza;
+  const liveLoading = isFetchingLive && !hasRetainedLiveData;
+  const isSearchSyncing =
+    isLoggedIn &&
+    (searchQuery.trim() !== debouncedQuery ||
+      (isFetchingLive && hasRetainedLiveData));
   const isPullRefreshing =
     pullRefreshNonce > 0 &&
     pullRefreshNonce === refreshNonce &&
-    (isLoggedIn ? liveLoading : teaserState.nonce !== refreshNonce);
+    (isLoggedIn ? isFetchingLive : teaserState.nonce !== refreshNonce);
+  const loadingMoreTimeline =
+    activeRequestKey !== null &&
+    loadMoreState.requestKey === activeRequestKey &&
+    loadMoreState.loading;
+  const loadMoreError =
+    activeRequestKey !== null && loadMoreState.requestKey === activeRequestKey
+      ? loadMoreState.error
+      : null;
 
   const isLiveMode =
     isLoggedIn && liveStorytellers !== null && liveTimeline !== null;
@@ -696,10 +824,9 @@ export function PublicPlazaScreen({
   }, [activeTimeline, normalizedQuery]);
 
   const filteredTimelineGroups = useMemo<TimelineGroup[]>(() => {
-    const sliced = filteredTimelineEntries.slice(0, visibleLimit);
     const groups: TimelineGroup[] = [];
     const byKey = new Map<string, TimelineGroup>();
-    for (const entry of sliced) {
+    for (const entry of filteredTimelineEntries) {
       let group = byKey.get(entry.dateKey);
       if (!group) {
         group = {
@@ -713,27 +840,138 @@ export function PublicPlazaScreen({
       group.entries.push(entry);
     }
     return groups;
-  }, [filteredTimelineEntries, visibleLimit]);
+  }, [filteredTimelineEntries]);
 
   const filteredTimelineCount = filteredTimelineEntries.length;
+  const serverTotalMatches = liveTotals?.matches ?? activeTimeline.length;
+  const canLoadMoreServerTimeline =
+    isLiveMode &&
+    !isSearchSyncing &&
+    currentTimelineHasMore &&
+    activeTimeline.length < serverTotalMatches;
 
   const handleRefresh = useCallback(() => {
     triggerHaptic('selection');
     setOpenMatchError(null);
     setLastFailedReplay(null);
-    plazaCache = null;
+    setLoadMoreState({ requestKey: null, loading: false, error: null });
+    if (cacheKey) {
+      plazaCache.delete(cacheKey);
+    } else {
+      plazaCache.clear();
+    }
     setRefreshNonce((n) => n + 1);
-  }, []);
+  }, [cacheKey]);
 
   const handlePullRefresh = useCallback(() => {
     triggerHaptic('selection');
     setOpenMatchError(null);
     setLastFailedReplay(null);
-    plazaCache = null;
+    setLoadMoreState({ requestKey: null, loading: false, error: null });
+    if (cacheKey) {
+      plazaCache.delete(cacheKey);
+    } else {
+      plazaCache.clear();
+    }
     const nextNonce = refreshNonce + 1;
     setPullRefreshNonce(nextNonce);
     setRefreshNonce(nextNonce);
-  }, [refreshNonce]);
+  }, [cacheKey, refreshNonce]);
+
+  const handleLoadMoreTimeline = useCallback(async () => {
+    if (
+      loadingMoreTimeline ||
+      !isLoggedIn ||
+      !auth.sessionToken ||
+      !cacheKey ||
+      !activeRequestKey ||
+      !authScopeKey
+    ) {
+      return;
+    }
+    const reqKey = activeRequestKey;
+    const nextPage = currentTimelinePage + 1;
+    triggerHaptic('selection');
+    try {
+      loadMoreAbortRef.current?.abort();
+    } catch {
+      // Ignore abort errors on Hermes/RN.
+    }
+    const controller = new AbortController();
+    loadMoreAbortRef.current = controller;
+    setLoadMoreState({ requestKey: reqKey, loading: true, error: null });
+    try {
+      const res = await fetchPublicMatches(
+        auth.serverBaseUrl,
+        auth.sessionToken,
+        {
+          ...(serverSearchQuery ? { q: serverSearchQuery } : {}),
+          page: nextPage,
+          pageSize: PLAZA_MATCHES_PAGE_SIZE,
+        },
+        { signal: controller.signal },
+      );
+      if (loadMoreAbortRef.current !== controller) return;
+      const incoming = mapLiveTimelineEntries(res.items ?? []);
+      const seenIds = new Set(activeTimeline.map((item) => item.id));
+      const mergedTimeline = [
+        ...activeTimeline,
+        ...incoming.filter((item) => !seenIds.has(item.id)),
+      ];
+      const nextTotalMatches =
+        typeof res.total === 'number' && Number.isFinite(res.total)
+          ? res.total
+          : Math.max(serverTotalMatches, mergedTimeline.length);
+      const nextTotals = {
+        storytellers: liveTotals?.storytellers ?? activeStorytellers.length,
+        matches: nextTotalMatches,
+      };
+      const nextHasMore =
+        incoming.length > 0 && mergedTimeline.length < nextTotalMatches;
+      setPlazaCacheEntry(cacheKey, {
+        storytellers: activeStorytellers,
+        timeline: mergedTimeline,
+        totals: nextTotals,
+        timelinePage: nextPage,
+        timelineHasMore: nextHasMore,
+        fetchedAt: Date.now(),
+      });
+      setLiveState({
+        authScopeKey,
+        requestKey: reqKey,
+        storytellers: activeStorytellers,
+        timeline: mergedTimeline,
+        totals: nextTotals,
+        timelinePage: nextPage,
+        timelineHasMore: nextHasMore,
+        error: null,
+      });
+      setLoadMoreState({ requestKey: reqKey, loading: false, error: null });
+    } catch (err: unknown) {
+      if (isAbortError(err) || loadMoreAbortRef.current !== controller) {
+        return;
+      }
+      setLoadMoreState({
+        requestKey: reqKey,
+        loading: false,
+        error: err instanceof Error ? err.message : '加载更多公开复盘失败',
+      });
+    }
+  }, [
+    activeRequestKey,
+    activeStorytellers,
+    activeTimeline,
+    auth.serverBaseUrl,
+    auth.sessionToken,
+    authScopeKey,
+    cacheKey,
+    currentTimelinePage,
+    isLoggedIn,
+    liveTotals,
+    loadingMoreTimeline,
+    serverSearchQuery,
+    serverTotalMatches,
+  ]);
 
   const handleChangeViewMode = useCallback((next: PlazaViewMode) => {
     triggerHaptic('selection');
@@ -913,7 +1151,9 @@ export function PublicPlazaScreen({
             </Text>
             <Text style={styles.metaDot}>·</Text>
             <Text style={styles.numericMetaGood}>
-              善胜 {storyteller.goodWinRatePct}%
+              {storyteller.goodWinRatePct !== null
+                ? `善胜 ${storyteller.goodWinRatePct}%`
+                : '待完结'}
             </Text>
             <Text style={styles.updatedLabel}>
               {storyteller.latestUpdatedLabel}
@@ -1156,6 +1396,47 @@ export function PublicPlazaScreen({
     );
   };
 
+  const renderTimelineLoadMoreButton = () => {
+    if (!canLoadMoreServerTimeline && !loadMoreError) return null;
+    const remaining = Math.max(0, serverTotalMatches - activeTimeline.length);
+    return (
+      <View style={styles.loadMoreWrap}>
+        {loadMoreError ? (
+          <Text style={styles.loadMoreErrorText}>{loadMoreError}</Text>
+        ) : null}
+        <Pressable
+          testID="plaza-load-more-btn"
+          accessibilityRole="button"
+          accessibilityLabel={
+            loadingMoreTimeline
+              ? '正在加载更多复盘'
+              : `加载更多，剩余 ${remaining} 局`
+          }
+          disabled={loadingMoreTimeline}
+          onPress={() => void handleLoadMoreTimeline()}
+          style={({ pressed }) => [
+            styles.emptyActionBtn,
+            pressed && !loadingMoreTimeline ? styles.rowPressed : null,
+          ]}
+        >
+          {loadingMoreTimeline ? (
+            <View style={styles.loadMoreLoadingRow}>
+              <ActivityIndicator size="small" color={COLORS.klein} />
+              <Text style={styles.emptyActionText}>加载中…</Text>
+            </View>
+          ) : (
+            <Text style={styles.emptyActionText}>
+              {loadMoreError
+                ? '重试加载更多'
+                : remaining > 0
+                  ? `加载更多（剩余 ${remaining} 局）`
+                  : '加载更多'}
+            </Text>
+          )}
+        </Pressable>
+      </View>
+    );
+  };
   const renderTimelineMode = () => {
     if (filteredTimelineGroups.length === 0) {
       return renderEmptyOnlineState('timeline');
@@ -1413,6 +1694,13 @@ export function PublicPlazaScreen({
                 autoCorrect={false}
                 autoCapitalize="none"
               />
+              {isSearchSyncing ? (
+                <ActivityIndicator
+                  testID="plaza-search-loading"
+                  size="small"
+                  color={COLORS.klein}
+                />
+              ) : null}
               {searchQuery.length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -1523,7 +1811,7 @@ export function PublicPlazaScreen({
             ) : (
               <>
                 {renderTimelineMode()}
-                {renderLoadMoreButton(filteredTimelineEntries.length)}
+                {renderTimelineLoadMoreButton()}
               </>
             )}
           </>
@@ -2253,5 +2541,16 @@ const styles = StyleSheet.create({
   loadMoreWrap: {
     marginTop: SPACING.md,
     alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  loadMoreLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  loadMoreErrorText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    color: COLORS.crimson,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -262,6 +262,13 @@ function getFollowUpMode(
 }
 
 export function AbilityActionSheet(props: AbilityActionSheetProps) {
+  const requestCloseRef = useRef<() => void>(props.onClose);
+  useEffect(() => {
+    if (!props.visible || !props.suggestion) {
+      requestCloseRef.current = props.onClose;
+    }
+  }, [props.onClose, props.suggestion, props.visible]);
+
   if (!props.visible || !props.suggestion) return null;
   const resetKey = `${props.phase.id}-${props.actor?.id ?? 'st'}-${props.suggestion.id}`;
   return (
@@ -270,12 +277,13 @@ export function AbilityActionSheet(props: AbilityActionSheetProps) {
       transparent
       statusBarTranslucent
       animationType="fade"
-      onRequestClose={props.onClose}
+      onRequestClose={() => requestCloseRef.current()}
     >
       <AbilityActionSheetBody
         key={resetKey}
         {...props}
         suggestion={props.suggestion}
+        requestCloseRef={requestCloseRef}
       />
     </Modal>
   );
@@ -293,8 +301,10 @@ function AbilityActionSheetBody({
   truthHint: externalTruthHint,
   onClose,
   onCommit,
+  requestCloseRef,
 }: Omit<AbilityActionSheetProps, 'suggestion'> & {
   suggestion: AbilitySuggestion;
+  requestCloseRef: React.MutableRefObject<() => void>;
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -329,6 +339,28 @@ function AbilityActionSheetBody({
   const [useAllOfficialRoles, setUseAllOfficialRoles] =
     useState<boolean>(false);
   const [showAllRoles, setShowAllRoles] = useState<boolean>(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
+  const submittingRef = useRef<boolean>(false);
+
+  const isDirty = customNote.trim().length > 0;
+
+  const handleRequestClose = useCallback(() => {
+    if (submittingRef.current) {
+      triggerHaptic('warning');
+      return;
+    }
+    if (isDirty) {
+      triggerHaptic('selection');
+      setShowDiscardConfirm(true);
+      return;
+    }
+    triggerHaptic('selection');
+    onClose();
+  }, [isDirty, onClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = handleRequestClose;
+  }, [handleRequestClose, requestCloseRef]);
 
   const sheetMaxWidth = Math.min(windowWidth, 460);
   const sheetMaxHeight = Math.min(windowHeight * 0.72, 560) + insets.bottom;
@@ -952,21 +984,30 @@ function AbilityActionSheetBody({
   })();
 
   const handleCommit = () => {
-    if (!result.canCommit) return;
-    onCommit(result.text, {
-      actorPlayerIds: actor ? [actor.id] : undefined,
-      targetPlayerIds:
-        selectedPlayerIds.length > 0 ? selectedPlayerIds : undefined,
-      statusApply:
-        result.statusApply.length > 0 ? result.statusApply : undefined,
-      payload: {
-        quickActionId: suggestion.id,
-        ...(selectedRoleIds.length > 0 ? { selectedRoleIds } : {}),
-        ...(yesNo ? { yesNo } : {}),
-      },
-      roleId: selectedRoleIds[0],
-    });
-    onClose();
+    if (!result.canCommit || submittingRef.current) return;
+    submittingRef.current = true;
+    let committed = false;
+    try {
+      onCommit(result.text, {
+        actorPlayerIds: actor ? [actor.id] : undefined,
+        targetPlayerIds:
+          selectedPlayerIds.length > 0 ? selectedPlayerIds : undefined,
+        statusApply:
+          result.statusApply.length > 0 ? result.statusApply : undefined,
+        payload: {
+          quickActionId: suggestion.id,
+          ...(selectedRoleIds.length > 0 ? { selectedRoleIds } : {}),
+          ...(yesNo ? { yesNo } : {}),
+        },
+        roleId: selectedRoleIds[0],
+      });
+      committed = true;
+      onClose();
+    } finally {
+      if (!committed) {
+        submittingRef.current = false;
+      }
+    }
   };
 
   const hasInterference = Boolean(
@@ -982,10 +1023,13 @@ function AbilityActionSheetBody({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+      }
       style={styles.keyboardWrap}
     >
       <View testID="ability-action-sheet" style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleRequestClose} />
         <View
           style={[
             styles.sheetCard,
@@ -1008,10 +1052,7 @@ function AbilityActionSheetBody({
               testID="ability-sheet-close"
               accessibilityRole="button"
               accessibilityLabel="关闭能力录入"
-              onPress={() => {
-                triggerHaptic('selection');
-                onClose();
-              }}
+              onPress={handleRequestClose}
               style={({ pressed }) => [
                 styles.closeBtn,
                 pressed ? styles.pressed : null,
@@ -1020,6 +1061,38 @@ function AbilityActionSheetBody({
               <X size={18} strokeWidth={1.6} color={COLORS.silver} />
             </Pressable>
           </View>
+
+          {showDiscardConfirm && isDirty ? (
+            <View testID="modal-discard-confirm" style={styles.discardBar}>
+              <Text style={styles.discardBarText}>
+                有未提交的备注内容，确定放弃并关闭？
+              </Text>
+              <View style={styles.discardActions}>
+                <Pressable
+                  testID="modal-discard-keep-btn"
+                  accessibilityRole="button"
+                  onPress={() => setShowDiscardConfirm(false)}
+                  style={({ pressed }) => [
+                    styles.discardKeepBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.discardKeepText}>继续编辑</Text>
+                </Pressable>
+                <Pressable
+                  testID="modal-discard-confirm-btn"
+                  accessibilityRole="button"
+                  onPress={onClose}
+                  style={({ pressed }) => [
+                    styles.discardConfirmBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.discardConfirmText}>放弃关闭</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
 
           {/* Compact Truth Hint + Live Log Preview (quiet left hairline blocks) */}
           <View style={styles.topStickySection}>
@@ -1617,7 +1690,10 @@ function AbilityActionSheetBody({
               <TextInput
                 testID="ability-note-input"
                 value={customNote}
-                onChangeText={setCustomNote}
+                onChangeText={(text) => {
+                  setShowDiscardConfirm(false);
+                  setCustomNote(text);
+                }}
                 placeholder="例如：因中毒给出假信息 / 红鲱鱼判定..."
                 placeholderTextColor={COLORS.inkMuted}
                 style={styles.noteInput}
@@ -2107,6 +2183,59 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 11,
     color: COLORS.inkSecondary,
+  },
+  discardBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.crimsonTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.crimson,
+  },
+  discardBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  discardKeepBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardKeepText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardConfirmBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardConfirmText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   pressed: {
     opacity: 0.72,

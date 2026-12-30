@@ -336,4 +336,90 @@ describe('mobileVisionClient', () => {
     expect(match.events).toHaveLength(2);
     expect(match.outcome?.winner).toBe('evil');
   });
+
+  it('classifies empty imagesDataUrls cleanly as empty-images with a Chinese message', async () => {
+    const fetchMock = vi.fn();
+
+    await expect(
+      extractReplayFromImages({
+        imagesDataUrls: ['', '   '],
+        config: GEMINI_CONFIG,
+        customScripts: [],
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({
+      code: 'empty-images',
+      message: '请先选择至少一张复盘图片。',
+    } satisfies Partial<MobileVisionError>);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('enforces timeout across response body reading (res.text())', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: () => new Promise<string>(() => {}),
+    }));
+
+    const promise = extractReplayFromImages({
+      imagesDataUrls: ['data:image/jpeg;base64,/9j/4AAQSkZJRg=='],
+      config: GEMINI_CONFIG,
+      customScripts: [],
+      timeoutMs: 2_000,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const assertion = expect(promise).rejects.toMatchObject({
+      code: 'timeout',
+    } satisfies Partial<MobileVisionError>);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await assertion;
+  });
+
+  it('aborts in-flight fetch and response body reading when external AbortSignal fires', async () => {
+    const fetchAbortController = new AbortController();
+    const stalledFetch = vi.fn(
+      () => new Promise<Response>(() => {}),
+    );
+
+    const fetchPromise = extractReplayFromImages({
+      imagesDataUrls: ['data:image/jpeg;base64,/9j/4AAQSkZJRg=='],
+      config: GEMINI_CONFIG,
+      customScripts: [],
+      signal: fetchAbortController.signal,
+      fetchImpl: stalledFetch as unknown as typeof fetch,
+    });
+    fetchAbortController.abort();
+
+    await expect(fetchPromise).rejects.toMatchObject({
+      code: 'aborted',
+    } satisfies Partial<MobileVisionError>);
+
+    const bodyAbortController = new AbortController();
+    const bodyStallFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: () => new Promise<string>(() => {}),
+    }));
+
+    const bodyPromise = testMobileVisionConnection(
+      GEMINI_CONFIG,
+      undefined,
+      undefined,
+      {
+        signal: bodyAbortController.signal,
+        fetchImpl: bodyStallFetch as unknown as typeof fetch,
+      },
+    );
+    await Promise.resolve();
+    bodyAbortController.abort();
+
+    await expect(bodyPromise).rejects.toMatchObject({
+      code: 'aborted',
+    } satisfies Partial<MobileVisionError>);
+  });
 });

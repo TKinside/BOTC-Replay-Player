@@ -13,6 +13,7 @@ import {
   HOROLOGY_EASE_IN,
   HOROLOGY_EASE_OUT,
   USE_NATIVE_DRIVER,
+  useReducedMotionPref,
   type HorologyIntroMode,
 } from '../motion/horologyMotion';
 import { COLORS, FONTS } from '../theme/gothicTarot';
@@ -447,13 +448,19 @@ export function HorologicalIntroCurtain({
   const clampedForced = isForced
     ? Math.max(0, Math.min(1, forcedProgress))
     : null;
+  const reducedMotion = useReducedMotionPref();
+  const effectiveMode: HorologyIntroMode = isForced
+    ? mode
+    : reducedMotion
+      ? 'instant'
+      : mode;
 
   const [viewport, setViewport] = useState({
     width: POSTER_W,
     height: POSTER_H,
   });
   const [progress] = useState(
-    () => new Animated.Value(clampedForced ?? (mode === 'quick' ? 1 : 0)),
+    () => new Animated.Value(clampedForced ?? (effectiveMode === 'quick' ? 1 : 0)),
   );
   const [curtainOpacity] = useState(() => new Animated.Value(1));
 
@@ -516,7 +523,7 @@ export function HorologicalIntroCurtain({
       return undefined;
     }
 
-    if (mode === 'instant') {
+    if (effectiveMode === 'instant') {
       const timer = setTimeout(() => {
         finishOnce();
       }, 0);
@@ -529,14 +536,14 @@ export function HorologicalIntroCurtain({
 
     let cancelled = false;
     const failsafeMs =
-      mode === 'quick'
+      effectiveMode === 'quick'
         ? HOROLOGY_DURATION.introQuick + 350
         : HOROLOGY_DURATION.introFull + 450;
     const failsafeTimer = setTimeout(() => {
       if (!cancelled) finishOnce();
     }, failsafeMs);
 
-    if (mode === 'quick') {
+    if (effectiveMode === 'quick') {
       progress.setValue(1);
       const quickAnim = Animated.timing(curtainOpacity, {
         toValue: 0,
@@ -545,9 +552,9 @@ export function HorologicalIntroCurtain({
         useNativeDriver: USE_NATIVE_DRIVER,
       });
       animRef.current = quickAnim;
-      quickAnim.start(() => {
+      quickAnim.start(({ finished }) => {
         clearTimeout(failsafeTimer);
-        if (!cancelled) finishOnce();
+        if (!cancelled && finished) finishOnce();
       });
       return () => {
         cancelled = true;
@@ -579,9 +586,9 @@ export function HorologicalIntroCurtain({
     ]);
 
     animRef.current = sequence;
-    sequence.start(() => {
+    sequence.start(({ finished }) => {
       clearTimeout(failsafeTimer);
-      if (!cancelled) finishOnce();
+      if (!cancelled && finished) finishOnce();
     });
 
     return () => {
@@ -592,9 +599,9 @@ export function HorologicalIntroCurtain({
   }, [
     clampedForced,
     curtainOpacity,
+    effectiveMode,
     finishOnce,
     isForced,
-    mode,
     progress,
     visible,
   ]);
@@ -605,7 +612,7 @@ export function HorologicalIntroCurtain({
       Platform.OS !== 'web' ||
       !visible ||
       isForced ||
-      mode === 'instant' ||
+      effectiveMode === 'instant' ||
       typeof window === 'undefined'
     ) {
       return undefined;
@@ -621,9 +628,9 @@ export function HorologicalIntroCurtain({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isForced, mode, triggerSkipFade, visible]);
+  }, [effectiveMode, isForced, triggerSkipFade, visible]);
 
-  if (!isForced && (!visible || mode === 'instant')) {
+  if (!isForced && (!visible || effectiveMode === 'instant')) {
     return null;
   }
 

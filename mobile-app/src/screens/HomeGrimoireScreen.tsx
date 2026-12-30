@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -389,6 +389,19 @@ export function HomeGrimoireScreen({
   const [pendingDelete, setPendingDelete] = useState<MatchSummary | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const openSeqRef = useRef<number>(0);
+  const openingSummaryIdRef = useRef<string | null>(null);
+  const featuredTapLockUntilRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      openSeqRef.current += 1;
+      openingSummaryIdRef.current = null;
+    };
+  }, []);
 
   const persistReadAnnouncementIds = useCallback(
     (incomingIds: readonly string[]) => {
@@ -580,12 +593,41 @@ export function HomeGrimoireScreen({
       });
   };
 
+  const handlePressFeaturedAction = (
+    match: Match,
+    mode: 'editor' | 'replay',
+  ) => {
+    const now = Date.now();
+    if (
+      now < featuredTapLockUntilRef.current ||
+      openingSummaryIdRef.current !== null
+    ) {
+      return;
+    }
+    featuredTapLockUntilRef.current = now + 350;
+    openSeqRef.current += 1;
+    if (mode === 'replay' && onOpenReplay) {
+      onOpenReplay(match);
+    } else {
+      onContinueMatch(match);
+    }
+  };
+
   const handleOpenSummaryMatch = async (
     summary: MatchSummary,
     mode: 'editor' | 'replay',
   ) => {
+    if (openingSummaryIdRef.current === summary.id) {
+      return;
+    }
+    const seq = openSeqRef.current + 1;
+    openSeqRef.current = seq;
+    openingSummaryIdRef.current = summary.id;
     try {
       const loaded = await getMatch(summary.id);
+      if (!mountedRef.current || openSeqRef.current !== seq) {
+        return;
+      }
       if (!loaded) {
         triggerHaptic('warning');
         setUtilityNote('未能从本地手札加载该对局。');
@@ -598,10 +640,17 @@ export function HomeGrimoireScreen({
         onSelectArchiveMatch(loaded);
       }
     } catch (err) {
+      if (!mountedRef.current || openSeqRef.current !== seq) {
+        return;
+      }
       triggerHaptic('warning');
       setUtilityNote(
         err instanceof Error ? err.message : '加载本地手札失败，请稍后重试。',
       );
+    } finally {
+      if (openSeqRef.current === seq) {
+        openingSummaryIdRef.current = null;
+      }
     }
   };
 
@@ -794,7 +843,9 @@ export function HomeGrimoireScreen({
                   variant="klein"
                   size="sm"
                   icon={<Moon size={14} strokeWidth={1.6} color="#FFFFFF" />}
-                  onPress={() => onContinueMatch(resolvedFeaturedMatch)}
+                  onPress={() =>
+                    handlePressFeaturedAction(resolvedFeaturedMatch, 'editor')
+                  }
                   style={styles.heroPrimaryBtn}
                 />
                 <WaxSealButton
@@ -804,9 +855,7 @@ export function HomeGrimoireScreen({
                   size="sm"
                   icon={<Play size={14} strokeWidth={1.6} color={COLORS.ink} />}
                   onPress={() =>
-                    onOpenReplay
-                      ? onOpenReplay(resolvedFeaturedMatch)
-                      : onContinueMatch(resolvedFeaturedMatch)
+                    handlePressFeaturedAction(resolvedFeaturedMatch, 'replay')
                   }
                   style={styles.heroSecondaryBtn}
                 />

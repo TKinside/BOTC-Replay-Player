@@ -279,19 +279,27 @@ function MobileAppShell({
   const authSync = useAuthSync(authSyncStore);
   const authInitPromiseRef = useRef<Promise<unknown> | null>(null);
   const deepLinkSeqRef = useRef<number>(0);
+  const openMatchSeqRef = useRef<number>(0);
+  const openingMatchIdRef = useRef<string | null>(null);
+  const routeStackRef = useRef<AppRoute[]>([]);
 
   const ensureAuthReady = useCallback(async () => {
     if (authSyncStore.getSnapshot().initialized) {
       return;
     }
     if (!authInitPromiseRef.current) {
-      authInitPromiseRef.current = authSyncStore.initialize();
+      authInitPromiseRef.current = authSyncStore.initialize().catch((err) => {
+        authInitPromiseRef.current = null;
+        throw err;
+      });
     }
     await authInitPromiseRef.current;
   }, []);
 
   useEffect(() => {
-    void ensureAuthReady();
+    void ensureAuthReady().catch(() => {
+      // Transient auth init failure remains retryable on next action.
+    });
   }, [ensureAuthReady]);
 
   useEffect(() => {
@@ -345,6 +353,12 @@ function MobileAppShell({
       reducedMotion,
     });
   });
+  const effectiveIntroMode: HorologyIntroMode =
+    initialLocation.forcedIntroProgress !== null
+      ? 'full'
+      : reducedMotion
+        ? 'instant'
+        : introMode;
   const [introVisible, setIntroVisible] = useState<boolean>(
     () =>
       !forceSkipIntro &&
@@ -362,9 +376,6 @@ function MobileAppShell({
     : null;
 
   const [route, setRoute] = useState<AppRoute>(initialLocation.route);
-  const [returnRoute, setReturnRoute] = useState<'home' | 'plaza' | 'editor'>(
-    'home',
-  );
   const [activeMatch, setActiveMatch] = useState<Match | null>(
     initialPreviewFallback,
   );
@@ -377,6 +388,49 @@ function MobileAppShell({
   const [exportMatch, setExportMatch] = useState<Match | null>(
     initialPreviewFallback,
   );
+  const routeRef = useRef<AppRoute>(route);
+  const editorMatchRef = useRef<Match | null>(editorMatch);
+  const replayMatchRef = useRef<Match | null>(replayMatch);
+  const exportMatchRef = useRef<Match | null>(exportMatch);
+
+  useEffect(() => {
+    routeRef.current = route;
+    editorMatchRef.current = editorMatch;
+    replayMatchRef.current = replayMatch;
+    exportMatchRef.current = exportMatch;
+  }, [editorMatch, exportMatch, replayMatch, route]);
+
+  useEffect(() => {
+    return mobileMatchStore.onMutation((event) => {
+      if (event.kind !== 'match-deleted') return;
+      const deletedId = event.id;
+      setActiveMatch((prev) => (prev?.id === deletedId ? null : prev));
+      if (editorMatchRef.current?.id === deletedId) {
+        editorMatchRef.current = null;
+        setEditorMatch(null);
+        if (
+          routeRef.current === 'editor' ||
+          routeRef.current === 'editor-card'
+        ) {
+          routeStackRef.current = [];
+          setRoute('home');
+        }
+      }
+      if (replayMatchRef.current?.id === deletedId) {
+        replayMatchRef.current = null;
+        setReplayMatch(null);
+        if (routeRef.current === 'replay') {
+          routeStackRef.current = [];
+          setRoute('home');
+        }
+      }
+      if (exportMatchRef.current?.id === deletedId) {
+        exportMatchRef.current = null;
+        setExportMatch(null);
+        setExportModalOpen(false);
+      }
+    });
+  }, []);
   const [editorInstanceKey, setEditorInstanceKey] = useState<number>(1);
   const [editorInitialSnap, setEditorInitialSnap] =
     useState<DrawerSnap>('half');
@@ -471,41 +525,74 @@ function MobileAppShell({
   const isEditorRoute = route === 'editor' || route === 'editor-card';
   const isFullScreenRoute = isEditorRoute || route === 'replay';
 
-  const activeTab: GothicTabKey =
-    route === 'plaza'
+  const activeTab: GothicTabKey = newMatchModalOpen
+    ? 'new'
+    : route === 'plaza'
       ? 'plaza'
       : route === 'stats'
         ? 'leaderboard'
         : route === 'profile'
           ? 'profile'
-          : newMatchModalOpen
-            ? 'new'
-            : 'folio';
+          : 'folio';
 
   const homeSyncStatusLabel = deriveHomeSyncStatusLabel(authSync);
 
-  const openMatchInEditor = (
-    match: Match,
-    options?: {
-      from?: 'home' | 'plaza';
-      snap?: DrawerSnap;
-      seatId?: string | null;
+  const invalidateInFlightOpens = useCallback(() => {
+    deepLinkSeqRef.current += 1;
+    openMatchSeqRef.current += 1;
+    openingMatchIdRef.current = null;
+    setDeepLinkBanner(null);
+  }, []);
+
+  const handleNavigateBack = useCallback(() => {
+    const stack = routeStackRef.current;
+    while (stack.length > 0) {
+      const prev = stack.pop()!;
+      if (
+        (prev === 'editor' || prev === 'editor-card') &&
+        !editorMatchRef.current
+      ) {
+        continue;
+      }
+      setRoute(prev);
+      return;
+    }
+    setRoute('home');
+  }, []);
+
+  const openMatchInEditor = useCallback(
+    (
+      match: Match,
+      options?: {
+        from?: 'home' | 'plaza';
+        snap?: DrawerSnap;
+        seatId?: string | null;
+      },
+    ) => {
+      openMatchSeqRef.current += 1;
+      openingMatchIdRef.current = null;
+      routeStackRef.current = [options?.from ?? 'home'];
+      setActiveMatch(match);
+      setEditorMatch(match);
+      setExportMatch(match);
+      setEditorInitialSnap(options?.snap ?? 'half');
+      setEditorInitialSeatId(options?.seatId ?? null);
+      setEditorInstanceKey((k) => k + 1);
+      setRoute(options?.seatId ? 'editor-card' : 'editor');
+      void mobileMatchStore.setActiveMatchId(match.id);
     },
-  ) => {
-    setReturnRoute(options?.from ?? 'home');
-    setActiveMatch(match);
-    setEditorMatch(match);
-    setExportMatch(match);
-    setEditorInitialSnap(options?.snap ?? 'half');
-    setEditorInitialSeatId(options?.seatId ?? null);
-    setEditorInstanceKey((k) => k + 1);
-    setRoute(options?.seatId ? 'editor-card' : 'editor');
-    void mobileMatchStore.setActiveMatchId(match.id);
-  };
+    [],
+  );
 
   const openMatchInReplay = useCallback(
     (match: Match, from: 'home' | 'plaza' | 'editor' = 'home') => {
-      setReturnRoute(from);
+      openMatchSeqRef.current += 1;
+      openingMatchIdRef.current = null;
+      if (from === 'editor') {
+        routeStackRef.current = [...routeStackRef.current, 'editor'];
+      } else {
+        routeStackRef.current = [from];
+      }
       setReplayMatch(match);
       setExportMatch(match);
       setRoute('replay');
@@ -650,6 +737,7 @@ function MobileAppShell({
       return;
     }
 
+    const seq = deepLinkSeqRef.current;
     const targetSlug = passcodeModal.slug;
     setPasscodeModal((prev) =>
       prev ? { ...prev, submitting: true, error: null } : null,
@@ -657,12 +745,14 @@ function MobileAppShell({
 
     try {
       await ensureAuthReady();
+      if (deepLinkSeqRef.current !== seq) return;
       const { serverBaseUrl } = authSyncStore.getSnapshot();
       const res = await verifySharedLinkPasscode(
         serverBaseUrl,
         targetSlug,
         trimmedPasscode,
       );
+      if (deepLinkSeqRef.current !== seq) return;
 
       if (!res.locked && res.match) {
         setPasscodeModal(null);
@@ -697,6 +787,7 @@ function MobileAppShell({
           : null,
       );
     } catch (err) {
+      if (deepLinkSeqRef.current !== seq) return;
       setPasscodeModal((prev) =>
         prev
           ? {
@@ -735,17 +826,22 @@ function MobileAppShell({
   };
 
   const handleSelectTab = (tab: GothicTabKey) => {
+    invalidateInFlightOpens();
     switch (tab) {
       case 'folio':
+        routeStackRef.current = [];
         setRoute('home');
         break;
       case 'plaza':
+        routeStackRef.current = [];
         setRoute('plaza');
         break;
       case 'leaderboard':
+        routeStackRef.current = [];
         setRoute('stats');
         break;
       case 'profile':
+        routeStackRef.current = [];
         setRoute('profile');
         break;
       case 'new':
@@ -756,12 +852,16 @@ function MobileAppShell({
   };
 
   // Android hardware back navigation hierarchy:
-  // (1) passcodeModal -> (2) open modals -> (3) full-screen match routes -> (4) non-home tabs -> (5) exit on home
+  // (1) introCurtain -> (2) passcodeModal -> (3) open modals -> (4) full-screen match routes -> (5) non-home tabs -> (6) exit on home
   useEffect(() => {
     if (Platform.OS !== 'android') {
       return undefined;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (introVisible && initialLocation.forcedIntroProgress === null) {
+        setIntroVisible(false);
+        return true;
+      }
       if (passcodeModal !== null) {
         if (!passcodeModal.submitting) {
           setPasscodeModal(null);
@@ -785,15 +885,12 @@ function MobileAppShell({
         setPendingNewMatchScript(null);
         return true;
       }
-      if (route === 'replay') {
-        setRoute(returnRoute === 'editor' ? 'editor' : returnRoute);
-        return true;
-      }
-      if (route === 'editor' || route === 'editor-card') {
-        setRoute(returnRoute === 'plaza' ? 'plaza' : 'home');
+      if (route === 'replay' || route === 'editor' || route === 'editor-card') {
+        handleNavigateBack();
         return true;
       }
       if (route === 'plaza' || route === 'stats' || route === 'profile') {
+        routeStackRef.current = [];
         setRoute('home');
         return true;
       }
@@ -805,16 +902,25 @@ function MobileAppShell({
   }, [
     aiImportOpen,
     exportModalOpen,
+    handleNavigateBack,
+    initialLocation.forcedIntroProgress,
+    introVisible,
     newMatchModalOpen,
     passcodeModal,
-    returnRoute,
     route,
     scriptLibraryOpen,
   ]);
 
   const handleOpenPlazaMatch = async (matchId: string) => {
+    if (openingMatchIdRef.current === matchId) {
+      return;
+    }
+    const seq = openMatchSeqRef.current + 1;
+    openMatchSeqRef.current = seq;
+    openingMatchIdRef.current = matchId;
     try {
       const stored = await mobileMatchStore.getMatch(matchId);
+      if (openMatchSeqRef.current !== seq) return;
       if (stored) {
         openMatchInReplay(stored, 'plaza');
       } else {
@@ -824,11 +930,16 @@ function MobileAppShell({
         });
       }
     } catch (err) {
+      if (openMatchSeqRef.current !== seq) return;
       setDeepLinkBanner({
         kind: 'error',
         message:
           err instanceof Error ? err.message : '读取该对局记录失败，请稍后重试。',
       });
+    } finally {
+      if (openMatchSeqRef.current === seq) {
+        openingMatchIdRef.current = null;
+      }
     }
   };
 
@@ -841,8 +952,15 @@ function MobileAppShell({
       });
       return;
     }
+    if (openingMatchIdRef.current === matchOrId) {
+      return;
+    }
+    const seq = openMatchSeqRef.current + 1;
+    openMatchSeqRef.current = seq;
+    openingMatchIdRef.current = matchOrId;
     try {
       const stored = await mobileMatchStore.getMatch(matchOrId);
+      if (openMatchSeqRef.current !== seq) return;
       if (!stored) {
         setDeepLinkBanner({
           kind: 'error',
@@ -856,11 +974,16 @@ function MobileAppShell({
         seatId: null,
       });
     } catch (err) {
+      if (openMatchSeqRef.current !== seq) return;
       setDeepLinkBanner({
         kind: 'error',
         message:
           err instanceof Error ? err.message : '打开本地手札失败，请稍后重试。',
       });
+    } finally {
+      if (openMatchSeqRef.current === seq) {
+        openingMatchIdRef.current = null;
+      }
     }
   };
 
@@ -901,9 +1024,7 @@ function MobileAppShell({
             >
               <ReplayGrimoireScreen
                 match={replayMatch}
-                onBack={() =>
-                  setRoute(returnRoute === 'editor' ? 'editor' : returnRoute)
-                }
+                onBack={handleNavigateBack}
                 onOpenExport={() => openExportForMatch(replayMatch)}
                 testID="replay-grimoire-screen"
               />
@@ -921,9 +1042,7 @@ function MobileAppShell({
                   key={editorInstanceKey}
                   match={editorMatch}
                   onChangeMatch={handleEditorMatchChange}
-                  onBack={() =>
-                    setRoute(returnRoute === 'plaza' ? 'plaza' : 'home')
-                  }
+                  onBack={handleNavigateBack}
                   onOpenReplay={() => openMatchInReplay(editorMatch, 'editor')}
                   onOpenExport={() => openExportForMatch(editorMatch)}
                   initialDrawerSnap={editorInitialSnap}
@@ -983,10 +1102,7 @@ function MobileAppShell({
         <GothicBottomBar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
-          onPressNewMatch={() => {
-            setPendingNewMatchScript(null);
-            setNewMatchModalOpen(true);
-          }}
+          onPressNewMatch={() => handleSelectTab('new')}
         />
       ) : null}
 
@@ -1229,7 +1345,7 @@ function MobileAppShell({
       {/* Horological Calibration Intro Curtain */}
       <HorologicalIntroCurtain
         visible={introVisible}
-        mode={introMode}
+        mode={effectiveIntroMode}
         forcedProgress={initialLocation.forcedIntroProgress}
         onDone={() => {
           if (initialLocation.forcedIntroProgress === null) {

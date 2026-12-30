@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -62,6 +62,13 @@ const TABS: readonly { id: QuickLogTabId; label: string }[] = [
 ];
 
 export function QuickLogModal(props: QuickLogModalProps) {
+  const requestCloseRef = useRef<() => void>(props.onClose);
+  useEffect(() => {
+    if (!props.visible) {
+      requestCloseRef.current = props.onClose;
+    }
+  }, [props.onClose, props.visible]);
+
   if (!props.visible) return null;
   return (
     <Modal
@@ -69,9 +76,9 @@ export function QuickLogModal(props: QuickLogModalProps) {
       transparent
       statusBarTranslucent
       animationType="fade"
-      onRequestClose={props.onClose}
+      onRequestClose={() => requestCloseRef.current()}
     >
-      <QuickLogModalBody {...props} />
+      <QuickLogModalBody {...props} requestCloseRef={requestCloseRef} />
     </Modal>
   );
 }
@@ -83,7 +90,10 @@ function QuickLogModalBody({
   liveStatusSync,
   onClose,
   onCommitEvent,
-}: QuickLogModalProps) {
+  requestCloseRef,
+}: QuickLogModalProps & {
+  requestCloseRef: React.MutableRefObject<() => void>;
+}) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
@@ -111,6 +121,31 @@ function QuickLogModalBody({
   // Outcome
   const [winnerKind, setWinnerKind] = useState<'good' | 'evil' | 'draw'>('good');
   const [outcomeNote, setOutcomeNote] = useState<string>('');
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
+  const submittingRef = useRef<boolean>(false);
+
+  const isDirty =
+    customText.trim().length > 0 ||
+    whisperNote.trim().length > 0 ||
+    outcomeNote.trim().length > 0;
+
+  const handleRequestClose = useCallback(() => {
+    if (submittingRef.current) {
+      triggerHaptic('warning');
+      return;
+    }
+    if (isDirty) {
+      triggerHaptic('selection');
+      setShowDiscardConfirm(true);
+      return;
+    }
+    triggerHaptic('selection');
+    onClose();
+  }, [isDirty, onClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = handleRequestClose;
+  }, [handleRequestClose, requestCloseRef]);
 
   const sheetMaxWidth = Math.min(windowWidth, 460);
   const sheetMaxHeight = Math.min(windowHeight * 0.72, 560) + insets.bottom;
@@ -202,172 +237,187 @@ function QuickLogModalBody({
     `ev-${tag}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
   const handleCommit = () => {
-    const at = new Date().toISOString();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    let committed = false;
+    try {
+      const at = new Date().toISOString();
 
-    if (tab === 'custom') {
-      const clean = customText.trim();
-      if (!clean) return;
-      onCommitEvent({
-        id: makeEventId('custom'),
-        typeId: 'custom',
-        phaseId: phase.id,
-        at,
-        payload: {},
-        text: clean,
-      });
-      onClose();
-      return;
-    }
+      if (tab === 'custom') {
+        const clean = customText.trim();
+        if (!clean) return;
+        onCommitEvent({
+          id: makeEventId('custom'),
+          typeId: 'custom',
+          phaseId: phase.id,
+          at,
+          payload: {},
+          text: clean,
+        });
+        committed = true;
+        onClose();
+        return;
+      }
 
-    if (tab === 'whisper') {
-      if (whisperSeats.length < 2) return;
-      const tokens = whisperSeats
-        .map((id) => playerMentionToken(id))
-        .join(' 与 ');
-      const detail = whisperNote.trim();
-      const text = detail
-        ? `${tokens} 私聊：${detail.replace(/[。.]$/, '')}。`
-        : `${tokens} 进行了私聊交流。`;
-      onCommitEvent({
-        id: makeEventId('whisper'),
-        typeId: 'custom',
-        phaseId: phase.id,
-        at,
-        actorPlayerIds: whisperSeats,
-        payload: { quickLogTab: 'whisper' },
-        text,
-      });
-      onClose();
-      return;
-    }
+      if (tab === 'whisper') {
+        if (whisperSeats.length < 2) return;
+        const tokens = whisperSeats
+          .map((id) => playerMentionToken(id))
+          .join(' 与 ');
+        const detail = whisperNote.trim();
+        const text = detail
+          ? `${tokens} 私聊：${detail.replace(/[。.]$/, '')}。`
+          : `${tokens} 进行了私聊交流。`;
+        onCommitEvent({
+          id: makeEventId('whisper'),
+          typeId: 'custom',
+          phaseId: phase.id,
+          at,
+          actorPlayerIds: whisperSeats,
+          payload: { quickLogTab: 'whisper' },
+          text,
+        });
+        committed = true;
+        onClose();
+        return;
+      }
 
-    if (tab === 'deaths') {
-      const eventId = makeEventId('deaths');
-      if (deathSeats.length === 0) {
+      if (tab === 'deaths') {
+        const eventId = makeEventId('deaths');
+        if (deathSeats.length === 0) {
+          onCommitEvent({
+            id: eventId,
+            typeId: 'custom',
+            phaseId: phase.id,
+            at,
+            payload: { quickLogTab: 'deaths', peacefulNight: true },
+            text: '说书人宣布：昨夜为平安夜，无人死亡。',
+          });
+          committed = true;
+          onClose();
+          return;
+        }
+        const tokens = deathSeats.map((id) => playerMentionToken(id)).join('、');
+        const statusApply: StatusPatch[] = syncDeathsToTable
+          ? deathSeats.map((pid) => ({
+              playerId: pid,
+              statusId: 'dead',
+              op: 'add',
+              sourceEventId: eventId,
+            }))
+          : [];
         onCommitEvent({
           id: eventId,
           typeId: 'custom',
           phaseId: phase.id,
           at,
-          payload: { quickLogTab: 'deaths', peacefulNight: true },
-          text: '说书人宣布：昨夜为平安夜，无人死亡。',
+          targetPlayerIds: deathSeats,
+          ...(statusApply.length > 0 ? { statusApply } : {}),
+          payload: { quickLogTab: 'deaths' },
+          text: `说书人宣布：昨夜 ${tokens} 死亡了。`,
         });
+        committed = true;
         onClose();
         return;
       }
-      const tokens = deathSeats.map((id) => playerMentionToken(id)).join('、');
-      const statusApply: StatusPatch[] = syncDeathsToTable
-        ? deathSeats.map((pid) => ({
-            playerId: pid,
+
+      if (tab === 'vote') {
+        if (!nominatorId || !nomineeId || nominatorId === nomineeId) return;
+        const eventId = makeEventId('vote');
+        const a = playerMentionToken(nominatorId);
+        const b = playerMentionToken(nomineeId);
+        const ghostTokens = selectedGhostVoterIds.map((id) =>
+          playerMentionToken(id),
+        );
+        const ghostSuffix =
+          ghostTokens.length > 0
+            ? `（${ghostTokens.join('、')} 使用了幽灵票）`
+            : '';
+        const text = voteExecuted
+          ? `${a} 提名了 ${b}，获得 ${voteCount} 票${ghostSuffix}，${b} 被处决死亡。`
+          : `${a} 提名了 ${b}，获得 ${voteCount} 票${ghostSuffix}，未能处决。`;
+        const statusApply: StatusPatch[] = [];
+        if (voteExecuted) {
+          statusApply.push({
+            playerId: nomineeId,
             statusId: 'dead',
             op: 'add',
             sourceEventId: eventId,
-          }))
-        : [];
-      onCommitEvent({
-        id: eventId,
-        typeId: 'custom',
-        phaseId: phase.id,
-        at,
-        targetPlayerIds: deathSeats,
-        ...(statusApply.length > 0 ? { statusApply } : {}),
-        payload: { quickLogTab: 'deaths' },
-        text: `说书人宣布：昨夜 ${tokens} 死亡了。`,
-      });
-      onClose();
-      return;
-    }
-
-    if (tab === 'vote') {
-      if (!nominatorId || !nomineeId || nominatorId === nomineeId) return;
-      const eventId = makeEventId('vote');
-      const a = playerMentionToken(nominatorId);
-      const b = playerMentionToken(nomineeId);
-      const ghostTokens = selectedGhostVoterIds.map((id) =>
-        playerMentionToken(id),
-      );
-      const ghostSuffix =
-        ghostTokens.length > 0
-          ? `（${ghostTokens.join('、')} 使用了幽灵票）`
-          : '';
-      const text = voteExecuted
-        ? `${a} 提名了 ${b}，获得 ${voteCount} 票${ghostSuffix}，${b} 被处决死亡。`
-        : `${a} 提名了 ${b}，获得 ${voteCount} 票${ghostSuffix}，未能处决。`;
-      const statusApply: StatusPatch[] = [];
-      if (voteExecuted) {
-        statusApply.push({
-          playerId: nomineeId,
-          statusId: 'dead',
-          op: 'add',
-          sourceEventId: eventId,
-        });
-      }
-      for (const ghostId of selectedGhostVoterIds) {
-        statusApply.push({
-          playerId: ghostId,
-          statusId: customStatusKey(GHOST_VOTE_SPENT_LABEL),
-          op: 'add',
-          sourceEventId: eventId,
-        });
-      }
-      onCommitEvent({
-        id: eventId,
-        typeId: voteExecuted ? 'nominate-execute' : 'custom',
-        phaseId: phase.id,
-        at,
-        actorPlayerIds: [nominatorId],
-        targetPlayerIds: [nomineeId],
-        ...(statusApply.length > 0 ? { statusApply } : {}),
-        payload: {
-          quickLogTab: 'vote',
-          votes: voteCount,
-          executed: voteExecuted,
-          ...(selectedGhostVoterIds.length > 0
-            ? { ghostVoterIds: selectedGhostVoterIds }
-            : {}),
-        },
-        text,
-      });
-      onClose();
-      return;
-    }
-
-    if (tab === 'outcome') {
-      const optionId =
-        winnerKind === 'good'
-          ? 'good-wins'
-          : winnerKind === 'evil'
-            ? 'evil-wins'
-            : 'draw';
-      const base = composeAnnounceWinnerSnippet({ optionId }, 'zh-CN');
-      const noteClean = outcomeNote.trim();
-      const text = noteClean
-        ? `说书人宣布：${base}（${noteClean}）。`
-        : `说书人宣布：${base}。`;
-      const outcomeWinner: NonNullable<Match['outcome']>['winner'] =
-        winnerKind === 'draw' ? 'other' : winnerKind;
-      const resolvedNote =
-        noteClean || (winnerKind === 'draw' ? '平局' : undefined);
-      const nextMatch = setMatchOutcome(
-        match,
-        {
-          winner: outcomeWinner,
-          ...(resolvedNote ? { note: resolvedNote } : {}),
-        },
-        'manual',
-      );
-      onCommitEvent(
-        {
-          id: makeEventId('outcome'),
-          typeId: 'custom',
+          });
+        }
+        for (const ghostId of selectedGhostVoterIds) {
+          statusApply.push({
+            playerId: ghostId,
+            statusId: customStatusKey(GHOST_VOTE_SPENT_LABEL),
+            op: 'add',
+            sourceEventId: eventId,
+          });
+        }
+        onCommitEvent({
+          id: eventId,
+          typeId: voteExecuted ? 'nominate-execute' : 'custom',
           phaseId: phase.id,
           at,
-          payload: { quickLogTab: 'outcome', winner: winnerKind },
+          actorPlayerIds: [nominatorId],
+          targetPlayerIds: [nomineeId],
+          ...(statusApply.length > 0 ? { statusApply } : {}),
+          payload: {
+            quickLogTab: 'vote',
+            votes: voteCount,
+            executed: voteExecuted,
+            ...(selectedGhostVoterIds.length > 0
+              ? { ghostVoterIds: selectedGhostVoterIds }
+              : {}),
+          },
           text,
-        },
-        nextMatch,
-      );
-      onClose();
+        });
+        committed = true;
+        onClose();
+        return;
+      }
+
+      if (tab === 'outcome') {
+        const optionId =
+          winnerKind === 'good'
+            ? 'good-wins'
+            : winnerKind === 'evil'
+              ? 'evil-wins'
+              : 'draw';
+        const base = composeAnnounceWinnerSnippet({ optionId }, 'zh-CN');
+        const noteClean = outcomeNote.trim();
+        const text = noteClean
+          ? `说书人宣布：${base}（${noteClean}）。`
+          : `说书人宣布：${base}。`;
+        const outcomeWinner: NonNullable<Match['outcome']>['winner'] =
+          winnerKind === 'draw' ? 'other' : winnerKind;
+        const resolvedNote =
+          noteClean || (winnerKind === 'draw' ? '平局' : undefined);
+        const nextMatch = setMatchOutcome(
+          match,
+          {
+            winner: outcomeWinner,
+            ...(resolvedNote ? { note: resolvedNote } : {}),
+          },
+          'manual',
+        );
+        onCommitEvent(
+          {
+            id: makeEventId('outcome'),
+            typeId: 'custom',
+            phaseId: phase.id,
+            at,
+            payload: { quickLogTab: 'outcome', winner: winnerKind },
+            text,
+          },
+          nextMatch,
+        );
+        committed = true;
+        onClose();
+      }
+    } finally {
+      if (!committed) {
+        submittingRef.current = false;
+      }
     }
   };
 
@@ -389,10 +439,13 @@ function QuickLogModalBody({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+      }
       style={styles.keyboardWrap}
     >
       <View testID="quick-log-modal" style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleRequestClose} />
         <View
           style={[
             styles.sheetCard,
@@ -409,10 +462,7 @@ function QuickLogModalBody({
               testID="quick-log-close"
               accessibilityRole="button"
               accessibilityLabel="关闭快速记录"
-              onPress={() => {
-                triggerHaptic('selection');
-                onClose();
-              }}
+              onPress={handleRequestClose}
               style={({ pressed }) => [
                 styles.closeBtn,
                 pressed ? styles.pressed : null,
@@ -421,6 +471,38 @@ function QuickLogModalBody({
               <X size={18} strokeWidth={1.6} color={COLORS.silver} />
             </Pressable>
           </View>
+
+          {showDiscardConfirm && isDirty ? (
+            <View testID="modal-discard-confirm" style={styles.discardBar}>
+              <Text style={styles.discardBarText}>
+                有未写入的日志文本，确定放弃并关闭？
+              </Text>
+              <View style={styles.discardActions}>
+                <Pressable
+                  testID="modal-discard-keep-btn"
+                  accessibilityRole="button"
+                  onPress={() => setShowDiscardConfirm(false)}
+                  style={({ pressed }) => [
+                    styles.discardKeepBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.discardKeepText}>继续编辑</Text>
+                </Pressable>
+                <Pressable
+                  testID="modal-discard-confirm-btn"
+                  accessibilityRole="button"
+                  onPress={onClose}
+                  style={({ pressed }) => [
+                    styles.discardConfirmBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.discardConfirmText}>放弃关闭</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
 
           {/* 5 Clean Underline Tabs */}
           <ScrollView
@@ -471,7 +553,10 @@ function QuickLogModalBody({
                 <TextInput
                   testID="quick-log-custom-input"
                   value={customText}
-                  onChangeText={setCustomText}
+                  onChangeText={(text) => {
+                    setShowDiscardConfirm(false);
+                    setCustomText(text);
+                  }}
                   placeholder={`记入 ${phase.label} 事件，可点击下方芯片快速插入 @玩家 或 @角色`}
                   placeholderTextColor={COLORS.inkMuted}
                   multiline
@@ -619,7 +704,10 @@ function QuickLogModalBody({
                 <TextInput
                   testID="whisper-note-input"
                   value={whisperNote}
-                  onChangeText={setWhisperNote}
+                  onChangeText={(text) => {
+                    setShowDiscardConfirm(false);
+                    setWhisperNote(text);
+                  }}
                   placeholder="例如：互换首夜信息并排除了 3 号嫌疑"
                   placeholderTextColor={COLORS.inkMuted}
                   style={styles.textInput}
@@ -995,7 +1083,10 @@ function QuickLogModalBody({
                 <TextInput
                   testID="outcome-note-input"
                   value={outcomeNote}
-                  onChangeText={setOutcomeNote}
+                  onChangeText={(text) => {
+                    setShowDiscardConfirm(false);
+                    setOutcomeNote(text);
+                  }}
                   placeholder="例如：决赛圈成功处决小恶魔"
                   placeholderTextColor={COLORS.inkMuted}
                   style={styles.textInput}
@@ -1437,6 +1528,59 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
+  },
+  discardBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.crimsonTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.crimson,
+  },
+  discardBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  discardKeepBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardKeepText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardConfirmBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardConfirmText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   pressed: {
     opacity: 0.72,

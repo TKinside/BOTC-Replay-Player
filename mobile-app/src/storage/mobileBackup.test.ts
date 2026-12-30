@@ -11,9 +11,11 @@ import {
 import {
   MOBILE_BACKUP_SCHEMA,
   buildMobileBackupBundle,
+  buildMobileBackupBundleAsync,
   exportBackupJson,
   exportBackupJsonOnWeb,
   parseMobileBackupBundle,
+  parseMobileBackupBundleAsync,
 } from './mobileBackup';
 
 function makeSampleCustomScript(): SavedCustomScript {
@@ -349,5 +351,47 @@ describe('mobileBackup', () => {
     const nodeRes = await exportBackupJson('backup.json', '{}');
     expect(nodeRes.ok).toBe(false);
     expect(nodeRes.method).toBe('unavailable');
+  });
+
+  it('round-trips large match sets asynchronously with buildMobileBackupBundleAsync / parseMobileBackupBundleAsync while stripping credentials', async () => {
+    const matches: Match[] = Array.from({ length: 24 }, (_, idx) => ({
+      ...PREVIEW_ACTIVE_MATCH,
+      id: `async-match-${idx + 1}`,
+      title: `异步备份局 ${idx + 1}`,
+      meta: {
+        sessionToken: 'should-be-stripped',
+        apiKey: 'should-also-be-stripped',
+        index: idx + 1,
+      },
+    }));
+    const scripts: SavedCustomScript[] = Array.from({ length: 6 }, (_, idx) => ({
+      ...makeSampleCustomScript(),
+      id: `async-script-${idx + 1}`,
+      name: `异步剧本 ${idx + 1}`,
+    }));
+    const exportedAt = '2026-04-20T08:00:00.000Z';
+
+    const jsonText = await buildMobileBackupBundleAsync(
+      matches,
+      scripts,
+      exportedAt,
+      { chunkSize: 4 },
+    );
+    expect(jsonText).not.toContain('sessionToken');
+    expect(jsonText).not.toContain('apiKey');
+
+    const parsed = await parseMobileBackupBundleAsync(jsonText, { chunkSize: 4 });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.exportedAt).toBe(exportedAt);
+    expect(parsed.matches).toHaveLength(24);
+    expect(parsed.customScripts).toHaveLength(6);
+    expect(parsed.matches[23]?.id).toBe('async-match-24');
+    const firstMeta = (parsed.matches[0]?.meta ?? {}) as Record<string, unknown>;
+    expect(firstMeta.index).toBe(1);
+    expect('sessionToken' in firstMeta).toBe(false);
+
+    const invalid = await parseMobileBackupBundleAsync('{"schema":"bad"}');
+    expect(invalid.ok).toBe(false);
   });
 });

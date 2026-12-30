@@ -29,6 +29,7 @@ const MAX_RETRY_AFTER_SEC = 65;
 
 export type MobileVisionErrorCode =
   | 'missing-config'
+  | 'empty-images'
   | 'cors-blocked'
   | 'http-error'
   | 'rate-limited'
@@ -286,6 +287,37 @@ async function waitAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function createAbortError(): Error {
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+function raceWithAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(createAbortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 async function callMobileVisionChatCompletion(
   config: VisionImportConfig,
   body: Record<string, unknown>,
@@ -326,6 +358,7 @@ async function callMobileVisionChatCompletion(
   externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
   let res: Response;
+  let rawText: string;
   try {
     if (config.useServerProxy) {
       const proxyUrl = resolveVisionProxyUrl(serverBaseUrl);
@@ -337,23 +370,30 @@ async function callMobileVisionChatCompletion(
       if (cleanToken) {
         headers.Authorization = `Bearer ${cleanToken}`;
       }
-      res = await fetchImpl(proxyUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ endpointUrl, apiKey, body }),
-        signal: controller.signal,
-      });
+      res = await raceWithAbort(
+        fetchImpl(proxyUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ endpointUrl, apiKey, body }),
+          signal: controller.signal,
+        }),
+        controller.signal,
+      );
     } else {
-      res = await fetchImpl(endpointUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
+      res = await raceWithAbort(
+        fetchImpl(endpointUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        }),
+        controller.signal,
+      );
     }
+    rawText = await raceWithAbort(res.text(), controller.signal);
   } catch (err) {
     if (err instanceof MobileVisionError) throw err;
     if (err instanceof Error && err.name === 'AbortError') {
@@ -380,7 +420,6 @@ async function callMobileVisionChatCompletion(
     externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 
-  const rawText = await res.text();
   let parsedJson: unknown = rawText;
   try {
     parsedJson = rawText ? (JSON.parse(rawText) as unknown) : null;
@@ -511,7 +550,7 @@ export async function extractReplayFromImages(
     .map((item) => item.trim())
     .filter((item) => item.length > 0);
   if (images.length === 0) {
-    throw new MobileVisionError('missing-config', '请先选择至少一张复盘图片。');
+    throw new MobileVisionError('empty-images', '请先选择至少一张复盘图片。');
   }
 
   const locale: AppLocale = input.locale ?? 'zh-CN';

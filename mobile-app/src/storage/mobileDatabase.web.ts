@@ -88,6 +88,34 @@ function sortCustomScripts(
   });
 }
 
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const candidate = err as { name?: unknown; code?: unknown; message?: unknown };
+  const name = typeof candidate.name === 'string' ? candidate.name : '';
+  const code = typeof candidate.code === 'number' ? candidate.code : 0;
+  const message =
+    typeof candidate.message === 'string' ? candidate.message : '';
+  return (
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    code === 22 ||
+    code === 1014 ||
+    /quota/i.test(message)
+  );
+}
+
+function toStorageWriteError(err: unknown, fallback: string): Error {
+  if (isQuotaExceededError(err)) {
+    return new Error(
+      '浏览器本地存储空间已满，请先导出备份并清理部分旧对局后重试',
+    );
+  }
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err;
+  }
+  return new Error(fallback);
+}
+
 /**
  * Create a Web / Node / Vitest `MobileDatabaseAdapter` backed by `localStorage`
  * (or an injected `StorageLike` / in-memory `Map` fallback).
@@ -95,6 +123,14 @@ function sortCustomScripts(
 export function createWebMobileDatabase(
   storage: StorageLike = resolveDefaultStorage(),
 ): MobileDatabaseAdapter {
+  const safeSetItem = (key: string, value: string, fallback: string): void => {
+    try {
+      storage.setItem(key, value);
+    } catch (err) {
+      throw toStorageWriteError(err, fallback);
+    }
+  };
+
   const readSummaryMap = (): Record<string, MatchSummary> =>
     safeParseJson<Record<string, MatchSummary>>(
       storage.getItem(SUMMARIES_KEY),
@@ -102,7 +138,7 @@ export function createWebMobileDatabase(
     );
 
   const writeSummaryMap = (map: Record<string, MatchSummary>) => {
-    storage.setItem(SUMMARIES_KEY, JSON.stringify(map));
+    safeSetItem(SUMMARIES_KEY, JSON.stringify(map), '更新对局索引到本地存储失败');
   };
 
   const readScriptsMap = (): Record<string, SavedCustomScript> =>
@@ -112,14 +148,14 @@ export function createWebMobileDatabase(
     );
 
   const writeScriptsMap = (map: Record<string, SavedCustomScript>) => {
-    storage.setItem(SCRIPTS_KEY, JSON.stringify(map));
+    safeSetItem(SCRIPTS_KEY, JSON.stringify(map), '保存自定义剧本到本地存储失败');
   };
 
   const readPrefsMap = (): Record<string, unknown> =>
     safeParseJson<Record<string, unknown>>(storage.getItem(PREFS_KEY), {});
 
   const writePrefsMap = (map: Record<string, unknown>) => {
-    storage.setItem(PREFS_KEY, JSON.stringify(map));
+    safeSetItem(PREFS_KEY, JSON.stringify(map), '保存本地偏好设置失败');
   };
 
   return {
@@ -137,11 +173,28 @@ export function createWebMobileDatabase(
     async saveMatch(match: Match): Promise<MatchSummary> {
       const summary = buildMatchSummary(match);
       const serializedMatch = JSON.stringify(match);
+      const matchKey = `${MATCH_KEY_PREFIX}${match.id}`;
+      const previousRawMatch = storage.getItem(matchKey);
       const summaryMap = readSummaryMap();
       summaryMap[match.id] = summary;
 
-      storage.setItem(`${MATCH_KEY_PREFIX}${match.id}`, serializedMatch);
-      writeSummaryMap(summaryMap);
+      safeSetItem(matchKey, serializedMatch, '保存对局到本地存储失败');
+
+      try {
+        writeSummaryMap(summaryMap);
+      } catch (err) {
+        try {
+          if (previousRawMatch === null) {
+            storage.removeItem(matchKey);
+          } else {
+            storage.setItem(matchKey, previousRawMatch);
+          }
+        } catch {
+          // Best-effort rollback when storage is already saturated.
+        }
+        throw toStorageWriteError(err, '更新对局索引到本地存储失败');
+      }
+
       return cloneSerialized(summary);
     },
 
@@ -149,14 +202,45 @@ export function createWebMobileDatabase(
       if (matches.length === 0) return [];
       const summaryMap = readSummaryMap();
       const saved: MatchSummary[] = [];
-      for (const match of matches) {
-        const summary = buildMatchSummary(match);
-        summaryMap[match.id] = summary;
-        storage.setItem(`${MATCH_KEY_PREFIX}${match.id}`, JSON.stringify(match));
-        saved.push(cloneSerialized(summary));
+      const previousEntries: Array<{ key: string; prev: string | null }> = [];
+      const seenKeys = new Set<string>();
+
+      const rollbackMatches = () => {
+        for (let i = previousEntries.length - 1; i >= 0; i -= 1) {
+          const entry = previousEntries[i]!;
+          try {
+            if (entry.prev === null) {
+              storage.removeItem(entry.key);
+            } else {
+              storage.setItem(entry.key, entry.prev);
+            }
+          } catch {
+            // Best-effort rollback when storage is already saturated.
+          }
+        }
+      };
+
+      try {
+        for (const match of matches) {
+          const summary = buildMatchSummary(match);
+          const matchKey = `${MATCH_KEY_PREFIX}${match.id}`;
+          if (!seenKeys.has(matchKey)) {
+            seenKeys.add(matchKey);
+            previousEntries.push({
+              key: matchKey,
+              prev: storage.getItem(matchKey),
+            });
+          }
+          safeSetItem(matchKey, JSON.stringify(match), '批量保存对局到本地存储失败');
+          summaryMap[match.id] = summary;
+          saved.push(cloneSerialized(summary));
+        }
+        writeSummaryMap(summaryMap);
+        return saved;
+      } catch (err) {
+        rollbackMatches();
+        throw toStorageWriteError(err, '批量保存对局到本地存储失败');
       }
-      writeSummaryMap(summaryMap);
-      return saved;
     },
 
     async deleteMatch(id: string): Promise<void> {

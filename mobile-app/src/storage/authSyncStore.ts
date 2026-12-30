@@ -41,6 +41,7 @@ import {
 } from './mobileSecureStore';
 
 export const SESSION_TOKEN_SECRET_KEY = 'auth.sessionToken.v1';
+export const CACHED_USER_PREF_KEY = 'authSync.cachedUser.v1';
 const VERSION_MAP_PREF_KEY = 'authSync.versionMap.v1';
 const LAST_SYNCED_AT_PREF_KEY = 'authSync.lastSyncedAt.v1';
 const PENDING_SYNC_PREF_KEY = 'authSync.pendingQueue.v1';
@@ -188,6 +189,29 @@ function cloneVersionMap(map: SyncVersionMap): SyncVersionMap {
   };
 }
 
+function sanitizeCachedUser(raw: unknown): AuthUser | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.id !== 'string' ||
+    obj.id.trim().length === 0 ||
+    typeof obj.handle !== 'string' ||
+    obj.handle.trim().length === 0
+  ) {
+    return null;
+  }
+  return obj as unknown as AuthUser;
+}
+
+function isTimeoutApiError(err: unknown): boolean {
+  return (
+    err instanceof MobileApiError &&
+    (err.status === 408 || err.code === 'REQUEST_TIMEOUT')
+  );
+}
+
 /**
  * Reactive mobile account authentication, automatic bidirectional cloud sync,
  * and app update store.
@@ -209,10 +233,14 @@ export class AuthSyncStore {
 
   private readonly listeners = new Set<() => void>();
   private readonly dirtyLocalKeys = new Set<string>();
+  private readonly keyMutationSeq = new Map<string, number>();
   private readonly unsubscribeMutation: (() => void) | null = null;
+  private mutationSeq = 0;
+  private authEpoch = 0;
   private pendingQueue: PendingSyncQueue = createEmptyPendingQueue();
   private initPromise: Promise<AuthSyncSnapshot> | null = null;
   private syncPromise: Promise<SyncSummary | null> | null = null;
+  private activeSyncAbortController: AbortController | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private retriggerAfterSync = false;
   private lastAutoSyncCompletedMs = 0;
@@ -256,11 +284,50 @@ export class AuthSyncStore {
       lastError: null,
     };
 
-    if (this.autoSync) {
-      this.unsubscribeMutation = this.defaultMatchStore.onMutation(
-        this.handleLocalMutation,
-      );
+    this.unsubscribeMutation = this.defaultMatchStore.onMutation(
+      this.handleLocalMutation,
+    );
+  }
+
+  private abortActiveSyncAndBumpEpoch(): number {
+    this.authEpoch += 1;
+    this.clearDebounceTimer();
+    this.retriggerAfterSync = false;
+    if (this.activeSyncAbortController) {
+      try {
+        this.activeSyncAbortController.abort();
+      } catch {
+        // Ignore abort errors on already-settled controllers.
+      }
+      this.activeSyncAbortController = null;
     }
+    this.syncPromise = null;
+    this.initPromise = null;
+    return this.authEpoch;
+  }
+
+  private async clearSessionAndSyncState(): Promise<SyncVersionMap> {
+    this.clearDebounceTimer();
+    this.retriggerAfterSync = false;
+    this.dirtyLocalKeys.clear();
+    this.keyMutationSeq.clear();
+    this.pendingQueue = createEmptyPendingQueue();
+    this.lastAutoSyncCompletedMs = 0;
+
+    const emptyVersions = createEmptyVersionMap();
+    await this.secureStore.deleteSecret(SESSION_TOKEN_SECRET_KEY);
+    await Promise.all([
+      this.database.setPreference(CACHED_USER_PREF_KEY, null),
+      this.database.setPreference(VERSION_MAP_PREF_KEY, emptyVersions),
+      this.database.setPreference(LAST_SYNCED_AT_PREF_KEY, null),
+      this.database.setPreference(
+        PENDING_SYNC_PREF_KEY,
+        createEmptyPendingQueue(),
+      ),
+    ]).catch(() => {
+      // Keep session reset intact even if secondary preference cleanup fails.
+    });
+    return emptyVersions;
   }
 
   private computePendingChangesCount(): number {
@@ -306,15 +373,20 @@ export class AuthSyncStore {
   }
 
   private handleLocalMutation = (mutation: MobileMatchStoreMutation): void => {
-    if (!this.autoSync) return;
     if (mutation.origin === 'remote') return;
-    if (!this.snapshot.authenticated || !this.snapshot.sessionToken) return;
+    const activeAuth =
+      (this.snapshot.authenticated && Boolean(this.snapshot.sessionToken)) ||
+      Boolean(this.syncPromise);
 
     switch (mutation.kind) {
       case 'match-saved': {
         if (isSampleMatch(mutation.match)) {
           return;
         }
+        const key = `match:${mutation.id}`;
+        this.mutationSeq += 1;
+        this.keyMutationSeq.set(key, this.mutationSeq);
+        if (!activeAuth) return;
         const hadDeleted = this.pendingQueue.deletedMatchIds.includes(
           mutation.id,
         );
@@ -325,12 +397,21 @@ export class AuthSyncStore {
             );
           this.persistPendingQueue();
         }
-        this.dirtyLocalKeys.add(`match:${mutation.id}`);
+        this.dirtyLocalKeys.add(key);
+        if (this.syncPromise) {
+          this.retriggerAfterSync = true;
+        }
         this.emit({ pendingChangesCount: this.computePendingChangesCount() });
-        this.scheduleDebouncedSync();
+        if (this.autoSync) {
+          this.scheduleDebouncedSync();
+        }
         return;
       }
       case 'match-deleted': {
+        const key = `match:${mutation.id}`;
+        this.mutationSeq += 1;
+        this.keyMutationSeq.set(key, this.mutationSeq);
+        if (!activeAuth) return;
         const isTrackedOnCloud = Object.prototype.hasOwnProperty.call(
           this.snapshot.versionMap.matches,
           mutation.id,
@@ -341,7 +422,7 @@ export class AuthSyncStore {
         ) {
           return;
         }
-        this.dirtyLocalKeys.delete(`match:${mutation.id}`);
+        this.dirtyLocalKeys.delete(key);
         if (!this.pendingQueue.deletedMatchIds.includes(mutation.id)) {
           this.pendingQueue.deletedMatchIds = [
             ...this.pendingQueue.deletedMatchIds,
@@ -349,11 +430,20 @@ export class AuthSyncStore {
           ];
           this.persistPendingQueue();
         }
+        if (this.syncPromise) {
+          this.retriggerAfterSync = true;
+        }
         this.emit({ pendingChangesCount: this.computePendingChangesCount() });
-        this.scheduleDebouncedSync();
+        if (this.autoSync) {
+          this.scheduleDebouncedSync();
+        }
         return;
       }
       case 'script-saved': {
+        const key = `script:${mutation.id}`;
+        this.mutationSeq += 1;
+        this.keyMutationSeq.set(key, this.mutationSeq);
+        if (!activeAuth) return;
         const hadDeleted = this.pendingQueue.deletedScriptIds.includes(
           mutation.id,
         );
@@ -364,13 +454,22 @@ export class AuthSyncStore {
             );
           this.persistPendingQueue();
         }
-        this.dirtyLocalKeys.add(`script:${mutation.id}`);
+        this.dirtyLocalKeys.add(key);
+        if (this.syncPromise) {
+          this.retriggerAfterSync = true;
+        }
         this.emit({ pendingChangesCount: this.computePendingChangesCount() });
-        this.scheduleDebouncedSync();
+        if (this.autoSync) {
+          this.scheduleDebouncedSync();
+        }
         return;
       }
       case 'script-deleted': {
-        this.dirtyLocalKeys.delete(`script:${mutation.id}`);
+        const key = `script:${mutation.id}`;
+        this.mutationSeq += 1;
+        this.keyMutationSeq.set(key, this.mutationSeq);
+        if (!activeAuth) return;
+        this.dirtyLocalKeys.delete(key);
         if (!this.pendingQueue.deletedScriptIds.includes(mutation.id)) {
           this.pendingQueue.deletedScriptIds = [
             ...this.pendingQueue.deletedScriptIds,
@@ -378,8 +477,13 @@ export class AuthSyncStore {
           ];
           this.persistPendingQueue();
         }
+        if (this.syncPromise) {
+          this.retriggerAfterSync = true;
+        }
         this.emit({ pendingChangesCount: this.computePendingChangesCount() });
-        this.scheduleDebouncedSync();
+        if (this.autoSync) {
+          this.scheduleDebouncedSync();
+        }
         return;
       }
     }
@@ -459,34 +563,49 @@ export class AuthSyncStore {
     }
   }
 
-  private getRequestOptions(): { fetchImpl?: typeof fetch } {
-    return this.fetchImpl ? { fetchImpl: this.fetchImpl } : {};
+  private getRequestOptions(signal?: AbortSignal): {
+    fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+  } {
+    return {
+      ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
+      ...(signal ? { signal } : {}),
+    };
   }
 
   /**
    * Hydrate persisted configuration & secure Bearer token, then probe server capabilities
-   * and validate the active session. Network errors degrade gracefully to `offline`.
+   * and validate the active session. Network / 5xx / 408 cold-start errors degrade gracefully
+   * to `offline` while retaining cached authenticated identity when a session token exists.
    */
   initialize = async (): Promise<AuthSyncSnapshot> => {
     if (this.initPromise) {
       return this.initPromise;
     }
 
+    const initEpoch = this.authEpoch;
     this.emit({ loading: true, error: null });
 
-    this.initPromise = (async () => {
+    let myInitPromise: Promise<AuthSyncSnapshot> | null = null;
+    myInitPromise = (async () => {
       try {
         const [
           storedVersionMap,
           storedLastSyncedAt,
           storedPendingQueue,
+          storedCachedUser,
           storedToken,
         ] = await Promise.all([
           this.database.getPreference<SyncVersionMap>(VERSION_MAP_PREF_KEY),
           this.database.getPreference<string>(LAST_SYNCED_AT_PREF_KEY),
           this.database.getPreference<PendingSyncQueue>(PENDING_SYNC_PREF_KEY),
+          this.database.getPreference<AuthUser>(CACHED_USER_PREF_KEY),
           this.secureStore.getSecret(SESSION_TOKEN_SECRET_KEY),
         ]);
+
+        if (initEpoch !== this.authEpoch) {
+          return this.snapshot;
+        }
 
         const serverBaseUrl = this.defaultServerBaseUrl;
         const versionMap = sanitizeVersionMap(storedVersionMap);
@@ -499,6 +618,7 @@ export class AuthSyncStore {
           typeof storedToken === 'string' && storedToken.trim().length > 0
             ? storedToken.trim()
             : null;
+        const cachedUser = token ? sanitizeCachedUser(storedCachedUser) : null;
 
         this.emit({
           serverBaseUrl,
@@ -514,6 +634,9 @@ export class AuthSyncStore {
             token,
             this.getRequestOptions(),
           );
+          if (initEpoch !== this.authEpoch) {
+            return this.snapshot;
+          }
 
           let authenticated = false;
           let user: AuthUser | null = null;
@@ -528,15 +651,33 @@ export class AuthSyncStore {
               token,
               this.getRequestOptions(),
             );
+            if (initEpoch !== this.authEpoch) {
+              return this.snapshot;
+            }
             authenticated = me.authenticated && Boolean(me.user);
             user = authenticated ? me.user : null;
           }
 
           let sessionExpiredError: string | null = null;
+          let nextVersionMap = versionMap;
+          let nextLastSyncedAt = lastSyncedAt;
           if (token && !authenticated) {
-            await this.secureStore.deleteSecret(SESSION_TOKEN_SECRET_KEY);
+            nextVersionMap = await this.clearSessionAndSyncState();
+            if (initEpoch !== this.authEpoch) {
+              return this.snapshot;
+            }
             nextToken = null;
+            nextLastSyncedAt = null;
             sessionExpiredError = '登录状态已失效，请重新登录';
+          } else if (authenticated && user) {
+            await this.database
+              .setPreference(CACHED_USER_PREF_KEY, user)
+              .catch(() => {
+                // Best-effort cached user persistence.
+              });
+            if (initEpoch !== this.authEpoch) {
+              return this.snapshot;
+            }
           }
 
           this.emit({
@@ -546,6 +687,9 @@ export class AuthSyncStore {
             authenticated,
             user,
             sessionToken: nextToken,
+            versionMap: nextVersionMap,
+            lastSyncedAt: nextLastSyncedAt,
+            pendingChangesCount: this.computePendingChangesCount(),
             syncState: this.snapshot.syncState === 'offline' ? 'idle' : this.snapshot.syncState,
             error: sessionExpiredError,
             lastError: sessionExpiredError,
@@ -555,9 +699,15 @@ export class AuthSyncStore {
             void this.triggerBackgroundSync();
           }
         } catch (err) {
+          if (initEpoch !== this.authEpoch) {
+            return this.snapshot;
+          }
           if (err instanceof MobileApiError) {
             if (err.status === 401 && token) {
-              await this.secureStore.deleteSecret(SESSION_TOKEN_SECRET_KEY);
+              const emptyVersions = await this.clearSessionAndSyncState();
+              if (initEpoch !== this.authEpoch) {
+                return this.snapshot;
+              }
               const expiredMsg = '登录状态已失效，请重新登录';
               this.emit({
                 initialized: true,
@@ -565,9 +715,32 @@ export class AuthSyncStore {
                 authenticated: false,
                 user: null,
                 sessionToken: null,
+                recoveryCodes: null,
+                versionMap: emptyVersions,
+                lastSyncedAt: null,
+                lastSyncSummary: null,
+                pendingChangesCount: 0,
                 syncState: 'idle',
                 error: expiredMsg,
                 lastError: expiredMsg,
+              });
+            } else if (
+              isTimeoutApiError(err) ||
+              (err.status >= 500 && Boolean(token && cachedUser))
+            ) {
+              const offlineMsg =
+                err.message.trim().length > 0
+                  ? `云端服务暂不可用，已切换为离线模式（${err.message.trim()}）`
+                  : '云端服务暂不可用，已切换为离线模式';
+              this.emit({
+                initialized: true,
+                loading: false,
+                authenticated: Boolean(token && cachedUser),
+                user: token ? cachedUser : null,
+                sessionToken: token,
+                syncState: 'offline',
+                error: offlineMsg,
+                lastError: offlineMsg,
               });
             } else {
               this.emit({
@@ -586,6 +759,9 @@ export class AuthSyncStore {
             this.emit({
               initialized: true,
               loading: false,
+              authenticated: Boolean(token && cachedUser),
+              user: token ? cachedUser : null,
+              sessionToken: token,
               syncState: 'offline',
               error: offlineMsg,
               lastError: offlineMsg,
@@ -595,15 +771,19 @@ export class AuthSyncStore {
 
         return this.snapshot;
       } finally {
-        this.initPromise = null;
+        if (this.initPromise === myInitPromise) {
+          this.initPromise = null;
+        }
       }
     })();
 
-    return this.initPromise;
+    this.initPromise = myInitPromise;
+    return myInitPromise;
   };
 
   /** Sign in with handle/email + password and persist returned Bearer token in secure storage. */
   login = async (identifier: string, password: string): Promise<AuthUser> => {
+    const opEpoch = this.abortActiveSyncAndBumpEpoch();
     this.emit({ loading: true, error: null });
     try {
       const res = await loginAccount(
@@ -611,12 +791,23 @@ export class AuthSyncStore {
         { identifier, password },
         this.getRequestOptions(),
       );
+      if (opEpoch !== this.authEpoch) {
+        return res.user;
+      }
       const token =
         typeof res.sessionToken === 'string' && res.sessionToken.trim().length > 0
           ? res.sessionToken.trim()
           : null;
       if (token) {
         await this.secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, token);
+      }
+      await this.database
+        .setPreference(CACHED_USER_PREF_KEY, res.user)
+        .catch(() => {
+          // Best-effort cached user persistence.
+        });
+      if (opEpoch !== this.authEpoch) {
+        return res.user;
       }
       this.emit({
         initialized: true,
@@ -632,6 +823,9 @@ export class AuthSyncStore {
       }
       return res.user;
     } catch (err) {
+      if (opEpoch !== this.authEpoch) {
+        throw err;
+      }
       const message =
         err instanceof Error ? err.message : '登录失败，请检查账号和密码';
       this.emit({ loading: false, error: message });
@@ -643,6 +837,7 @@ export class AuthSyncStore {
   register = async (
     input: RegisterAccountInput,
   ): Promise<{ user: AuthUser; recoveryCodes: string[] }> => {
+    const opEpoch = this.abortActiveSyncAndBumpEpoch();
     this.emit({ loading: true, error: null });
     try {
       const res = await registerAccount(
@@ -650,6 +845,12 @@ export class AuthSyncStore {
         input,
         this.getRequestOptions(),
       );
+      const recoveryCodes = Array.isArray(res.recoveryCodes)
+        ? res.recoveryCodes.slice()
+        : [];
+      if (opEpoch !== this.authEpoch) {
+        return { user: res.user, recoveryCodes };
+      }
       const token =
         typeof res.sessionToken === 'string' && res.sessionToken.trim().length > 0
           ? res.sessionToken.trim()
@@ -657,9 +858,14 @@ export class AuthSyncStore {
       if (token) {
         await this.secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, token);
       }
-      const recoveryCodes = Array.isArray(res.recoveryCodes)
-        ? res.recoveryCodes.slice()
-        : [];
+      await this.database
+        .setPreference(CACHED_USER_PREF_KEY, res.user)
+        .catch(() => {
+          // Best-effort cached user persistence.
+        });
+      if (opEpoch !== this.authEpoch) {
+        return { user: res.user, recoveryCodes };
+      }
       this.emit({
         initialized: true,
         loading: false,
@@ -675,6 +881,9 @@ export class AuthSyncStore {
       }
       return { user: res.user, recoveryCodes };
     } catch (err) {
+      if (opEpoch !== this.authEpoch) {
+        throw err;
+      }
       const message =
         err instanceof Error ? err.message : '注册失败，请稍后重试';
       this.emit({ loading: false, error: message });
@@ -686,9 +895,9 @@ export class AuthSyncStore {
   logout = async (): Promise<void> => {
     const token = this.snapshot.sessionToken;
     const baseUrl = this.snapshot.serverBaseUrl;
-    this.clearDebounceTimer();
-    this.retriggerAfterSync = false;
+    const opEpoch = this.abortActiveSyncAndBumpEpoch();
     this.dirtyLocalKeys.clear();
+    this.keyMutationSeq.clear();
     this.pendingQueue = createEmptyPendingQueue();
     this.lastAutoSyncCompletedMs = 0;
     this.emit({ loading: true, error: null });
@@ -701,16 +910,14 @@ export class AuthSyncStore {
       }
     }
 
-    await this.secureStore.deleteSecret(SESSION_TOKEN_SECRET_KEY);
-    const emptyVersions = createEmptyVersionMap();
-    await Promise.all([
-      this.database.setPreference(VERSION_MAP_PREF_KEY, emptyVersions),
-      this.database.setPreference(LAST_SYNCED_AT_PREF_KEY, null),
-      this.database.setPreference(
-        PENDING_SYNC_PREF_KEY,
-        createEmptyPendingQueue(),
-      ),
-    ]);
+    if (opEpoch !== this.authEpoch) {
+      return;
+    }
+
+    const emptyVersions = await this.clearSessionAndSyncState();
+    if (opEpoch !== this.authEpoch) {
+      return;
+    }
 
     this.emit({
       loading: false,
@@ -786,14 +993,28 @@ export class AuthSyncStore {
     }
 
     const baseUrl = this.snapshot.serverBaseUrl;
-    const reqOpts = this.getRequestOptions();
+    const syncEpoch = this.authEpoch;
+    const isStaleEpoch = (): boolean => syncEpoch !== this.authEpoch;
+    const syncAbortController = new AbortController();
+    this.activeSyncAbortController = syncAbortController;
+    const reqOpts = this.getRequestOptions(syncAbortController.signal);
     const nextVersionMap = cloneVersionMap(this.snapshot.versionMap);
-    const dirtySnapshot = new Set(this.dirtyLocalKeys);
+    const syncStartSeq = this.mutationSeq;
+    const dirtySnapshotSeqs = new Map<string, number>();
+    for (const key of this.dirtyLocalKeys) {
+      dirtySnapshotSeqs.set(key, this.keyMutationSeq.get(key) ?? 0);
+    }
+
+    const unsubscribeExtraMutation =
+      matchStore !== this.defaultMatchStore
+        ? matchStore.onMutation(this.handleLocalMutation)
+        : null;
 
     this.clearDebounceTimer();
     this.emit({ syncState: 'syncing', error: null });
 
-    this.syncPromise = (async (): Promise<SyncSummary | null> => {
+    let mySyncPromise: Promise<SyncSummary | null> | null = null;
+    mySyncPromise = (async (): Promise<SyncSummary | null> => {
       let pulledMatches = 0;
       let pushedMatches = 0;
       let pulledScripts = 0;
@@ -802,12 +1023,14 @@ export class AuthSyncStore {
       try {
         if (!matchStore.getSnapshot().initialized) {
           await matchStore.ensureSeeded();
+          if (isStaleEpoch()) return null;
         }
 
         // Hydrate any persisted pending delete queue if syncNow was called before initialize().
         const storedQueue = await this.database.getPreference<PendingSyncQueue>(
           PENDING_SYNC_PREF_KEY,
         );
+        if (isStaleEpoch()) return null;
         if (storedQueue) {
           const hydrated = sanitizePendingQueue(storedQueue);
           this.pendingQueue = {
@@ -828,26 +1051,32 @@ export class AuthSyncStore {
 
         // Step 0: Flush queued cloud deletions before pulling bootstrap.
         for (const id of [...this.pendingQueue.deletedMatchIds]) {
+          if (isStaleEpoch()) return null;
           try {
             await deleteCloudMatch(baseUrl, token, id, reqOpts);
           } catch (err) {
+            if (isStaleEpoch()) return null;
             if (!(err instanceof MobileApiError && err.status === 404)) {
               throw err;
             }
           }
+          if (isStaleEpoch()) return null;
           this.pendingQueue.deletedMatchIds =
             this.pendingQueue.deletedMatchIds.filter((item) => item !== id);
           delete nextVersionMap.matches[id];
         }
 
         for (const id of [...this.pendingQueue.deletedScriptIds]) {
+          if (isStaleEpoch()) return null;
           try {
             await deleteCloudScript(baseUrl, token, id, reqOpts);
           } catch (err) {
+            if (isStaleEpoch()) return null;
             if (!(err instanceof MobileApiError && err.status === 404)) {
               throw err;
             }
           }
+          if (isStaleEpoch()) return null;
           this.pendingQueue.deletedScriptIds =
             this.pendingQueue.deletedScriptIds.filter((item) => item !== id);
           delete nextVersionMap.scripts[id];
@@ -857,6 +1086,7 @@ export class AuthSyncStore {
           PENDING_SYNC_PREF_KEY,
           clonePendingQueue(this.pendingQueue),
         );
+        if (isStaleEpoch()) return null;
 
         const bootstrap = await fetchSyncBootstrap(
           baseUrl,
@@ -864,16 +1094,23 @@ export class AuthSyncStore {
           undefined,
           reqOpts,
         );
+        if (isStaleEpoch()) return null;
         await yieldToEventLoop();
+        if (isStaleEpoch()) return null;
 
-        // Load current local matches in chunks so JS thread stays responsive.
+        // Load current local matches transiently in chunks so JS thread stays responsive and LRU cache is not thrashed.
         const localSummaries = matchStore.getSnapshot().summaries;
         const localMatchesById = new Map<string, Match>();
+        const localMatchReadSeq = new Map<string, number>();
         for (let i = 0; i < localSummaries.length; i += 1) {
+          if (isStaleEpoch()) return null;
           const summary = localSummaries[i]!;
-          const full = await matchStore.getMatch(summary.id);
+          const readSeq = this.keyMutationSeq.get(`match:${summary.id}`) ?? 0;
+          const full = await matchStore.readMatchTransient(summary.id);
+          if (isStaleEpoch()) return null;
           if (full) {
             localMatchesById.set(full.id, full);
+            localMatchReadSeq.set(full.id, readSeq);
           }
           if ((i + 1) % SYNC_READ_CHUNK_SIZE === 0 && i + 1 < localSummaries.length) {
             await yieldToEventLoop();
@@ -881,9 +1118,15 @@ export class AuthSyncStore {
         }
 
         const localScripts = await matchStore.listCustomScripts();
+        if (isStaleEpoch()) return null;
         const localScriptsById = new Map<string, SavedCustomScript>();
+        const localScriptReadSeq = new Map<string, number>();
         for (const script of localScripts) {
           localScriptsById.set(script.id, script);
+          localScriptReadSeq.set(
+            script.id,
+            this.keyMutationSeq.get(`script:${script.id}`) ?? 0,
+          );
         }
 
         const activeCloudMatches = new Map<string, CloudMatchEnvelope>();
@@ -911,6 +1154,14 @@ export class AuthSyncStore {
         // Step 1: Collect cloud pulls & untouched preview seed deletions and apply in ONE batch.
         const matchesToSave: Match[] = [];
         for (const [clientId, env] of activeCloudMatches) {
+          // Never resurrect a match deleted locally while bootstrap was in-flight,
+          // and never clobber a match edited locally mid-sync.
+          if (this.pendingQueue.deletedMatchIds.includes(clientId)) {
+            continue;
+          }
+          if ((this.keyMutationSeq.get(`match:${clientId}`) ?? 0) > syncStartSeq) {
+            continue;
+          }
           const cloudMatch = env.match!;
           const localMatch = localMatchesById.get(clientId);
           if (
@@ -944,6 +1195,12 @@ export class AuthSyncStore {
 
         const scriptsToSave: SavedCustomScript[] = [];
         for (const [clientId, env] of activeCloudScripts) {
+          if (this.pendingQueue.deletedScriptIds.includes(clientId)) {
+            continue;
+          }
+          if ((this.keyMutationSeq.get(`script:${clientId}`) ?? 0) > syncStartSeq) {
+            continue;
+          }
           const cloudScript = env.script!;
           const localScript = localScriptsById.get(clientId);
           if (
@@ -961,22 +1218,41 @@ export class AuthSyncStore {
           }
         }
 
+        if (isStaleEpoch()) return null;
+
+        const safeMatchesToSave = matchesToSave.filter(
+          (m) =>
+            !this.pendingQueue.deletedMatchIds.includes(m.id) &&
+            (this.keyMutationSeq.get(`match:${m.id}`) ?? 0) <= syncStartSeq,
+        );
+        const safeScriptsToSave = scriptsToSave.filter(
+          (s) =>
+            !this.pendingQueue.deletedScriptIds.includes(s.id) &&
+            (this.keyMutationSeq.get(`script:${s.id}`) ?? 0) <= syncStartSeq,
+        );
+
         if (
-          matchesToSave.length > 0 ||
+          safeMatchesToSave.length > 0 ||
           seedIdsToDelete.length > 0 ||
-          scriptsToSave.length > 0
+          safeScriptsToSave.length > 0
         ) {
           await matchStore.applyRemoteSyncBatch({
-            saveMatches: matchesToSave,
+            saveMatches: safeMatchesToSave,
             deleteMatchIds: seedIdsToDelete,
-            saveScripts: scriptsToSave,
+            saveScripts: safeScriptsToSave,
           });
+          if (isStaleEpoch()) return null;
           await yieldToEventLoop();
+          if (isStaleEpoch()) return null;
         }
 
         // Step 2: Push non-sample local matches & custom scripts missing or newer locally.
         for (const localMatch of localMatchesById.values()) {
+          if (isStaleEpoch()) return null;
           if (isSampleMatch(localMatch)) {
+            continue;
+          }
+          if (this.pendingQueue.deletedMatchIds.includes(localMatch.id)) {
             continue;
           }
 
@@ -1016,21 +1292,47 @@ export class AuthSyncStore {
               false,
               reqOpts,
             );
+            if (isStaleEpoch()) return null;
             nextVersionMap.matches[localMatch.id] = pushed.version;
             pushedMatches += 1;
           } catch (err) {
+            if (isStaleEpoch()) return null;
             if (err instanceof MobileSyncConflictError) {
               const localMs = toTimestampMs(localMatch.updatedAt);
-              const serverMs = toTimestampMs(
-                err.serverMatch?.updatedAt ?? err.serverUpdatedAt,
-              );
-              if (serverMs > localMs && err.serverMatch && !err.deletedAt) {
-                await matchStore.saveMatch(err.serverMatch, {
-                  origin: 'remote',
-                });
-                localMatchesById.set(localMatch.id, err.serverMatch);
-                nextVersionMap.matches[localMatch.id] = err.serverVersion;
-                pulledMatches += 1;
+              const serverMs = err.deletedAt
+                ? Math.max(
+                    toTimestampMs(err.deletedAt),
+                    toTimestampMs(err.serverUpdatedAt),
+                  )
+                : toTimestampMs(
+                    err.serverMatch?.updatedAt ?? err.serverUpdatedAt,
+                  );
+              const matchKey = `match:${localMatch.id}`;
+              const readSeq =
+                localMatchReadSeq.get(localMatch.id) ?? syncStartSeq;
+              const mutatedMidSync =
+                (this.keyMutationSeq.get(matchKey) ?? 0) > readSeq;
+
+              if (serverMs > localMs && err.deletedAt) {
+                if (!mutatedMidSync) {
+                  await matchStore.deleteMatch(localMatch.id, {
+                    origin: 'remote',
+                  });
+                  if (isStaleEpoch()) return null;
+                  localMatchesById.delete(localMatch.id);
+                  this.dirtyLocalKeys.delete(matchKey);
+                  delete nextVersionMap.matches[localMatch.id];
+                }
+              } else if (serverMs > localMs && err.serverMatch) {
+                if (!mutatedMidSync) {
+                  await matchStore.saveMatch(err.serverMatch, {
+                    origin: 'remote',
+                  });
+                  if (isStaleEpoch()) return null;
+                  localMatchesById.set(localMatch.id, err.serverMatch);
+                  nextVersionMap.matches[localMatch.id] = err.serverVersion;
+                  pulledMatches += 1;
+                }
               } else if (localMs >= serverMs) {
                 const retry = await upsertCloudMatch(
                   baseUrl,
@@ -1040,6 +1342,7 @@ export class AuthSyncStore {
                   true,
                   reqOpts,
                 );
+                if (isStaleEpoch()) return null;
                 nextVersionMap.matches[localMatch.id] = retry.version;
                 pushedMatches += 1;
               } else {
@@ -1053,6 +1356,11 @@ export class AuthSyncStore {
         }
 
         for (const localScript of localScriptsById.values()) {
+          if (isStaleEpoch()) return null;
+          if (this.pendingQueue.deletedScriptIds.includes(localScript.id)) {
+            continue;
+          }
+
           const cloudEnv = activeCloudScripts.get(localScript.id);
           const deletedEnv = deletedCloudScripts.get(localScript.id);
 
@@ -1088,21 +1396,47 @@ export class AuthSyncStore {
               false,
               reqOpts,
             );
+            if (isStaleEpoch()) return null;
             nextVersionMap.scripts[localScript.id] = pushed.version;
             pushedScripts += 1;
           } catch (err) {
+            if (isStaleEpoch()) return null;
             if (err instanceof MobileSyncConflictError) {
               const localMs = toTimestampMs(localScript.updatedAt);
-              const serverMs = toTimestampMs(
-                err.serverScript?.updatedAt ?? err.serverUpdatedAt,
-              );
-              if (serverMs > localMs && err.serverScript && !err.deletedAt) {
-                await matchStore.saveCustomScript(err.serverScript, {
-                  origin: 'remote',
-                });
-                localScriptsById.set(localScript.id, err.serverScript);
-                nextVersionMap.scripts[localScript.id] = err.serverVersion;
-                pulledScripts += 1;
+              const serverMs = err.deletedAt
+                ? Math.max(
+                    toTimestampMs(err.deletedAt),
+                    toTimestampMs(err.serverUpdatedAt),
+                  )
+                : toTimestampMs(
+                    err.serverScript?.updatedAt ?? err.serverUpdatedAt,
+                  );
+              const scriptKey = `script:${localScript.id}`;
+              const readSeq =
+                localScriptReadSeq.get(localScript.id) ?? syncStartSeq;
+              const mutatedMidSync =
+                (this.keyMutationSeq.get(scriptKey) ?? 0) > readSeq;
+
+              if (serverMs > localMs && err.deletedAt) {
+                if (!mutatedMidSync) {
+                  await matchStore.deleteCustomScript(localScript.id, {
+                    origin: 'remote',
+                  });
+                  if (isStaleEpoch()) return null;
+                  localScriptsById.delete(localScript.id);
+                  this.dirtyLocalKeys.delete(scriptKey);
+                  delete nextVersionMap.scripts[localScript.id];
+                }
+              } else if (serverMs > localMs && err.serverScript) {
+                if (!mutatedMidSync) {
+                  await matchStore.saveCustomScript(err.serverScript, {
+                    origin: 'remote',
+                  });
+                  if (isStaleEpoch()) return null;
+                  localScriptsById.set(localScript.id, err.serverScript);
+                  nextVersionMap.scripts[localScript.id] = err.serverVersion;
+                  pulledScripts += 1;
+                }
               } else if (localMs >= serverMs) {
                 const retry = await upsertCloudScript(
                   baseUrl,
@@ -1112,6 +1446,7 @@ export class AuthSyncStore {
                   true,
                   reqOpts,
                 );
+                if (isStaleEpoch()) return null;
                 nextVersionMap.scripts[localScript.id] = retry.version;
                 pushedScripts += 1;
               } else {
@@ -1124,9 +1459,15 @@ export class AuthSyncStore {
           await yieldToEventLoop();
         }
 
+        if (isStaleEpoch()) return null;
+
         // Step 3: Persist updated version map, pending queue, and sync summary.
-        for (const key of dirtySnapshot) {
-          this.dirtyLocalKeys.delete(key);
+        // Only clear dirty keys whose mutation sequence did not advance during upload.
+        for (const [key, snapSeq] of dirtySnapshotSeqs) {
+          const currentSeq = this.keyMutationSeq.get(key) ?? 0;
+          if (currentSeq <= snapSeq) {
+            this.dirtyLocalKeys.delete(key);
+          }
         }
         this.lastAutoSyncCompletedMs = Date.now();
         const syncedAt = bootstrap.serverTime || new Date().toISOString();
@@ -1146,6 +1487,7 @@ export class AuthSyncStore {
             clonePendingQueue(this.pendingQueue),
           ),
         ]);
+        if (isStaleEpoch()) return null;
 
         this.emit({
           syncState: 'synced',
@@ -1157,6 +1499,30 @@ export class AuthSyncStore {
         });
         return summary;
       } catch (err) {
+        if (isStaleEpoch()) {
+          return null;
+        }
+
+        if (err instanceof MobileApiError && err.status === 401) {
+          const emptyVersions = await this.clearSessionAndSyncState();
+          if (isStaleEpoch()) return null;
+          const expiredMsg = '登录状态已失效，请重新登录';
+          this.emit({
+            authenticated: false,
+            user: null,
+            sessionToken: null,
+            recoveryCodes: null,
+            versionMap: emptyVersions,
+            lastSyncedAt: null,
+            lastSyncSummary: null,
+            pendingChangesCount: 0,
+            syncState: 'error',
+            error: expiredMsg,
+            lastError: expiredMsg,
+          });
+          throw err;
+        }
+
         await Promise.all([
           this.database.setPreference(VERSION_MAP_PREF_KEY, nextVersionMap),
           this.database.setPreference(
@@ -1166,30 +1532,31 @@ export class AuthSyncStore {
         ]).catch(() => {
           // Keep original sync error intact if secondary queue persistence also fails.
         });
+        if (isStaleEpoch()) return null;
+
+        if (err instanceof MobileApiError && isTimeoutApiError(err)) {
+          const timeoutMessage =
+            err.message.trim().length > 0
+              ? err.message.trim()
+              : '云端请求超时，改动已暂存本地';
+          this.emit({
+            versionMap: nextVersionMap,
+            pendingChangesCount: this.computePendingChangesCount(),
+            syncState: 'offline',
+            error: timeoutMessage,
+            lastError: timeoutMessage,
+          });
+          return null;
+        }
 
         if (err instanceof MobileApiError) {
-          if (err.status === 401) {
-            await this.secureStore.deleteSecret(SESSION_TOKEN_SECRET_KEY);
-            const expiredMsg = '登录状态已失效，请重新登录';
-            this.emit({
-              authenticated: false,
-              user: null,
-              sessionToken: null,
-              versionMap: nextVersionMap,
-              pendingChangesCount: this.computePendingChangesCount(),
-              syncState: 'error',
-              error: expiredMsg,
-              lastError: expiredMsg,
-            });
-          } else {
-            this.emit({
-              versionMap: nextVersionMap,
-              pendingChangesCount: this.computePendingChangesCount(),
-              syncState: 'error',
-              error: err.message,
-              lastError: err.message,
-            });
-          }
+          this.emit({
+            versionMap: nextVersionMap,
+            pendingChangesCount: this.computePendingChangesCount(),
+            syncState: 'error',
+            error: err.message,
+            lastError: err.message,
+          });
           throw err;
         }
 
@@ -1206,8 +1573,15 @@ export class AuthSyncStore {
         });
         return null;
       } finally {
-        this.syncPromise = null;
+        unsubscribeExtraMutation?.();
+        if (this.syncPromise === mySyncPromise) {
+          this.syncPromise = null;
+        }
+        if (this.activeSyncAbortController === syncAbortController) {
+          this.activeSyncAbortController = null;
+        }
         if (
+          !isStaleEpoch() &&
           this.retriggerAfterSync &&
           this.autoSync &&
           this.snapshot.authenticated &&
@@ -1219,7 +1593,8 @@ export class AuthSyncStore {
       }
     })();
 
-    return this.syncPromise;
+    this.syncPromise = mySyncPromise;
+    return mySyncPromise;
   };
 }
 

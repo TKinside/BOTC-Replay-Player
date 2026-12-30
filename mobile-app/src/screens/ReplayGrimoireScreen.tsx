@@ -78,6 +78,7 @@ import {
 const SPEED_OPTIONS = [0.75, 1, 1.5, 2] as const;
 type MobileReplaySpeed = (typeof SPEED_OPTIONS)[number];
 
+const LOG_WINDOW_PAGE_SIZE = 40;
 const ARC_SVG_RADIUS_PCT = 42;
 const ARC_SVG_RADIUS_PX = ARC_SVG_RADIUS_PCT * 8; // 336 in 800x800 viewBox
 const DIAL_TICK_INDICES = Array.from({ length: 36 }, (_, idx) => idx);
@@ -186,9 +187,20 @@ function ReplayGrimoireScreenContent({
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotionPref();
 
-  const [stepIndex, setStepIndex] = useState(0);
-  const [segmentKind, setSegmentKind] =
-    useState<ReplayVideoSegment['kind']>('opening');
+  const [cursor, setCursor] = useState<{
+    stepIndex: number;
+    segmentKind: ReplayVideoSegment['kind'];
+  }>({
+    stepIndex: 0,
+    segmentKind: 'opening',
+  });
+  const [logWindowState, setLogWindowState] = useState<{
+    phaseId: string | null;
+    limit: number;
+  }>({
+    phaseId: null,
+    limit: LOG_WINDOW_PAGE_SIZE,
+  });
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<MobileReplaySpeed>(1);
   const [perspective, setPerspective] =
@@ -220,9 +232,9 @@ function ReplayGrimoireScreenContent({
   );
 
   const totalSteps = timeline.totalSteps;
-  const clampedStepIndex = Math.max(0, Math.min(totalSteps, stepIndex));
+  const clampedStepIndex = Math.max(0, Math.min(totalSteps, cursor.stepIndex));
   const effectiveSegmentKind: ReplayVideoSegment['kind'] =
-    totalSteps === 0 ? 'opening' : segmentKind;
+    totalSteps === 0 ? 'opening' : cursor.segmentKind;
   const currentFrame = timeline.frames[clampedStepIndex] ?? timeline.frames[0]!;
 
   const scriptName = useMemo(
@@ -392,18 +404,18 @@ function ReplayGrimoireScreenContent({
         if (localProgress >= 1) {
           stepProgressRef.current = 0;
           if (effectiveSegmentKind === 'opening') {
-            setStepIndex(1);
-            setSegmentKind('step');
+            setCursor({ stepIndex: 1, segmentKind: 'step' });
             return;
           }
           if (effectiveSegmentKind === 'step') {
             if (clampedStepIndex < totalSteps) {
-              setStepIndex(clampedStepIndex + 1);
-              setSegmentKind('step');
+              setCursor({
+                stepIndex: clampedStepIndex + 1,
+                segmentKind: 'step',
+              });
               return;
             }
-            setStepIndex(totalSteps);
-            setSegmentKind('ending');
+            setCursor({ stepIndex: totalSteps, segmentKind: 'ending' });
             return;
           }
           setPlaying(false);
@@ -439,42 +451,53 @@ function ReplayGrimoireScreenContent({
     // Only restart from step 0 when already on the ending stage.
     if (effectiveSegmentKind === 'ending') {
       stepProgressRef.current = 0;
-      setStepIndex(0);
-      setSegmentKind('opening');
+      setCursor({ stepIndex: 0, segmentKind: 'opening' });
       progressAnim.setValue(0);
     }
     setPlaying(true);
   }, [effectiveSegmentKind, playing, progressAnim, totalSteps]);
 
   const handleStepPrev = useCallback(() => {
-    if (clampedStepIndex === 0 && effectiveSegmentKind !== 'ending') return;
+    if (totalSteps === 0) return;
     triggerHaptic('selection');
     setPlaying(false);
     stepProgressRef.current = 0;
-    if (effectiveSegmentKind === 'ending' && totalSteps > 0) {
-      setStepIndex(totalSteps);
-      setSegmentKind('step');
-      return;
-    }
-    const next = stepReplayIndex(clampedStepIndex, -1, totalSteps);
-    setStepIndex(next);
-    setSegmentKind(next === 0 ? 'opening' : 'step');
-  }, [clampedStepIndex, effectiveSegmentKind, totalSteps]);
+    setCursor((prev) => {
+      const curStep = Math.max(0, Math.min(totalSteps, prev.stepIndex));
+      if (curStep === 0 && prev.segmentKind !== 'ending') {
+        return prev;
+      }
+      if (prev.segmentKind === 'ending') {
+        return { stepIndex: totalSteps, segmentKind: 'step' };
+      }
+      const next = stepReplayIndex(curStep, -1, totalSteps);
+      return {
+        stepIndex: next,
+        segmentKind: next === 0 ? 'opening' : 'step',
+      };
+    });
+  }, [totalSteps]);
 
   const handleStepNext = useCallback(() => {
-    if (totalSteps === 0 || effectiveSegmentKind === 'ending') return;
+    if (totalSteps === 0) return;
     triggerHaptic('selection');
     setPlaying(false);
     stepProgressRef.current = 0;
-    if (clampedStepIndex >= totalSteps) {
-      setStepIndex(totalSteps);
-      setSegmentKind('ending');
-      return;
-    }
-    const next = stepReplayIndex(clampedStepIndex, 1, totalSteps);
-    setStepIndex(next);
-    setSegmentKind(next === 0 ? 'opening' : 'step');
-  }, [clampedStepIndex, effectiveSegmentKind, totalSteps]);
+    setCursor((prev) => {
+      const curStep = Math.max(0, Math.min(totalSteps, prev.stepIndex));
+      if (prev.segmentKind === 'ending') {
+        return prev;
+      }
+      if (curStep >= totalSteps) {
+        return { stepIndex: totalSteps, segmentKind: 'ending' };
+      }
+      const next = stepReplayIndex(curStep, 1, totalSteps);
+      return {
+        stepIndex: next,
+        segmentKind: next === 0 ? 'opening' : 'step',
+      };
+    });
+  }, [totalSteps]);
 
   const handleJumpStep = useCallback(
     (targetStep: number, jumpOptions?: { toEnding?: boolean }) => {
@@ -482,13 +505,14 @@ function ReplayGrimoireScreenContent({
       setPlaying(false);
       stepProgressRef.current = 0;
       if ((jumpOptions?.toEnding || targetStep > totalSteps) && totalSteps > 0) {
-        setStepIndex(totalSteps);
-        setSegmentKind('ending');
+        setCursor({ stepIndex: totalSteps, segmentKind: 'ending' });
         return;
       }
       const clamped = Math.max(0, Math.min(totalSteps, targetStep));
-      setStepIndex(clamped);
-      setSegmentKind(clamped === 0 ? 'opening' : 'step');
+      setCursor({
+        stepIndex: clamped,
+        segmentKind: clamped === 0 ? 'opening' : 'step',
+      });
     },
     [totalSteps],
   );
@@ -606,9 +630,35 @@ function ReplayGrimoireScreenContent({
     );
   }, [currentPhaseId, timeline.frames]);
 
+  const effectiveLogLimit =
+    logWindowState.phaseId === currentPhaseId
+      ? logWindowState.limit
+      : LOG_WINDOW_PAGE_SIZE;
+
+  const visiblePhaseFrames = useMemo(() => {
+    if (currentPhaseFrames.length <= effectiveLogLimit) {
+      return currentPhaseFrames;
+    }
+    const activeLocalIdx = currentPhaseFrames.findIndex(
+      (f) => f.stepIndex === clampedStepIndex,
+    );
+    if (activeLocalIdx < 0) {
+      return currentPhaseFrames.slice(0, effectiveLogLimit);
+    }
+    const leadOffset = Math.floor(effectiveLogLimit / 3);
+    const maxStart = Math.max(0, currentPhaseFrames.length - effectiveLogLimit);
+    const start = Math.max(0, Math.min(maxStart, activeLocalIdx - leadOffset));
+    return currentPhaseFrames.slice(start, start + effectiveLogLimit);
+  }, [clampedStepIndex, currentPhaseFrames, effectiveLogLimit]);
+
+  const hiddenPhaseLogCount = Math.max(
+    0,
+    currentPhaseFrames.length - visiblePhaseFrames.length,
+  );
+
   const phaseDeadSetsByStep = useMemo(() => {
     const map = new Map<number, ReadonlySet<string>>();
-    for (const item of currentPhaseFrames) {
+    for (const item of visiblePhaseFrames) {
       const deadSet = new Set<string>();
       for (const [pid, st] of item.statusesBefore.entries()) {
         if (st.dead) deadSet.add(pid);
@@ -616,7 +666,7 @@ function ReplayGrimoireScreenContent({
       map.set(item.stepIndex, deadSet);
     }
     return map;
-  }, [currentPhaseFrames]);
+  }, [visiblePhaseFrames]);
 
   useEffect(() => {
     logRowYMapRef.current.clear();
@@ -632,7 +682,7 @@ function ReplayGrimoireScreenContent({
       });
       return;
     }
-    const localIdx = currentPhaseFrames.findIndex(
+    const localIdx = visiblePhaseFrames.findIndex(
       (f) => f.stepIndex === clampedStepIndex,
     );
     if (localIdx >= 0 && logScrollRef.current) {
@@ -641,7 +691,7 @@ function ReplayGrimoireScreenContent({
         animated: true,
       });
     }
-  }, [clampedStepIndex, currentPhaseFrames, tableFocusMode]);
+  }, [clampedStepIndex, tableFocusMode, visiblePhaseFrames]);
 
   const outcomeSeal = useMemo(
     () => getOutcomeSealDisplay(timeline.outcome),
@@ -1527,7 +1577,7 @@ function ReplayGrimoireScreenContent({
                 contentContainerStyle={styles.logScrollContent}
                 showsVerticalScrollIndicator={false}
               >
-                {currentPhaseFrames.map((item) => {
+                {visiblePhaseFrames.map((item) => {
                   const isCurrent =
                     item.stepIndex === clampedStepIndex &&
                     effectiveSegmentKind === 'step';
@@ -1583,6 +1633,29 @@ function ReplayGrimoireScreenContent({
                     </Pressable>
                   );
                 })}
+
+                {hiddenPhaseLogCount > 0 ? (
+                  <Pressable
+                    testID="replay-load-more-btn"
+                    accessibilityRole="button"
+                    accessibilityLabel="显示更多记录"
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setLogWindowState({
+                        phaseId: currentPhaseId,
+                        limit: effectiveLogLimit + LOG_WINDOW_PAGE_SIZE,
+                      });
+                    }}
+                    style={({ pressed }) => [
+                      styles.loadMoreBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Text style={styles.loadMoreBtnText}>
+                      显示更多记录（剩余 {hiddenPhaseLogCount} 条）
+                    </Text>
+                  </Pressable>
+                ) : null}
               </ScrollView>
             )}
           </View>
@@ -2022,5 +2095,23 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 12,
     color: COLORS.inkMuted,
+  },
+  loadMoreBtn: {
+    marginTop: SPACING.sm,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.klein,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: SPACING.md,
+  },
+  loadMoreBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.klein,
+    fontVariant: ['tabular-nums'],
   },
 });

@@ -3,6 +3,7 @@ import {
   aggregateLocalMatchStatsAsync,
 } from './mobileLocalStats';
 import {
+  SAMPLE_MATCH_META_KEY,
   appendEvent,
   assignRole,
   computeMatchStats,
@@ -75,7 +76,7 @@ function buildFixtureMatches(): Match[] {
     ...mSample,
     createdAt: '2026-12-28T10:00:00.000Z',
     updatedAt: '2026-12-28T11:00:00.000Z',
-    meta: { ...(mSample.meta ?? {}), isSample: true },
+    meta: { ...(mSample.meta ?? {}), [SAMPLE_MATCH_META_KEY]: true },
   };
   mSample = setMatchOutcome(mSample, { winner: 'good', note: '示例' });
 
@@ -176,5 +177,122 @@ describe('mobileLocalStats streaming aggregator', () => {
     expect(yieldFn.mock.calls.length).toBeGreaterThanOrEqual(20);
     expect(progressCalls.length).toBeGreaterThanOrEqual(2);
     expect(progressCalls[progressCalls.length - 1]).toEqual([50, 50]);
+  });
+
+  it('scores custom alignment outcomes with desktop computeMatchStats parity', async () => {
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    let mCustom = createEmptyMatch({
+      title: '恋人自定阵营胜',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    mCustom = {
+      ...mCustom,
+      createdAt: '2026-12-26T10:00:00.000Z',
+      updatedAt: '2026-12-26T12:00:00.000Z',
+    };
+    mCustom = assignRole(mCustom, mCustom.players[0]!.id, 'washerwoman');
+    mCustom = assignRole(mCustom, mCustom.players[1]!.id, 'imp');
+    mCustom = assignRole(mCustom, mCustom.players[2]!.id, 'chef');
+    mCustom = appendEvent(mCustom, {
+      id: 'ev-custom-align-1',
+      at: '2026-12-26T10:30:00.000Z',
+      phaseId: mCustom.phases[0]!.id,
+      typeId: 'custom',
+      text: `@#${mCustom.players[0]!.id}现在是恋人阵营`,
+      actorPlayerIds: [mCustom.players[0]!.id],
+      payload: {},
+    });
+    mCustom = setMatchOutcome(mCustom, {
+      winner: 'other',
+      note: '恋人',
+    });
+
+    const nowMs = Date.parse('2026-12-30T10:00:00.000Z');
+    const expected = computeMatchStats([mCustom], {
+      timeRange: 'all',
+      minGames: 1,
+      nowMs,
+    });
+    const actual = await aggregateLocalMatchStatsAsync({
+      summaryIds: [mCustom.id],
+      loadMatch: async () => mCustom,
+      timeRange: 'all',
+      isCancelled: () => false,
+      nowMs,
+      yieldFn: async () => {},
+    });
+
+    expect(actual).not.toBeNull();
+    expect(actual!.totalMatches).toBe(1);
+    expect(actual!.decidedMatches).toBe(0);
+    const washerwoman = actual!.roles.find((r) => r.roleId === 'washerwoman');
+    const imp = actual!.roles.find((r) => r.roleId === 'imp');
+    const chef = actual!.roles.find((r) => r.roleId === 'chef');
+    expect(washerwoman?.wins).toBe(1);
+    expect(washerwoman?.decidedGames).toBe(1);
+    expect(imp?.wins).toBe(0);
+    expect(imp?.decidedGames).toBe(1);
+    expect(chef?.wins).toBe(0);
+    expect(chef?.decidedGames).toBe(1);
+    expect(
+      actual!.roles.map((r) => [r.groupKey, r.games, r.decidedGames, r.wins]),
+    ).toEqual(
+      expected.roles.map((r) => [r.groupKey, r.games, r.decidedGames, r.wins]),
+    );
+  });
+
+  it('handles null/ongoing outcomes without fabricating win rates', async () => {
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    let mOngoing = createEmptyMatch({
+      title: '进行中对局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    mOngoing = assignRole(mOngoing, mOngoing.players[0]!.id, 'washerwoman');
+    mOngoing = assignRole(mOngoing, mOngoing.players[1]!.id, 'imp');
+
+    const actual = await aggregateLocalMatchStatsAsync({
+      summaryIds: [mOngoing.id],
+      loadMatch: async () => mOngoing,
+      timeRange: 'all',
+      isCancelled: () => false,
+      yieldFn: async () => {},
+    });
+
+    expect(actual).not.toBeNull();
+    expect(actual!.totalMatches).toBe(1);
+    expect(actual!.decidedMatches).toBe(0);
+    expect(actual!.ongoingMatches).toBe(1);
+    expect(actual!.recentStreakLabel).toBe('1 局进行中');
+    expect(actual!.scripts[0]?.goodWinRate).toBeNull();
+    expect(actual!.roles.every((r) => r.decidedGames === 0 && r.winRate === null)).toBe(true);
+  });
+
+  it('returns null when local history contains only sample matches', async () => {
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    let mSample = createEmptyMatch({
+      title: '示例对局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    mSample = {
+      ...mSample,
+      meta: { ...(mSample.meta ?? {}), [SAMPLE_MATCH_META_KEY]: true },
+    };
+    mSample = setMatchOutcome(mSample, { winner: 'good', note: '示例' });
+
+    const actual = await aggregateLocalMatchStatsAsync({
+      summaryIds: [mSample.id],
+      loadMatch: async () => mSample,
+      timeRange: 'all',
+      isCancelled: () => false,
+      yieldFn: async () => {},
+    });
+
+    expect(actual).toBeNull();
   });
 });

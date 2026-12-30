@@ -336,4 +336,161 @@ describe('mobile-app offline storage & matchStore', () => {
     await store.getMatch(ids[29]!);
     expect(getMatchSpy.mock.calls.length).toBe(callsBeforeOldest + 2);
   });
+
+  it('serializes refresh() with concurrent saveMatch/deleteMatch so stale refresh never clobbers edits', async () => {
+    const baseAdapter = createWebMobileDatabase(createPersistentMockStorage());
+    let releaseSlowList!: () => void;
+    let slowListEntered!: () => void;
+    const slowListEnteredPromise = new Promise<void>((r) => {
+      slowListEntered = r;
+    });
+    let delayNextList = false;
+
+    const slowAdapter: typeof baseAdapter = {
+      ...baseAdapter,
+      listMatchSummaries: async () => {
+        if (delayNextList) {
+          delayNextList = false;
+          slowListEntered();
+          await new Promise<void>((resolve) => {
+            releaseSlowList = resolve;
+          });
+        }
+        return baseAdapter.listMatchSummaries();
+      },
+    };
+
+    const store = createMobileMatchStore({ adapter: slowAdapter, seedMatches: [] });
+    await store.ensureSeeded();
+
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    const m1 = createEmptyMatch({
+      title: '原始局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    const m2 = createEmptyMatch({
+      title: '并发新局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    await store.saveMatch(m1);
+
+    delayNextList = true;
+    const refreshPromise = store.refresh();
+    await slowListEnteredPromise;
+
+    // Concurrent saveMatch & deleteMatch while refresh is in-flight.
+    const savePromise = store.saveMatch(m2);
+    const deletePromise = store.deleteMatch(m1.id);
+
+    releaseSlowList();
+    await Promise.all([refreshPromise, savePromise, deletePromise]);
+
+    expect(store.getSnapshot().summaries.map((s) => s.id)).toEqual([m2.id]);
+    expect(await slowAdapter.getMatch(m2.id)).not.toBeNull();
+    expect(await slowAdapter.getMatch(m1.id)).toBeNull();
+  });
+
+  it('keeps deleteMatch UI snapshot consistent even if setPreference throws', async () => {
+    const baseAdapter = createWebMobileDatabase(createPersistentMockStorage());
+    let failPref = false;
+    const flakyAdapter: typeof baseAdapter = {
+      ...baseAdapter,
+      setPreference: async (key, value) => {
+        if (failPref && key === 'mobile.activeMatchId.v1') {
+          throw new Error('Preference write failed');
+        }
+        return baseAdapter.setPreference(key, value);
+      },
+    };
+    const store = createMobileMatchStore({ adapter: flakyAdapter, seedMatches: [] });
+    await store.ensureSeeded();
+
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    const m1 = createEmptyMatch({
+      title: '激活对局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    const m2 = createEmptyMatch({
+      title: '备选对局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    await store.saveMatch(m1);
+    await store.saveMatch(m2);
+    await store.setActiveMatchId(m1.id);
+
+    failPref = true;
+    await expect(store.deleteMatch(m1.id)).resolves.toBeUndefined();
+    expect(store.getSnapshot().summaries.map((s) => s.id)).toEqual([m2.id]);
+    expect(store.getSnapshot().activeMatchId).toBe(m2.id);
+  });
+
+  it('rolls back web storage writes on QuotaExceededError so match and matchSummaries never desync', async () => {
+    const backing = new Map<string, string>();
+    let failKeyPredicate: ((key: string) => boolean) | null = null;
+    const quotaStorage: StorageLike = {
+      getItem: (key) => backing.get(key) ?? null,
+      setItem: (key, value) => {
+        if (failKeyPredicate?.(key)) {
+          const err = new Error('Storage quota exceeded');
+          err.name = 'QuotaExceededError';
+          throw err;
+        }
+        backing.set(key, value);
+      },
+      removeItem: (key) => {
+        backing.delete(key);
+      },
+    };
+
+    const adapter = createWebMobileDatabase(quotaStorage);
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    const existing = createEmptyMatch({
+      title: '已有局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    await adapter.saveMatch(existing);
+
+    // Case 1: summary write fails after match write -> match key rolled back.
+    const nextMatch = createEmptyMatch({
+      title: '配额满新局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    failKeyPredicate = (key) => key.endsWith('matchSummaries');
+    await expect(adapter.saveMatch(nextMatch)).rejects.toThrow(/本地存储空间已满/);
+    expect(await adapter.getMatch(nextMatch.id)).toBeNull();
+    expect((await adapter.listMatchSummaries()).map((s) => s.id)).toEqual([existing.id]);
+
+    // Case 2: batch write fails on second match -> first match rolled back, summaries unchanged.
+    const batch1 = createEmptyMatch({
+      title: '批量1',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    const batch2 = createEmptyMatch({
+      title: '批量2',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    failKeyPredicate = (key) => key.includes(batch2.id);
+    await expect(adapter.saveMatchesBatch!([batch1, batch2])).rejects.toThrow(
+      /本地存储空间已满/,
+    );
+    expect(await adapter.getMatch(batch1.id)).toBeNull();
+    expect(await adapter.getMatch(batch2.id)).toBeNull();
+    expect((await adapter.listMatchSummaries()).map((s) => s.id)).toEqual([existing.id]);
+  });
 });

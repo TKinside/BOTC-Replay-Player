@@ -223,8 +223,9 @@ export function HorologyReveal({
     ]);
 
     animRef.current = anim;
-    anim.start(() => {
+    anim.start(({ finished }) => {
       clearTimeout(failsafeTimer);
+      if (!finished) return;
       opacity.setValue(1);
       translateY.setValue(0);
     });

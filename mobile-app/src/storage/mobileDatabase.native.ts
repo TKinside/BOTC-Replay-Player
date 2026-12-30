@@ -247,31 +247,31 @@ export function createNativeMobileDatabase(
       const db = getDb();
       if (!db) return fallback!.saveMatchesBatch!(matches);
 
-      const prepared: Array<{
-        id: string;
-        updatedAt: string;
-        matchPayload: string;
-        summary: MatchSummary;
-        summaryPayload: string;
-      }> = [];
+      return enqueueWrite(async () => {
+        const prepared: Array<{
+          id: string;
+          updatedAt: string;
+          matchPayload: string;
+          summary: MatchSummary;
+          summaryPayload: string;
+        }> = [];
 
-      for (let i = 0; i < matches.length; i += 1) {
-        const match = matches[i]!;
-        const summary = buildMatchSummary(match);
-        prepared.push({
-          id: match.id,
-          updatedAt: match.updatedAt,
-          matchPayload: JSON.stringify(match),
-          summary,
-          summaryPayload: JSON.stringify(summary),
-        });
-        if ((i + 1) % SERIALIZE_CHUNK_SIZE === 0 && i + 1 < matches.length) {
-          await yieldToEventLoop();
+        for (let i = 0; i < matches.length; i += 1) {
+          const match = matches[i]!;
+          const summary = buildMatchSummary(match);
+          prepared.push({
+            id: match.id,
+            updatedAt: match.updatedAt,
+            matchPayload: JSON.stringify(match),
+            summary,
+            summaryPayload: JSON.stringify(summary),
+          });
+          if ((i + 1) % SERIALIZE_CHUNK_SIZE === 0 && i + 1 < matches.length) {
+            await yieldToEventLoop();
+          }
         }
-      }
 
-      await enqueueWrite(() =>
-        db.withTransactionAsync(async () => {
+        await db.withTransactionAsync(async () => {
           for (const item of prepared) {
             await db.runAsync(
               'INSERT OR REPLACE INTO matches (id, updated_at, payload) VALUES (?, ?, ?)',
@@ -282,10 +282,10 @@ export function createNativeMobileDatabase(
               [item.summary.id, item.summary.updatedAt, item.summaryPayload],
             );
           }
-        }),
-      );
+        });
 
-      return prepared.map((item) => item.summary);
+        return prepared.map((item) => item.summary);
+      });
     },
 
     async deleteMatch(id: string): Promise<void> {
@@ -346,33 +346,33 @@ export function createNativeMobileDatabase(
       const db = getDb();
       if (!db) return fallback!.saveCustomScriptsBatch!(scripts);
 
-      const prepared: Array<{
-        id: string;
-        updatedAt: string;
-        payload: string;
-      }> = [];
-      for (let i = 0; i < scripts.length; i += 1) {
-        const script = scripts[i]!;
-        prepared.push({
-          id: script.id,
-          updatedAt: script.updatedAt,
-          payload: JSON.stringify(script),
-        });
-        if ((i + 1) % SERIALIZE_CHUNK_SIZE === 0 && i + 1 < scripts.length) {
-          await yieldToEventLoop();
+      await enqueueWrite(async () => {
+        const prepared: Array<{
+          id: string;
+          updatedAt: string;
+          payload: string;
+        }> = [];
+        for (let i = 0; i < scripts.length; i += 1) {
+          const script = scripts[i]!;
+          prepared.push({
+            id: script.id,
+            updatedAt: script.updatedAt,
+            payload: JSON.stringify(script),
+          });
+          if ((i + 1) % SERIALIZE_CHUNK_SIZE === 0 && i + 1 < scripts.length) {
+            await yieldToEventLoop();
+          }
         }
-      }
 
-      await enqueueWrite(() =>
-        db.withTransactionAsync(async () => {
+        await db.withTransactionAsync(async () => {
           for (const item of prepared) {
             await db.runAsync(
               'INSERT OR REPLACE INTO custom_scripts (id, updated_at, payload) VALUES (?, ?, ?)',
               [item.id, item.updatedAt, item.payload],
             );
           }
-        }),
-      );
+        });
+      });
     },
 
     async deleteCustomScript(id: string): Promise<void> {

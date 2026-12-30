@@ -41,6 +41,7 @@ import {
   type VisionProviderPresetId,
 } from '../core/sharedEngine';
 import {
+  MobileVisionError,
   extractReplayFromImages,
   loadMobileVisionConfig,
   parseReplayFromPastedJson,
@@ -197,12 +198,19 @@ function AiImportModalContent({
   onClose,
   onImported,
   testID = 'ai-import-modal',
-}: Omit<AiImportModalProps, 'visible'>) {
+  requestCloseRef,
+}: Omit<AiImportModalProps, 'visible'> & {
+  requestCloseRef: React.MutableRefObject<() => void>;
+}) {
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<ImportMode>('image');
   const [config, setConfig] = useState<VisionImportConfig>({
     ...DEFAULT_VISION_IMPORT_CONFIG,
   });
+  const [savedConfigSnapshot, setSavedConfigSnapshot] =
+    useState<VisionImportConfig>({
+      ...DEFAULT_VISION_IMPORT_CONFIG,
+    });
   const [configExpanded, setConfigExpanded] = useState<boolean>(false);
   const [showApiKey, setShowApiKey] = useState<boolean>(false);
   const [testingConnection, setTestingConnection] = useState<boolean>(false);
@@ -226,22 +234,47 @@ function AiImportModalContent({
   const [editedTitle, setEditedTitle] = useState<string>('');
   const [committing, setCommitting] = useState<boolean>(false);
   const [commitError, setCommitError] = useState<string | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const submittingRef = useRef<boolean>(false);
+  const recognizingRef = useRef<boolean>(false);
+  const testingRef = useRef<boolean>(false);
+  const savingConfigRef = useRef<boolean>(false);
+  const opTokenRef = useRef<number>(0);
+  const visionAbortRef = useRef<AbortController | null>(null);
+
+  const abortInFlightVision = useCallback(() => {
+    const controller = visionAbortRef.current;
+    visionAbortRef.current = null;
+    if (controller) {
+      controller.abort();
+    }
+  }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     let active = true;
     void loadMobileVisionConfig().then((loaded) => {
-      if (!active) return;
+      if (!active || !mountedRef.current) return;
       setConfig(loaded);
+      setSavedConfigSnapshot(loaded);
       if (!loaded.apiKey.trim()) {
         setConfigExpanded(true);
       }
     });
     return () => {
       active = false;
+      mountedRef.current = false;
+      opTokenRef.current += 1;
+      submittingRef.current = false;
+      recognizingRef.current = false;
+      testingRef.current = false;
+      savingConfigRef.current = false;
+      abortInFlightVision();
     };
-  }, []);
+  }, [abortInFlightVision]);
 
   const activePreset = useMemo(
     () => VISION_PROVIDER_PRESETS.find((p) => p.id === config.presetId),
@@ -255,18 +288,89 @@ function AiImportModalContent({
     [config.baseUrl, config.presetId, config.useServerProxy],
   );
 
+  const configDirty = useMemo(
+    () =>
+      config.presetId !== savedConfigSnapshot.presetId ||
+      config.baseUrl !== savedConfigSnapshot.baseUrl ||
+      config.model !== savedConfigSnapshot.model ||
+      config.apiKey !== savedConfigSnapshot.apiKey ||
+      config.useServerProxy !== savedConfigSnapshot.useServerProxy,
+    [config, savedConfigSnapshot],
+  );
+
+  const isBusy =
+    recognizing ||
+    committing ||
+    compressingImages ||
+    testingConnection ||
+    savingConfig;
+
+  const isDirty =
+    selectedImages.length > 0 ||
+    jsonText.trim().length > 0 ||
+    importResult !== null ||
+    editedTitle.trim().length > 0 ||
+    configDirty;
+
+  const forceClose = useCallback(() => {
+    opTokenRef.current += 1;
+    mountedRef.current = false;
+    submittingRef.current = false;
+    recognizingRef.current = false;
+    testingRef.current = false;
+    savingConfigRef.current = false;
+    abortInFlightVision();
+    onClose();
+  }, [abortInFlightVision, onClose]);
+
+  const handleRequestClose = useCallback(() => {
+    if (
+      isBusy ||
+      submittingRef.current ||
+      recognizingRef.current ||
+      testingRef.current ||
+      savingConfigRef.current
+    ) {
+      triggerHaptic('warning');
+      return;
+    }
+    if (isDirty) {
+      triggerHaptic('selection');
+      setShowDiscardConfirm(true);
+      return;
+    }
+    triggerHaptic('selection');
+    forceClose();
+  }, [forceClose, isBusy, isDirty]);
+
+  const handleBusyCancel = useCallback(() => {
+    triggerHaptic('warning');
+    forceClose();
+  }, [forceClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = handleRequestClose;
+  }, [handleRequestClose, requestCloseRef]);
+
   const handleSwitchMode = useCallback(
     (nextMode: ImportMode) => {
       if (nextMode === mode) return;
       triggerHaptic('selection');
+      opTokenRef.current += 1;
+      abortInFlightVision();
+      recognizingRef.current = false;
+      testingRef.current = false;
+      setRecognizing(false);
+      setTestingConnection(false);
       setMode(nextMode);
       setImportResult(null);
       setEditedTitle('');
       setCommitError(null);
       setImageError(null);
       setJsonError(null);
+      setShowDiscardConfirm(false);
     },
-    [mode],
+    [abortInFlightVision, mode],
   );
 
   const handleSelectPreset = useCallback((presetId: VisionProviderPresetId) => {
@@ -284,27 +388,41 @@ function AiImportModalContent({
   }, []);
 
   const handleSaveConfig = useCallback(async () => {
-    if (savingConfig) return;
+    if (savingConfigRef.current || savingConfig) return;
+    savingConfigRef.current = true;
+    const token = ++opTokenRef.current;
     setSavingConfig(true);
     setConfigFeedback(null);
     try {
       await saveMobileVisionConfig(config);
+      if (!mountedRef.current || opTokenRef.current !== token) return;
+      setSavedConfigSnapshot(config);
       setConfigFeedback({
         tone: 'ok',
         text: '视觉识别模型设置已保存至本机安全存储。',
       });
     } catch (err) {
-      setConfigFeedback({
-        tone: 'error',
-        text: err instanceof Error ? err.message : '保存设置失败。',
-      });
+      if (mountedRef.current && opTokenRef.current === token) {
+        setConfigFeedback({
+          tone: 'error',
+          text: err instanceof Error ? err.message : '保存设置失败。',
+        });
+      }
     } finally {
-      setSavingConfig(false);
+      savingConfigRef.current = false;
+      if (mountedRef.current && opTokenRef.current === token) {
+        setSavingConfig(false);
+      }
     }
   }, [config, savingConfig]);
 
   const handleTestConnection = useCallback(async () => {
-    if (testingConnection) return;
+    if (testingRef.current || testingConnection) return;
+    testingRef.current = true;
+    const token = ++opTokenRef.current;
+    abortInFlightVision();
+    const controller = new AbortController();
+    visionAbortRef.current = controller;
     setTestingConnection(true);
     setConfigFeedback(null);
     try {
@@ -312,20 +430,42 @@ function AiImportModalContent({
         config,
         serverBaseUrl,
         authToken,
+        { signal: controller.signal },
       );
+      if (
+        !mountedRef.current ||
+        opTokenRef.current !== token ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setConfigFeedback({
         tone: 'ok',
         text: `连接成功，模型返回：${reply.slice(0, 40)}`,
       });
     } catch (err) {
+      if (
+        !mountedRef.current ||
+        opTokenRef.current !== token ||
+        controller.signal.aborted ||
+        (err instanceof MobileVisionError && err.code === 'aborted')
+      ) {
+        return;
+      }
       setConfigFeedback({
         tone: 'error',
         text: err instanceof Error ? err.message : '连接测试失败。',
       });
     } finally {
-      setTestingConnection(false);
+      testingRef.current = false;
+      if (visionAbortRef.current === controller) {
+        visionAbortRef.current = null;
+      }
+      if (mountedRef.current && opTokenRef.current === token) {
+        setTestingConnection(false);
+      }
     }
-  }, [authToken, config, serverBaseUrl, testingConnection]);
+  }, [abortInFlightVision, authToken, config, serverBaseUrl, testingConnection]);
 
   const handleWebFileChange = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -334,21 +474,29 @@ function AiImportModalContent({
       const files = Array.from(fileList);
       event.target.value = '';
 
+      const token = ++opTokenRef.current;
       setCompressingImages(true);
       setImageError(null);
+      setShowDiscardConfirm(false);
       try {
         const compressed: SelectedImageItem[] = [];
         for (const file of files) {
           const item = await compressWebImageFile(file);
+          if (!mountedRef.current || opTokenRef.current !== token) return;
           compressed.push(item);
         }
+        if (!mountedRef.current || opTokenRef.current !== token) return;
         setSelectedImages((prev) => [...prev, ...compressed]);
       } catch (err) {
-        setImageError(
-          err instanceof Error ? err.message : '图片压缩读取失败，请重试。',
-        );
+        if (mountedRef.current && opTokenRef.current === token) {
+          setImageError(
+            err instanceof Error ? err.message : '图片压缩读取失败，请重试。',
+          );
+        }
       } finally {
-        setCompressingImages(false);
+        if (mountedRef.current && opTokenRef.current === token) {
+          setCompressingImages(false);
+        }
       }
     },
     [],
@@ -368,29 +516,68 @@ function AiImportModalContent({
   }, []);
 
   const handleRecognizeImages = useCallback(async () => {
-    if (recognizing || selectedImages.length === 0) return;
+    if (recognizingRef.current || recognizing || selectedImages.length === 0) {
+      return;
+    }
+    recognizingRef.current = true;
+    const token = ++opTokenRef.current;
+    abortInFlightVision();
+    const controller = new AbortController();
+    visionAbortRef.current = controller;
     setRecognizing(true);
+    setShowDiscardConfirm(false);
     setImageError(null);
     setCommitError(null);
     try {
       await saveMobileVisionConfig(config);
+      if (
+        !mountedRef.current ||
+        opTokenRef.current !== token ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+      setSavedConfigSnapshot(config);
       const result = await extractReplayFromImages({
         imagesDataUrls: selectedImages.map((item) => item.dataUrl),
         config,
         customScripts,
         serverBaseUrl,
         authToken,
+        signal: controller.signal,
       });
+      if (
+        !mountedRef.current ||
+        opTokenRef.current !== token ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setImportResult(result);
       setEditedTitle(result.draft.title);
     } catch (err) {
+      if (
+        !mountedRef.current ||
+        opTokenRef.current !== token ||
+        controller.signal.aborted ||
+        (err instanceof MobileVisionError && err.code === 'aborted')
+      ) {
+        return;
+      }
       setImageError(
         err instanceof Error ? err.message : '长图识别失败，请检查配置后重试。',
       );
     } finally {
-      setRecognizing(false);
+      recognizingRef.current = false;
+      if (visionAbortRef.current === controller) {
+        visionAbortRef.current = null;
+      }
+      if (mountedRef.current && opTokenRef.current === token) {
+        setRecognizing(false);
+      }
     }
   }, [
+    abortInFlightVision,
     authToken,
     config,
     customScripts,
@@ -402,6 +589,7 @@ function AiImportModalContent({
   const handleParsePastedJson = useCallback(() => {
     setJsonError(null);
     setCommitError(null);
+    setShowDiscardConfirm(false);
     try {
       const result = parseReplayFromPastedJson({
         rawText: jsonText,
@@ -419,8 +607,12 @@ function AiImportModalContent({
   }, [customScripts, jsonText]);
 
   const handleCommitMatch = useCallback(async () => {
-    if (!importResult || committing) return;
+    if (!importResult || submittingRef.current || committing) return;
+    submittingRef.current = true;
+    const token = ++opTokenRef.current;
+    let committed = false;
     setCommitting(true);
+    setShowDiscardConfirm(false);
     setCommitError(null);
     try {
       const finalTitle =
@@ -432,14 +624,26 @@ function AiImportModalContent({
         importResult.resolvedScript.snapshot,
         { savedScript: importResult.resolvedScript.savedScript },
       );
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       await store.saveMatch(match);
+      if (!mountedRef.current || opTokenRef.current !== token) return;
       await store.setActiveMatchId(match.id);
+      if (!mountedRef.current || opTokenRef.current !== token) return;
+      committed = true;
       onImported(match);
     } catch (err) {
-      setCommitError(
-        err instanceof Error ? err.message : '写入本地手札失败，请重试。',
-      );
-      setCommitting(false);
+      if (mountedRef.current && opTokenRef.current === token) {
+        setCommitError(
+          err instanceof Error ? err.message : '写入本地手札失败，请重试。',
+        );
+      }
+    } finally {
+      if (!committed) {
+        submittingRef.current = false;
+        if (mountedRef.current && opTokenRef.current === token) {
+          setCommitting(false);
+        }
+      }
     }
   }, [committing, editedTitle, importResult, onImported, store]);
 
@@ -467,8 +671,15 @@ function AiImportModalContent({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+      }
       style={styles.backdrop}
     >
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={handleRequestClose}
+      />
       <View
         testID={testID}
         style={[
@@ -486,7 +697,7 @@ function AiImportModalContent({
             testID="ai-import-close-btn"
             accessibilityRole="button"
             accessibilityLabel="关闭导入弹窗"
-            onPress={onClose}
+            onPress={handleRequestClose}
             style={({ pressed }) => [
               styles.closeBtn,
               pressed ? styles.pressed : null,
@@ -495,6 +706,64 @@ function AiImportModalContent({
             <X size={18} strokeWidth={1.6} color={COLORS.ink} />
           </Pressable>
         </View>
+
+        {isBusy ? (
+          <View testID="modal-busy-bar" style={styles.busyBar}>
+            <Text style={styles.busyBarText}>
+              {recognizing
+                ? '正在调用视觉模型识别复盘长图…'
+                : committing
+                  ? '正在写入本地手札…'
+                  : compressingImages
+                    ? '正在压缩所选图片…'
+                    : testingConnection
+                      ? '正在探测视觉模型连接…'
+                      : '正在保存视觉模型设置…'}
+            </Text>
+            <Pressable
+              testID="modal-busy-cancel-btn"
+              accessibilityRole="button"
+              accessibilityLabel="中止当前操作并关闭"
+              onPress={handleBusyCancel}
+              style={({ pressed }) => [
+                styles.busyCancelBtn,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text style={styles.busyCancelBtnText}>取消操作</Text>
+            </Pressable>
+          </View>
+        ) : showDiscardConfirm && isDirty ? (
+          <View testID="modal-discard-confirm" style={styles.discardBar}>
+            <Text style={styles.discardBarText}>
+              有未保存的导入草稿或模型设置，确定放弃并关闭？
+            </Text>
+            <View style={styles.discardActions}>
+              <Pressable
+                testID="modal-discard-keep-btn"
+                accessibilityRole="button"
+                onPress={() => setShowDiscardConfirm(false)}
+                style={({ pressed }) => [
+                  styles.discardKeepBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.discardKeepText}>继续编辑</Text>
+              </Pressable>
+              <Pressable
+                testID="modal-discard-confirm-btn"
+                accessibilityRole="button"
+                onPress={forceClose}
+                style={({ pressed }) => [
+                  styles.discardConfirmBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.discardConfirmText}>放弃关闭</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         <ScrollView
           style={styles.scroll}
@@ -1268,13 +1537,20 @@ export function AiImportModal({
   onImported,
   testID = 'ai-import-modal',
 }: AiImportModalProps) {
+  const requestCloseRef = useRef<() => void>(onClose);
+  useEffect(() => {
+    if (!visible) {
+      requestCloseRef.current = onClose;
+    }
+  }, [onClose, visible]);
+
   return (
     <Modal
       visible={visible}
       transparent
       statusBarTranslucent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={() => requestCloseRef.current()}
     >
       {visible ? (
         <AiImportModalContent
@@ -1285,6 +1561,7 @@ export function AiImportModal({
           onClose={onClose}
           onImported={onImported}
           testID={testID}
+          requestCloseRef={requestCloseRef}
         />
       ) : null}
     </Modal>
@@ -1883,6 +2160,93 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 12,
     fontWeight: '600',
+  },
+  busyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.kleinTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.klein,
+  },
+  busyBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  busyCancelBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.crimson,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  busyCancelBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.crimson,
+  },
+  discardBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.crimsonTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.crimson,
+  },
+  discardBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  discardKeepBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardKeepText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardConfirmBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardConfirmText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   pressed: {
     opacity: 0.78,

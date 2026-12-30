@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -120,7 +120,10 @@ function NewMatchModalContent({
   initialPlayerCount = 12,
   onOpenScriptLibrary,
   store = mobileMatchStore,
-}: Omit<NewMatchModalProps, 'visible'>) {
+  requestCloseRef,
+}: Omit<NewMatchModalProps, 'visible'> & {
+  requestCloseRef: React.MutableRefObject<() => void>;
+}) {
   const insets = useSafeAreaInsets();
   const { customScripts: storeCustomScripts } = useMobileMatches(store);
   const customScripts = customScriptsProp ?? storeCustomScripts;
@@ -220,10 +223,64 @@ function NewMatchModalContent({
   const [phaseMode, setPhaseMode] = useState<MatchInitialPhaseMode>('setup-only');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
+
+  const submittingRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
+  const submitTokenRef = useRef<number>(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      submitTokenRef.current += 1;
+      submittingRef.current = false;
+    };
+  }, []);
 
   const selectedScript =
     scriptChoices.find((item) => item.id === selectedScriptId) ??
     scriptChoices[0]!;
+
+  const isDirty = useMemo(() => {
+    if (title.trim().length > 0) return true;
+    for (let i = 0; i < playerCount; i += 1) {
+      if ((seatNames[i] ?? `玩家${i + 1}`) !== `玩家${i + 1}`) {
+        return true;
+      }
+    }
+    return false;
+  }, [playerCount, seatNames, title]);
+
+  const forceClose = useCallback(() => {
+    submitTokenRef.current += 1;
+    mountedRef.current = false;
+    submittingRef.current = false;
+    onClose();
+  }, [onClose]);
+
+  const handleRequestClose = useCallback(() => {
+    if (submitting || submittingRef.current) {
+      triggerHaptic('warning');
+      return;
+    }
+    if (isDirty) {
+      triggerHaptic('selection');
+      setShowDiscardConfirm(true);
+      return;
+    }
+    triggerHaptic('selection');
+    forceClose();
+  }, [forceClose, isDirty, submitting]);
+
+  const handleBusyCancel = useCallback(() => {
+    triggerHaptic('warning');
+    forceClose();
+  }, [forceClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = handleRequestClose;
+  }, [handleRequestClose, requestCloseRef]);
 
   const updatePlayerCount = (next: number) => {
     const clamped = clampPlayerCount(next);
@@ -235,6 +292,7 @@ function NewMatchModalContent({
   };
 
   const handleSeatNameChange = (index: number, value: string) => {
+    setShowDiscardConfirm(false);
     setSeatNames((prev) => {
       const next = prev.slice();
       next[index] = value;
@@ -243,8 +301,12 @@ function NewMatchModalContent({
   };
 
   const handleSubmit = async () => {
-    if (submitting) return;
+    if (submittingRef.current || submitting) return;
+    submittingRef.current = true;
+    const token = ++submitTokenRef.current;
+    let committed = false;
     setSubmitting(true);
+    setShowDiscardConfirm(false);
     setErrorText(null);
     try {
       let snapshot: ScriptSnapshot;
@@ -273,12 +335,24 @@ function NewMatchModalContent({
         initialPhaseMode: phaseMode,
       });
 
+      if (!mountedRef.current || submitTokenRef.current !== token) return;
       await store.saveMatch(match);
+      if (!mountedRef.current || submitTokenRef.current !== token) return;
       await store.setActiveMatchId(match.id);
+      if (!mountedRef.current || submitTokenRef.current !== token) return;
+      committed = true;
       onCreated(match);
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : '建桌保存失败，请重试');
-      setSubmitting(false);
+      if (mountedRef.current && submitTokenRef.current === token) {
+        setErrorText(err instanceof Error ? err.message : '建桌保存失败，请重试');
+      }
+    } finally {
+      if (!committed) {
+        submittingRef.current = false;
+        if (mountedRef.current && submitTokenRef.current === token) {
+          setSubmitting(false);
+        }
+      }
     }
   };
 
@@ -287,8 +361,15 @@ function NewMatchModalContent({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+      }
       style={styles.backdrop}
     >
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={handleRequestClose}
+      />
       <View
         testID="new-match-modal"
         style={[
@@ -306,7 +387,7 @@ function NewMatchModalContent({
             testID="new-match-close"
             accessibilityRole="button"
             accessibilityLabel="关闭建桌弹窗"
-            onPress={onClose}
+            onPress={handleRequestClose}
             style={({ pressed }) => [
               styles.closeButton,
               pressed ? styles.pressed : null,
@@ -315,6 +396,54 @@ function NewMatchModalContent({
             <X size={18} strokeWidth={1.6} color={COLORS.silver} />
           </Pressable>
         </View>
+
+        {submitting ? (
+          <View testID="modal-busy-bar" style={styles.busyBar}>
+            <Text style={styles.busyBarText}>正在创建并保存对局，请稍候…</Text>
+            <Pressable
+              testID="modal-busy-cancel-btn"
+              accessibilityRole="button"
+              accessibilityLabel="取消建桌并关闭"
+              onPress={handleBusyCancel}
+              style={({ pressed }) => [
+                styles.busyCancelBtn,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text style={styles.busyCancelBtnText}>取消操作</Text>
+            </Pressable>
+          </View>
+        ) : showDiscardConfirm && isDirty ? (
+          <View testID="modal-discard-confirm" style={styles.discardBar}>
+            <Text style={styles.discardBarText}>
+              有未保存的建桌输入，确定放弃并关闭？
+            </Text>
+            <View style={styles.discardActions}>
+              <Pressable
+                testID="modal-discard-keep-btn"
+                accessibilityRole="button"
+                onPress={() => setShowDiscardConfirm(false)}
+                style={({ pressed }) => [
+                  styles.discardKeepBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.discardKeepText}>继续编辑</Text>
+              </Pressable>
+              <Pressable
+                testID="modal-discard-confirm-btn"
+                accessibilityRole="button"
+                onPress={forceClose}
+                style={({ pressed }) => [
+                  styles.discardConfirmBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.discardConfirmText}>放弃关闭</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         <ScrollView
           style={styles.scroll}
@@ -571,7 +700,10 @@ function NewMatchModalContent({
             <TextInput
               testID="new-match-title-input"
               value={title}
-              onChangeText={setTitle}
+              onChangeText={(text) => {
+                setShowDiscardConfirm(false);
+                setTitle(text);
+              }}
               placeholder={`${selectedScript.name} ${playerCount} 人局`}
               placeholderTextColor={COLORS.inkMuted}
               style={styles.titleInput}
@@ -633,13 +765,20 @@ export function NewMatchModal({
   onOpenScriptLibrary,
   store,
 }: NewMatchModalProps) {
+  const requestCloseRef = useRef<() => void>(onClose);
+  useEffect(() => {
+    if (!visible) {
+      requestCloseRef.current = onClose;
+    }
+  }, [onClose, visible]);
+
   return (
     <Modal
       visible={visible}
       transparent
       statusBarTranslucent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={() => requestCloseRef.current()}
     >
       {visible ? (
         <NewMatchModalContent
@@ -651,6 +790,7 @@ export function NewMatchModal({
           initialPlayerCount={initialPlayerCount}
           onOpenScriptLibrary={onOpenScriptLibrary}
           store={store}
+          requestCloseRef={requestCloseRef}
         />
       ) : null}
     </Modal>
@@ -988,6 +1128,93 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
+  },
+  busyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.kleinTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.klein,
+  },
+  busyBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  busyCancelBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.crimson,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  busyCancelBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.crimson,
+  },
+  discardBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.crimsonTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.crimson,
+  },
+  discardBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  discardKeepBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardKeepText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardConfirmBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardConfirmText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   pressed: {
     opacity: 0.78,

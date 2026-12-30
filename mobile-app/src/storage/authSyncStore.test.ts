@@ -18,6 +18,7 @@ import {
   PREVIEW_ARCHIVE_MATCHES,
 } from '../data/previewFixtures';
 import {
+  CACHED_USER_PREF_KEY,
   SESSION_TOKEN_SECRET_KEY,
   createAuthSyncStore,
 } from './authSyncStore';
@@ -1455,6 +1456,623 @@ describe('authSyncStore', () => {
     await new Promise((r) => setTimeout(r, 150));
     await store.syncOnForeground();
     expect(bootstrapCalls).toBe(2);
+    store.dispose();
+  });
+
+  it('persists cached AuthUser and retains authenticated offline state across offline/500 cold-start with auto-sync active', async () => {
+    const sharedStorage = createMemoryStorage();
+    const db = createWebMobileDatabase(sharedStorage);
+    const secureStore = createMemorySecureStore();
+    const user = makeAuthUser({ id: 'u-cached', handle: 'offline_st', displayName: '离线说书人' });
+
+    // Step 1: Online login persists cached user.
+    const onlineFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/login')) {
+        return jsonResponse({ user, sessionToken: 'tok_cached_1' });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+    const store1 = createAuthSyncStore({
+      database: db,
+      secureStore,
+      fetchImpl: onlineFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store1.login('offline_st', 'Password123');
+    expect(await db.getPreference<AuthUser>(CACHED_USER_PREF_KEY)).toMatchObject({
+      id: 'u-cached',
+      handle: 'offline_st',
+    });
+    store1.dispose();
+
+    // Step 2: Cold-start under HTTP 500 retains authenticated=true, user=cachedUser, syncState='offline'.
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+    let serverMode: '500' | 'network' | 'online' = '500';
+    let bootstrapCalls = 0;
+
+    const flakyFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (serverMode === 'network') {
+        throw new TypeError('Offline');
+      }
+      if (serverMode === '500') {
+        return jsonResponse({ error: 'Internal Server Error' }, 500);
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        bootstrapCalls += 1;
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-04-10T00:00:00.000Z',
+          serverTime: '2026-04-10T00:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store500 = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: flakyFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: true,
+      autoSyncDebounceMs: 5000,
+    });
+    await store500.initialize();
+    expect(store500.getSnapshot().authenticated).toBe(true);
+    expect(store500.getSnapshot().user?.handle).toBe('offline_st');
+    expect(store500.getSnapshot().syncState).toBe('offline');
+
+    // Reconnect recovers and syncs immediately because authenticated remained true.
+    serverMode = 'online';
+    await store500.syncOnReconnect();
+    expect(bootstrapCalls).toBe(1);
+    expect(store500.getSnapshot().syncState).toBe('synced');
+    store500.dispose();
+
+    // Step 3: Cold-start under network failure also retains cached user & offline state.
+    serverMode = 'network';
+    const storeOffline = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: flakyFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await storeOffline.initialize();
+    expect(storeOffline.getSnapshot().authenticated).toBe(true);
+    expect(storeOffline.getSnapshot().user?.id).toBe('u-cached');
+    expect(storeOffline.getSnapshot().syncState).toBe('offline');
+
+    // Logout clears cached user.
+    await storeOffline.logout();
+    expect(await db.getPreference(CACHED_USER_PREF_KEY)).toBeNull();
+    storeOffline.dispose();
+  });
+
+  it('classifies 408 request timeout as offline without throwing fatal sync error', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_timeout_408');
+    await db.setPreference(CACHED_USER_PREF_KEY, makeAuthUser());
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    const timeoutFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({ error: 'Request Timeout', code: 'REQUEST_TIMEOUT' }, 408);
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({ error: 'Request Timeout', code: 'REQUEST_TIMEOUT' }, 408);
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: timeoutFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+
+    await store.initialize();
+    expect(store.getSnapshot().authenticated).toBe(true);
+    expect(store.getSnapshot().syncState).toBe('offline');
+
+    const result = await store.syncNow(matchStore);
+    expect(result).toBeNull();
+    expect(store.getSnapshot().syncState).toBe('offline');
+    store.dispose();
+  });
+
+  it('deletes local copy and clears dirty flag on 409 conflict with deletedAt when serverMs > localMs', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_409_del');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    const staleLocal = makeTestMatch({
+      id: 'match-server-deleted',
+      title: '本地旧副本',
+      updatedAt: '2026-04-03T10:00:00.000Z',
+    });
+    const staleScript = makeTestScript({
+      id: 'script-server-deleted',
+      name: '本地旧剧本',
+      updatedAt: '2026-04-03T10:00:00.000Z',
+    });
+    await matchStore.saveMatch(staleLocal);
+    await matchStore.saveCustomScript(staleScript);
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-04-03T18:00:00.000Z',
+          serverTime: '2026-04-03T18:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      if (init?.method === 'PUT') {
+        return jsonResponse(
+          {
+            ok: false,
+            code: 'VERSION_CONFLICT',
+            error: '云端已删除该条目',
+            serverVersion: 6,
+            serverUpdatedAt: '2026-04-03T18:00:00.000Z',
+            deletedAt: '2026-04-03T18:00:00.000Z',
+          },
+          409,
+        );
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store.initialize();
+    await store.syncNow(matchStore);
+
+    expect(await matchStore.getMatch('match-server-deleted')).toBeNull();
+    expect(matchStore.getSnapshot().customScripts.find((s) => s.id === 'script-server-deleted')).toBeUndefined();
+    expect(store.getSnapshot().pendingChangesCount).toBe(0);
+    expect(store.getSnapshot().versionMap.matches['match-server-deleted']).toBeUndefined();
+    expect(store.getSnapshot().versionMap.scripts['script-server-deleted']).toBeUndefined();
+    store.dispose();
+  });
+
+  it('tracks mid-sync delete (no resurrection) and mid-sync edit (keeps dirty for follow-up push)', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_midsync');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    const toDeleteMidBootstrap = makeTestMatch({
+      id: 'match-del-inflight',
+      title: '同步中将被删',
+      updatedAt: '2026-04-07T08:00:00.000Z',
+    });
+    const toEditMidUpload = makeTestMatch({
+      id: 'match-edit-inflight',
+      title: '第一版',
+      updatedAt: '2026-04-07T09:00:00.000Z',
+    });
+    await matchStore.saveMatch(toDeleteMidBootstrap);
+
+    let resolveBootstrap!: (res: Response) => void;
+    let resolveUpload!: (res: Response) => void;
+    let bootstrapStarted!: () => void;
+    let uploadStarted!: () => void;
+    const bootstrapStartedPromise = new Promise<void>((r) => {
+      bootstrapStarted = r;
+    });
+    const uploadStartedPromise = new Promise<void>((r) => {
+      uploadStarted = r;
+    });
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        bootstrapStarted();
+        return new Promise<Response>((resolve) => {
+          resolveBootstrap = resolve;
+        });
+      }
+      if (url.includes('/api/sync/matches/match-edit-inflight') && init?.method === 'PUT') {
+        uploadStarted();
+        return new Promise<Response>((resolve) => {
+          resolveUpload = resolve;
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store.initialize();
+
+    // Mark match-edit-inflight dirty before sync starts.
+    await matchStore.saveMatch(toEditMidUpload);
+    expect(store.getSnapshot().pendingChangesCount).toBe(1);
+
+    const syncPromise = store.syncNow(matchStore);
+    await bootstrapStartedPromise;
+
+    // Delete match-del-inflight while fetchSyncBootstrap is in-flight!
+    await matchStore.deleteMatch(toDeleteMidBootstrap.id);
+
+    // Bootstrap responds with a newer cloud copy of match-del-inflight — must NOT resurrect it!
+    resolveBootstrap(
+      jsonResponse({
+        incremental: false,
+        hasCloudData: true,
+        cursor: '2026-04-07T10:00:00.000Z',
+        serverTime: '2026-04-07T10:00:00.000Z',
+        trashCount: 0,
+        usage: EMPTY_USAGE,
+        matches: [
+          {
+            clientId: toDeleteMidBootstrap.id,
+            version: 2,
+            serverUpdatedAt: '2026-04-07T09:30:00.000Z',
+            deletedAt: null,
+            match: {
+              ...toDeleteMidBootstrap,
+              title: '云端较新版-不应复活',
+              updatedAt: '2026-04-07T09:30:00.000Z',
+            },
+          },
+        ],
+        scripts: [],
+        preferences: null,
+      }),
+    );
+
+    await uploadStartedPromise;
+
+    // Edit pre-dirty match-edit-inflight while its PUT is in-flight!
+    await matchStore.saveMatch({
+      ...toEditMidUpload,
+      title: '第二版-上传途中修改',
+      updatedAt: '2026-04-07T09:05:00.000Z',
+    });
+
+    resolveUpload(
+      jsonResponse({
+        ok: true,
+        clientId: toEditMidUpload.id,
+        version: 1,
+        serverUpdatedAt: '2026-04-07T10:00:01.000Z',
+        created: true,
+        deduped: false,
+        usage: EMPTY_USAGE,
+      }),
+    );
+
+    await syncPromise;
+
+    // Deleted match was NEVER resurrected, and pending delete + edited dirty key remain tracked!
+    expect(await matchStore.getMatch(toDeleteMidBootstrap.id)).toBeNull();
+    expect((await matchStore.getMatch(toEditMidUpload.id))?.title).toBe('第二版-上传途中修改');
+    expect(store.getSnapshot().pendingChangesCount).toBe(2);
+    store.dispose();
+  });
+
+  it('aborts in-flight sync on logout() via epoch guard and wipes full state on 401 expiry', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_epoch_1');
+    await db.setPreference(CACHED_USER_PREF_KEY, makeAuthUser());
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    let resolveBootstrap!: (res: Response) => void;
+    let bootstrapStarted!: () => void;
+    const bootstrapStartedPromise = new Promise<void>((r) => {
+      bootstrapStarted = r;
+    });
+    let observedAbort = false;
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        init?.signal?.addEventListener('abort', () => {
+          observedAbort = true;
+        });
+        bootstrapStarted();
+        // Deliberately resolve even after abort to verify epoch guard ignores stale payload.
+        return new Promise<Response>((resolve) => {
+          resolveBootstrap = resolve;
+        });
+      }
+      if (url.endsWith('/api/auth/logout')) {
+        return jsonResponse({ authenticated: false });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store.initialize();
+
+    const inflight = store.syncNow(matchStore);
+    await bootstrapStartedPromise;
+
+    await store.logout();
+    expect(observedAbort).toBe(true);
+
+    const postLogoutEmissions = vi.fn();
+    const unsub = store.subscribe(postLogoutEmissions);
+
+    resolveBootstrap(
+      jsonResponse({
+        incremental: false,
+        hasCloudData: true,
+        cursor: '2026-04-08T00:00:00.000Z',
+        serverTime: '2026-04-08T00:00:00.000Z',
+        trashCount: 0,
+        usage: EMPTY_USAGE,
+        matches: [
+          {
+            clientId: 'stale-cloud-match',
+            version: 9,
+            serverUpdatedAt: '2026-04-08T00:00:00.000Z',
+            deletedAt: null,
+            match: makeTestMatch({
+              id: 'stale-cloud-match',
+              title: '登出后滞后响应',
+              updatedAt: '2026-04-08T00:00:00.000Z',
+            }),
+          },
+        ],
+        scripts: [],
+        preferences: null,
+      }),
+    );
+
+    expect(await inflight).toBeNull();
+    expect(postLogoutEmissions).not.toHaveBeenCalled();
+    expect(await matchStore.getMatch('stale-cloud-match')).toBeNull();
+    expect(store.getSnapshot().versionMap.matches).toEqual({});
+    expect(await db.getPreference(CACHED_USER_PREF_KEY)).toBeNull();
+    unsub();
+    store.dispose();
+
+    // Verify 401 expiry during syncNow wipes versionMap, pendingQueue, dirtyLocalKeys, and cachedUser.
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_expire_sync');
+    await db.setPreference(CACHED_USER_PREF_KEY, makeAuthUser({ id: 'u-old' }));
+    await db.setPreference('authSync.versionMap.v1', {
+      matches: { 'old-m': 3 },
+      scripts: { 'old-s': 2 },
+    });
+    await db.setPreference('authSync.pendingQueue.v1', {
+      deletedMatchIds: ['old-del'],
+      deletedScriptIds: [],
+    });
+
+    const fetch401: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser({ id: 'u-old' }),
+        });
+      }
+      return jsonResponse({ error: 'Token expired' }, 401);
+    });
+
+    const store401 = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: fetch401,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store401.initialize();
+    await matchStore.saveMatch(
+      makeTestMatch({
+        id: 'dirty-before-401',
+        title: '401前脏数据',
+        updatedAt: '2026-04-08T01:00:00.000Z',
+      }),
+    );
+    expect(store401.getSnapshot().pendingChangesCount).toBeGreaterThan(0);
+
+    await expect(store401.syncNow(matchStore)).rejects.toMatchObject({ status: 401 });
+    expect(store401.getSnapshot().authenticated).toBe(false);
+    expect(store401.getSnapshot().user).toBeNull();
+    expect(store401.getSnapshot().versionMap).toEqual({ matches: {}, scripts: {} });
+    expect(store401.getSnapshot().pendingChangesCount).toBe(0);
+    expect(await db.getPreference(CACHED_USER_PREF_KEY)).toBeNull();
+    expect(await db.getPreference('authSync.versionMap.v1')).toEqual({
+      matches: {},
+      scripts: {},
+    });
+    expect(await db.getPreference('authSync.pendingQueue.v1')).toEqual({
+      deletedMatchIds: [],
+      deletedScriptIds: [],
+    });
+    store401.dispose();
+  });
+
+  it('uses readMatchTransient instead of getMatch during syncNow so matchCache is not thrashed', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_transient');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    for (let i = 0; i < 6; i += 1) {
+      await matchStore.saveMatch(
+        makeTestMatch({
+          id: `transient-m-${i}`,
+          title: `局 ${i}`,
+          updatedAt: `2026-04-09T0${i}:00:00.000Z`,
+        }),
+      );
+    }
+
+    const getMatchSpy = vi.spyOn(matchStore, 'getMatch');
+    const transientSpy = vi.spyOn(matchStore, 'readMatchTransient');
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-04-09T12:00:00.000Z',
+          serverTime: '2026-04-09T12:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { match: Match };
+        return jsonResponse({
+          ok: true,
+          clientId: body.match.id,
+          version: 1,
+          serverUpdatedAt: '2026-04-09T12:00:01.000Z',
+          created: true,
+          deduped: false,
+          usage: EMPTY_USAGE,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store.initialize();
+    await store.syncNow(matchStore);
+
+    expect(getMatchSpy).not.toHaveBeenCalled();
+    expect(transientSpy).toHaveBeenCalledTimes(6);
     store.dispose();
   });
 });

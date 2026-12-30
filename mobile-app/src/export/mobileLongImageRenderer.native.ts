@@ -39,6 +39,7 @@ import type {
 } from './mobileLongImageRenderer';
 
 const IMAGE_LOAD_TIMEOUT_MS = 2500;
+const PRELOAD_IMAGE_CONCURRENCY = 4;
 const ROLE_DISC_BG_ASSET = require('../../assets/role-disc-bg.webp');
 const ROLE_DISC_MARBLE_ASSET = require('../../assets/role-disc-marble.webp');
 
@@ -93,12 +94,26 @@ async function loadSkiaImageWithTimeout(
 ): Promise<SkImage | null> {
   if (!uri) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   let data: DisposableSkiaObject | null = null;
   try {
+    const dataPromise = skia.Skia.Data.fromURI(uri).then(
+      (resolved) => {
+        if (timedOut) {
+          safeDispose(resolved as unknown as DisposableSkiaObject | null);
+          return null;
+        }
+        return resolved;
+      },
+      () => null,
+    );
     const fetched = await Promise.race([
-      skia.Skia.Data.fromURI(uri),
+      dataPromise,
       new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), IMAGE_LOAD_TIMEOUT_MS);
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve(null);
+        }, IMAGE_LOAD_TIMEOUT_MS);
       }),
     ]);
     if (!fetched) return null;
@@ -125,15 +140,20 @@ async function preloadSkiaImages(
   const map = new Map<string, SkImage>();
   if (uniqueUris.size === 0) return map;
 
-  const entries = await Promise.all(
-    Array.from(uniqueUris).map(async (uri) => {
+  const queue = Array.from(uniqueUris);
+  let cursor = 0;
+  const workerCount = Math.min(PRELOAD_IMAGE_CONCURRENCY, queue.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < queue.length) {
+      const idx = cursor;
+      cursor += 1;
+      const uri = queue[idx];
+      if (!uri) continue;
       const img = await loadSkiaImageWithTimeout(skia, uri);
-      return [uri, img] as const;
-    }),
-  );
-  for (const [uri, img] of entries) {
-    if (img) map.set(uri, img);
-  }
+      if (img) map.set(uri, img);
+    }
+  });
+  await Promise.all(workers);
   return map;
 }
 
@@ -531,6 +551,8 @@ export async function renderMobileLongImage(
     surface.flush();
     snapshot = surface.makeImageSnapshot();
     pngBytes = snapshot.encodeToBytes(skia.ImageFormat.PNG, 100);
+    safeDispose(snapshot as unknown as DisposableSkiaObject | null);
+    snapshot = null;
   } finally {
     safeDispose(snapshot as unknown as DisposableSkiaObject | null);
     safeDispose(roleDiscVellumSkImg as unknown as DisposableSkiaObject | null);

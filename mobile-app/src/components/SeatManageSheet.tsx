@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -108,6 +108,13 @@ function ensureRoleInMatchScript(match: Match, role: RoleDef): Match {
 }
 
 export function SeatManageSheet(props: SeatManageSheetProps) {
+  const requestCloseRef = useRef<() => void>(props.onClose);
+  useEffect(() => {
+    if (!props.visible || !props.player) {
+      requestCloseRef.current = props.onClose;
+    }
+  }, [props.onClose, props.player, props.visible]);
+
   if (!props.visible || !props.player) return null;
   return (
     <Modal
@@ -115,12 +122,13 @@ export function SeatManageSheet(props: SeatManageSheetProps) {
       transparent
       statusBarTranslucent
       animationType="fade"
-      onRequestClose={props.onClose}
+      onRequestClose={() => requestCloseRef.current()}
     >
       <SeatManageSheetBody
         key={props.player.id}
         {...props}
         player={props.player}
+        requestCloseRef={requestCloseRef}
       />
     </Modal>
   );
@@ -134,7 +142,11 @@ function SeatManageSheetBody({
   onClose,
   onChangeMatch,
   onSelectSeat,
-}: Omit<SeatManageSheetProps, 'player'> & { player: EffectivePlayer }) {
+  requestCloseRef,
+}: Omit<SeatManageSheetProps, 'player'> & {
+  player: EffectivePlayer;
+  requestCloseRef: React.MutableRefObject<() => void>;
+}) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
@@ -153,6 +165,7 @@ function SeatManageSheetBody({
     useState<boolean>(false);
   const [reminderDraft, setReminderDraft] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
 
   const playerNameKey = `${player.id}:${player.name}`;
   const nameDraft =
@@ -161,9 +174,26 @@ function SeatManageSheetBody({
       : player.name;
 
   const setNameDraft = (next: string) => {
+    setShowDiscardConfirm(false);
     setNameEdit({ sourceKey: playerNameKey, value: next });
     if (nameError) setNameError(null);
   };
+
+  const isDirty = nameDraft !== player.name || reminderDraft.trim().length > 0;
+
+  const handleRequestClose = useCallback(() => {
+    if (isDirty) {
+      triggerHaptic('selection');
+      setShowDiscardConfirm(true);
+      return;
+    }
+    triggerHaptic('selection');
+    onClose();
+  }, [isDirty, onClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = handleRequestClose;
+  }, [handleRequestClose, requestCloseRef]);
 
   const sheetMaxWidth = Math.min(windowWidth, 460);
   const sheetMaxHeight = Math.min(windowHeight * 0.72, 560) + insets.bottom;
@@ -304,8 +334,13 @@ function SeatManageSheetBody({
       return;
     }
     setNameError(null);
-    if (clean === player.name) return;
+    if (clean === player.name) {
+      setNameEdit(null);
+      return;
+    }
     triggerHaptic('light');
+    setNameEdit(null);
+    setShowDiscardConfirm(false);
     onChangeMatch(renamePlayer(match, player.id, clean));
     setStatusMessage(`已更新昵称为「${clean}」`);
   };
@@ -415,10 +450,13 @@ function SeatManageSheetBody({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+      }
       style={styles.keyboardWrap}
     >
       <View testID="seat-manage-sheet" style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleRequestClose} />
         <View
           style={[
             styles.sheetCard,
@@ -442,10 +480,7 @@ function SeatManageSheetBody({
               testID="seat-manage-close"
               accessibilityRole="button"
               accessibilityLabel="关闭座位调整"
-              onPress={() => {
-                triggerHaptic('selection');
-                onClose();
-              }}
+              onPress={handleRequestClose}
               style={({ pressed }) => [
                 styles.closeBtn,
                 pressed ? styles.pressed : null,
@@ -454,6 +489,38 @@ function SeatManageSheetBody({
               <X size={18} strokeWidth={1.6} color={COLORS.silver} />
             </Pressable>
           </View>
+
+          {showDiscardConfirm && isDirty ? (
+            <View testID="modal-discard-confirm" style={styles.discardBar}>
+              <Text style={styles.discardBarText}>
+                有未保存的改名或提醒草稿，确定放弃并关闭？
+              </Text>
+              <View style={styles.discardActions}>
+                <Pressable
+                  testID="modal-discard-keep-btn"
+                  accessibilityRole="button"
+                  onPress={() => setShowDiscardConfirm(false)}
+                  style={({ pressed }) => [
+                    styles.discardKeepBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.discardKeepText}>继续编辑</Text>
+                </Pressable>
+                <Pressable
+                  testID="modal-discard-confirm-btn"
+                  accessibilityRole="button"
+                  onPress={onClose}
+                  style={({ pressed }) => [
+                    styles.discardConfirmBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.discardConfirmText}>放弃关闭</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
 
           {/* Rename Strip */}
           <View style={styles.renameBlock}>
@@ -887,7 +954,10 @@ function SeatManageSheetBody({
                   <TextInput
                     testID="seat-reminder-input"
                     value={reminderDraft}
-                    onChangeText={setReminderDraft}
+                    onChangeText={(text) => {
+                      setShowDiscardConfirm(false);
+                      setReminderDraft(text);
+                    }}
                     placeholder="输入自定义提醒标记（如：受保护、红鲱鱼）"
                     placeholderTextColor={COLORS.inkMuted}
                     style={styles.renameInput}
@@ -1050,7 +1120,7 @@ function SeatManageSheetBody({
               label="完成并返回魔典"
               variant="klein"
               fullWidth
-              onPress={onClose}
+              onPress={handleRequestClose}
             />
           </View>
         </View>
@@ -1526,6 +1596,59 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
+  },
+  discardBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.crimsonTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.crimson,
+  },
+  discardBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  discardKeepBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardKeepText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardConfirmBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardConfirmText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   pressed: {
     opacity: 0.72,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -78,8 +78,8 @@ interface LeaderboardScriptRow {
   scriptName: string;
   editionType: 'official' | 'custom';
   matches: number;
-  goodWinRatePct: number;
-  evilWinRatePct: number;
+  goodWinRatePct: number | null;
+  evilWinRatePct: number | null;
   avgPlayers: number;
 }
 
@@ -89,8 +89,8 @@ interface LeaderboardRoleRow {
   faction: FactionId;
   isOfficial: boolean;
   appearances: number;
-  winRatePct: number;
-  survivalRatePct: number;
+  winRatePct: number | null;
+  survivalRatePct: number | null;
 }
 
 interface LeaderboardContributorRow {
@@ -98,7 +98,7 @@ interface LeaderboardContributorRow {
   displayName: string;
   handle: string;
   publicMatches: number;
-  goodWinRatePct: number;
+  goodWinRatePct: number | null;
   badgeLabel: string;
   subtitleText: string;
   trailingMetricText: string;
@@ -118,14 +118,41 @@ const INITIAL_GLOBAL_FETCH_STATE: GlobalStatsFetchState = {
 };
 
 const GLOBAL_STATS_CACHE_TTL_MS = 60_000;
+const GLOBAL_STATS_CACHE_MAX_ENTRIES = 8;
 const LOCAL_STATS_CACHE_MAX_ENTRIES = 6;
 const STATS_PAGE_SIZE = 30;
 
-let globalStatsCache: {
-  key: string;
+interface GlobalStatsCacheEntry {
   data: GlobalStatsResponse;
   fetchedAt: number;
-} | null = null;
+}
+
+const globalStatsCache = new Map<string, GlobalStatsCacheEntry>();
+
+function getFreshGlobalStatsCache(key: string): GlobalStatsResponse | null {
+  const entry = globalStatsCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.fetchedAt >= GLOBAL_STATS_CACHE_TTL_MS) {
+    globalStatsCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setGlobalStatsCacheEntry(
+  key: string,
+  data: GlobalStatsResponse,
+): void {
+  if (globalStatsCache.has(key)) {
+    globalStatsCache.delete(key);
+  }
+  globalStatsCache.set(key, { data, fetchedAt: Date.now() });
+  while (globalStatsCache.size > GLOBAL_STATS_CACHE_MAX_ENTRIES) {
+    const oldest = globalStatsCache.keys().next().value;
+    if (oldest === undefined) break;
+    globalStatsCache.delete(oldest);
+  }
+}
 
 const localStatsCache = new Map<string, MobileLocalStatsModel | null>();
 
@@ -176,6 +203,27 @@ function normalizeServerPct(
   return clamp(Math.round(val * 10) / 10, 0, 100);
 }
 
+function normalizeOptionalServerPct(
+  val: number | null | undefined,
+): number | null {
+  if (val === null || val === undefined || !Number.isFinite(val)) {
+    return null;
+  }
+  return clamp(Math.round(val * 10) / 10, 0, 100);
+}
+
+function compareNullableRate(
+  a: number | null,
+  b: number | null,
+  mode: 'goodRate' | 'balance',
+): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  if (mode === 'goodRate') return b - a;
+  return Math.abs(a - 50) - Math.abs(b - 50);
+}
+
 function normalizeFactionId(raw: string): FactionId {
   switch (raw) {
     case 'townsfolk':
@@ -207,8 +255,9 @@ function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
     : [];
 
   const scripts: LeaderboardScriptRow[] = rawScripts.map((item) => {
-    const goodPct = normalizeServerPct(item.goodRate, 50);
-    const evilPct = Math.round((100 - goodPct) * 10) / 10;
+    const goodPct = normalizeOptionalServerPct(item.goodRate);
+    const evilPct =
+      goodPct !== null ? Math.round((100 - goodPct) * 10) / 10 : null;
     const key = typeof item.scriptKey === 'string' ? item.scriptKey : '';
     return {
       scriptId: key || item.nameZh || item.nameEn || 'script',
@@ -231,8 +280,8 @@ function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
       ),
       isOfficial: Boolean(item.isOfficial),
       appearances: toSafeCount(item.appearances),
-      winRatePct: normalizeServerPct(item.winRate, 0),
-      survivalRatePct: normalizeServerPct(item.survivalRate, 0),
+      winRatePct: normalizeOptionalServerPct(item.winRate),
+      survivalRatePct: normalizeOptionalServerPct(item.survivalRate),
     };
   });
 
@@ -240,7 +289,7 @@ function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
     (item) => {
       const rawHandle = typeof item.handle === 'string' ? item.handle : '';
       const cleanHandle = rawHandle.replace(/^@+/, '') || 'storyteller';
-      const goodPct = normalizeServerPct(item.goodRate, 50);
+      const goodPct = normalizeOptionalServerPct(item.goodRate);
       const rawDisplayName =
         typeof item.displayName === 'string' ? item.displayName.trim() : '';
       return {
@@ -252,9 +301,7 @@ function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
         badgeLabel: item.groupBadge?.label ?? '统计贡献者',
         subtitleText: `@${cleanHandle} · 全站统计贡献`,
         trailingMetricText:
-          item.goodRate !== null && item.goodRate !== undefined
-            ? `善胜 ${goodPct}%`
-            : '待完结',
+          goodPct !== null ? `善胜 ${goodPct}%` : '待完结',
         editionHint: 'all',
       };
     },
@@ -658,6 +705,7 @@ export function StatsLeaderboardScreen({
 
   // Streaming, interruptible local stats state for "我的统计"
   const [localReloadNonce, setLocalReloadNonce] = useState(0);
+  const [minePullRefreshNonce, setMinePullRefreshNonce] = useState(0);
   const [localStatsState, setLocalStatsState] = useState<{
     key: string;
     model: MobileLocalStatsModel | null;
@@ -670,7 +718,8 @@ export function StatsLeaderboardScreen({
 
   // Cloud global stats & teaser state for "全站大榜"
   const [refreshNonce, setRefreshNonce] = useState(0);
-  const [pullRefreshNonce, setPullRefreshNonce] = useState(0);
+  const [globalPullRefreshNonce, setGlobalPullRefreshNonce] = useState(0);
+  const consumedRefreshNonceRef = useRef<number>(0);
   const [globalFetchState, setGlobalFetchState] =
     useState<GlobalStatsFetchState>(INITIAL_GLOBAL_FETCH_STATE);
   const [teaserState, setTeaserState] = useState<{
@@ -679,33 +728,54 @@ export function StatsLeaderboardScreen({
   }>({ nonce: -1, data: null });
 
   const isLoggedIn = Boolean(auth.user && auth.sessionToken);
+  const authScopeKey =
+    isLoggedIn && auth.user
+      ? `${auth.serverBaseUrl}::${auth.user.id}`
+      : 'guest';
+  const prevAuthScopeKeyRef = useRef<string>(authScopeKey);
   const cacheKey =
     isLoggedIn && auth.user
       ? `${auth.serverBaseUrl}::${auth.user.id}::${timeRange}`
       : null;
   const activeGlobalRequestKey =
-    isLoggedIn && auth.sessionToken
+    isLoggedIn && auth.sessionToken && cacheKey
       ? `${cacheKey}::${refreshNonce}`
       : null;
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const nonSampleSummaries = useMemo(
+    () => localSummaries.filter((s) => !s.isSample),
+    [localSummaries],
+  );
+  const hasOnlySampleSummaries =
+    localSummaries.length > 0 && nonSampleSummaries.length === 0;
+
   const localSummaryFingerprint = useMemo(
     () =>
-      `${localReloadNonce}::${localSummaries.map((s) => `${s.id}:${s.updatedAt}`).join('|')}`,
-    [localReloadNonce, localSummaries],
+      `${localReloadNonce}::${nonSampleSummaries.map((s) => `${s.id}:${s.updatedAt}`).join('|')}`,
+    [localReloadNonce, nonSampleSummaries],
   );
-  const localCacheKey = `${localSummaryFingerprint}::${timeRange}`;
+  const localCacheKey = `${authScopeKey}::${localSummaryFingerprint}::${timeRange}`;
 
-  // Clear module-level cache on logout.
+  // Clear caches and reset fetch state on logout or user switch.
   useEffect(() => {
-    if (!isLoggedIn) {
-      globalStatsCache = null;
+    if (prevAuthScopeKeyRef.current === authScopeKey) {
+      return;
     }
-  }, [isLoggedIn]);
+    prevAuthScopeKeyRef.current = authScopeKey;
+    globalStatsCache.clear();
+    localStatsCache.clear();
+    consumedRefreshNonceRef.current = 0;
+    setGlobalFetchState(INITIAL_GLOBAL_FETCH_STATE);
+    setLocalStatsState({ key: '', model: null });
+    setLocalProgress({ key: '', done: 0, total: 0 });
+    setGlobalPullRefreshNonce(0);
+    setMinePullRefreshNonce(0);
+  }, [authScopeKey]);
 
   // Aggregate "我的统计" incrementally in time-sliced frame chunks ONLY while active.
   useEffect(() => {
-    if (scopeTab !== 'mine' || localSummaries.length === 0) {
+    if (scopeTab !== 'mine' || nonSampleSummaries.length === 0) {
       return undefined;
     }
     if (
@@ -716,7 +786,7 @@ export function StatsLeaderboardScreen({
     }
 
     let cancelled = false;
-    const summaryIds = localSummaries.map((s) => s.id);
+    const summaryIds = nonSampleSummaries.map((s) => s.id);
     const targetKey = localCacheKey;
 
     void aggregateLocalMatchStatsAsync({
@@ -745,7 +815,7 @@ export function StatsLeaderboardScreen({
   }, [
     localCacheKey,
     localStatsState.key,
-    localSummaries,
+    nonSampleSummaries,
     readMatchTransient,
     scopeTab,
     timeRange,
@@ -759,14 +829,12 @@ export function StatsLeaderboardScreen({
     if (activeGlobalRequestKey && auth.sessionToken && cacheKey) {
       const token = auth.sessionToken;
       const reqKey = activeGlobalRequestKey;
-      const forceRefresh = refreshNonce > 0;
+      const forceRefresh = refreshNonce > consumedRefreshNonceRef.current;
+      if (forceRefresh) {
+        consumedRefreshNonceRef.current = refreshNonce;
+      }
 
-      if (
-        !forceRefresh &&
-        globalStatsCache &&
-        globalStatsCache.key === cacheKey &&
-        Date.now() - globalStatsCache.fetchedAt < GLOBAL_STATS_CACHE_TTL_MS
-      ) {
+      if (!forceRefresh && getFreshGlobalStatsCache(cacheKey)) {
         return () => {
           active = false;
         };
@@ -780,11 +848,7 @@ export function StatsLeaderboardScreen({
       )
         .then((res) => {
           if (!active) return;
-          globalStatsCache = {
-            key: cacheKey,
-            data: res,
-            fetchedAt: Date.now(),
-          };
+          setGlobalStatsCacheEntry(cacheKey, res);
           setGlobalFetchState({
             requestKey: reqKey,
             data: res,
@@ -847,26 +911,38 @@ export function StatsLeaderboardScreen({
 
   const handleRefreshGlobal = useCallback(() => {
     triggerHaptic('selection');
-    globalStatsCache = null;
+    if (cacheKey) {
+      globalStatsCache.delete(cacheKey);
+    } else {
+      globalStatsCache.clear();
+    }
     setRefreshNonce((n) => n + 1);
-  }, []);
+  }, [cacheKey]);
 
   const handlePullRefresh = useCallback(() => {
     triggerHaptic('selection');
     if (scopeTab === 'mine') {
       localStatsCache.clear();
-      setLocalReloadNonce((n) => n + 1);
+      const nextLocalNonce = localReloadNonce + 1;
+      setMinePullRefreshNonce(nextLocalNonce);
+      setLocalReloadNonce(nextLocalNonce);
       return;
     }
-    globalStatsCache = null;
+    if (cacheKey) {
+      globalStatsCache.delete(cacheKey);
+    } else {
+      globalStatsCache.clear();
+    }
     const nextNonce = refreshNonce + 1;
-    setPullRefreshNonce(nextNonce);
+    setGlobalPullRefreshNonce(nextNonce);
     setRefreshNonce(nextNonce);
-  }, [refreshNonce, scopeTab]);
+  }, [cacheKey, localReloadNonce, refreshNonce, scopeTab]);
 
   const handleChangeScopeTab = useCallback((next: StatsScopeTab) => {
     triggerHaptic('selection');
     setScopeTab(next);
+    setGlobalPullRefreshNonce(0);
+    setMinePullRefreshNonce(0);
   }, []);
 
   const handleChangeSubTab = useCallback((next: LeaderboardSubTab) => {
@@ -880,6 +956,8 @@ export function StatsLeaderboardScreen({
       triggerHaptic('selection');
       setTimeRange(next);
       setVisibleLimit(STATS_PAGE_SIZE);
+      setGlobalPullRefreshNonce(0);
+      setMinePullRefreshNonce(0);
     },
     [],
   );
@@ -901,10 +979,7 @@ export function StatsLeaderboardScreen({
     setVisibleLimit(STATS_PAGE_SIZE);
   }, []);
 
-  const cachedDataForUser =
-    cacheKey && globalStatsCache && globalStatsCache.key === cacheKey
-      ? globalStatsCache.data
-      : null;
+  const cachedDataForUser = cacheKey ? getFreshGlobalStatsCache(cacheKey) : null;
   const globalReadyForCurrent =
     activeGlobalRequestKey !== null &&
     globalFetchState.requestKey === activeGlobalRequestKey;
@@ -920,20 +995,22 @@ export function StatsLeaderboardScreen({
   const hasCachedLocal = localStatsCache.has(localCacheKey);
   const localStatsLoading =
     scopeTab === 'mine' &&
-    localSummaries.length > 0 &&
+    nonSampleSummaries.length > 0 &&
     !hasCachedLocal &&
     localStatsState.key !== localCacheKey;
 
   const isPullRefreshing =
     scopeTab === 'mine'
-      ? localStatsLoading && localReloadNonce > 0
-      : pullRefreshNonce > 0 &&
-        pullRefreshNonce === refreshNonce &&
+      ? minePullRefreshNonce > 0 &&
+        minePullRefreshNonce === localReloadNonce &&
+        localStatsLoading
+      : globalPullRefreshNonce > 0 &&
+        globalPullRefreshNonce === refreshNonce &&
         (isLoggedIn ? globalLoading : teaserState.nonce !== refreshNonce);
 
   // Resolve pre-aggregated "我的统计" model (0ms cache hit or completed async result).
   const myStatsModel: MobileLocalStatsModel | null =
-    localSummaries.length === 0
+    nonSampleSummaries.length === 0
       ? null
       : hasCachedLocal
         ? (localStatsCache.get(localCacheKey) ?? null)
@@ -943,7 +1020,7 @@ export function StatsLeaderboardScreen({
   const activeLocalProgress =
     localProgress.key === localCacheKey
       ? localProgress
-      : { done: 0, total: localSummaries.length };
+      : { done: 0, total: nonSampleSummaries.length };
 
   const isGlobalLive = isLoggedIn && liveGlobalStats !== null;
 
@@ -968,9 +1045,13 @@ export function StatsLeaderboardScreen({
       return true;
     });
     return [...list].sort((a, b) => {
-      if (sortMode === 'goodRate') return b.goodWinRatePct - a.goodWinRatePct;
-      if (sortMode === 'balance') {
-        return Math.abs(a.goodWinRatePct - 50) - Math.abs(b.goodWinRatePct - 50);
+      if (sortMode === 'goodRate' || sortMode === 'balance') {
+        const rateCmp = compareNullableRate(
+          a.goodWinRatePct,
+          b.goodWinRatePct,
+          sortMode,
+        );
+        if (rateCmp !== 0) return rateCmp;
       }
       return b.matches - a.matches;
     });
@@ -990,9 +1071,13 @@ export function StatsLeaderboardScreen({
       return true;
     });
     return [...list].sort((a, b) => {
-      if (sortMode === 'goodRate') return b.winRatePct - a.winRatePct;
-      if (sortMode === 'balance') {
-        return Math.abs(a.winRatePct - 50) - Math.abs(b.winRatePct - 50);
+      if (sortMode === 'goodRate' || sortMode === 'balance') {
+        const rateCmp = compareNullableRate(
+          a.winRatePct,
+          b.winRatePct,
+          sortMode,
+        );
+        if (rateCmp !== 0) return rateCmp;
       }
       return b.appearances - a.appearances;
     });
@@ -1018,13 +1103,13 @@ export function StatsLeaderboardScreen({
       return true;
     });
     return [...list].sort((a, b) => {
-      if (sortMode === 'goodRate') {
-        return b.goodWinRatePct - a.goodWinRatePct;
-      }
-      if (sortMode === 'balance') {
-        return (
-          Math.abs(a.goodWinRatePct - 50) - Math.abs(b.goodWinRatePct - 50)
+      if (sortMode === 'goodRate' || sortMode === 'balance') {
+        const rateCmp = compareNullableRate(
+          a.goodWinRatePct,
+          b.goodWinRatePct,
+          sortMode,
         );
+        if (rateCmp !== 0) return rateCmp;
       }
       return b.publicMatches - a.publicMatches;
     });
@@ -1097,8 +1182,12 @@ export function StatsLeaderboardScreen({
       return null;
     }
 
-    const sourcePool =
-      filteredScripts.length > 0 ? filteredScripts : activeGlobalRows.scripts;
+    const sourcePool = (
+      filteredScripts.length > 0 ? filteredScripts : activeGlobalRows.scripts
+    ).filter(
+      (s): s is LeaderboardScriptRow & { goodWinRatePct: number } =>
+        s.goodWinRatePct !== null,
+    );
     const total = sourcePool.reduce((sum, s) => sum + s.matches, 0);
     if (total <= 0) {
       return null;
@@ -1253,29 +1342,36 @@ export function StatsLeaderboardScreen({
                 </Text>
               </View>
 
-              <View style={styles.dualBarRow}>
-                <Text style={styles.goodPctMicro}>
-                  善 {item.goodWinRatePct}%
-                </Text>
-                <View style={styles.dualBarTrack}>
-                  <View
-                    style={[
-                      styles.dualBarGood,
-                      { width: `${item.goodWinRatePct}%` },
-                    ]}
-                  />
-                  <View style={styles.dualBarMidTick} />
-                  <View
-                    style={[
-                      styles.dualBarEvil,
-                      { width: `${item.evilWinRatePct}%` },
-                    ]}
-                  />
+              {item.goodWinRatePct !== null && item.evilWinRatePct !== null ? (
+                <View style={styles.dualBarRow}>
+                  <Text style={styles.goodPctMicro}>
+                    善 {item.goodWinRatePct}%
+                  </Text>
+                  <View style={styles.dualBarTrack}>
+                    <View
+                      style={[
+                        styles.dualBarGood,
+                        { width: `${item.goodWinRatePct}%` },
+                      ]}
+                    />
+                    <View style={styles.dualBarMidTick} />
+                    <View
+                      style={[
+                        styles.dualBarEvil,
+                        { width: `${item.evilWinRatePct}%` },
+                      ]}
+                    />
+                  </View>
+                  <Text style={styles.evilPctMicro}>
+                    恶 {item.evilWinRatePct}%
+                  </Text>
                 </View>
-                <Text style={styles.evilPctMicro}>
-                  恶 {item.evilWinRatePct}%
-                </Text>
-              </View>
+              ) : (
+                <View style={styles.neutralBarRow}>
+                  <View style={styles.neutralBarTrack} />
+                  <Text style={styles.neutralBarLabel}>待完结</Text>
+                </View>
+              )}
             </View>
           </View>
         ))}
@@ -1348,7 +1444,7 @@ export function StatsLeaderboardScreen({
                       style={[
                         styles.singleBarFill,
                         {
-                          width: `${item.winRatePct}%`,
+                          width: `${item.winRatePct ?? 0}%`,
                           backgroundColor: isEvilFaction
                             ? COLORS.demon
                             : COLORS.townsfolk,
@@ -1357,10 +1453,12 @@ export function StatsLeaderboardScreen({
                     />
                   </View>
                   <Text style={styles.roleWinRateText}>
-                    胜 {item.winRatePct}%
+                    {item.winRatePct !== null ? `胜 ${item.winRatePct}%` : '胜 --'}
                   </Text>
                   <Text style={styles.roleSurvivalText}>
-                    存 {item.survivalRatePct}%
+                    {item.survivalRatePct !== null
+                      ? `存 ${item.survivalRatePct}%`
+                      : '存 --'}
                   </Text>
                 </View>
               </View>
@@ -1582,6 +1680,17 @@ export function StatsLeaderboardScreen({
           <Text style={styles.gateTitle}>暂无本地对局统计</Text>
           <Text style={styles.gateSub}>
             新建对局或登录同步云端记录后，这里会自动汇总个人剧本与角色胜率。
+          </Text>
+        </View>
+      );
+    }
+
+    if (hasOnlySampleSummaries || (!myStatsModel && timeRange === 'all')) {
+      return (
+        <View style={styles.gateCard} testID="stats-mine-sample-only">
+          <Text style={styles.gateTitle}>暂无真实对局统计</Text>
+          <Text style={styles.gateSub}>
+            当前本地仅包含示例对局，示例局不计入个人战绩；新建真实对局或登录同步云端记录后会自动汇总。
           </Text>
         </View>
       );
@@ -1937,8 +2046,8 @@ export function StatsLeaderboardScreen({
           </View>
         ) : null}
 
-        {/* Time-range segmented pills for logged-in global or non-empty local stats */}
-        {(scopeTab === 'global' && isLoggedIn && isGlobalLive) ||
+        {/* Time-range segmented pills for logged-in global (kept visible even on error) or non-empty local stats */}
+        {(scopeTab === 'global' && isLoggedIn) ||
         (scopeTab === 'mine' &&
           !localStatsLoading &&
           myStatsModel !== null) ? (

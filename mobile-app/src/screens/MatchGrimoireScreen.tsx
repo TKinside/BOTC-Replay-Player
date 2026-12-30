@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   KeyboardAvoidingView,
@@ -330,7 +330,32 @@ export function MatchGrimoireScreen({
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editingLogDraft, setEditingLogDraft] = useState<string>('');
   const [undoStack, setUndoStack] = useState<UndoDeleteSnapshot[]>([]);
+  const undoStackRef = useRef<UndoDeleteSnapshot[]>([]);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Synchronous latest-match ref so rapid taps/actions/multi-undo never overwrite from stale prop closures
+  const matchRef = useRef<Match>(match);
+  const supersededMatchesRef = useRef<WeakSet<Match>>(new WeakSet());
+
+  useEffect(() => {
+    if (
+      match !== matchRef.current &&
+      !supersededMatchesRef.current.has(match)
+    ) {
+      matchRef.current = match;
+    }
+  }, [match]);
+
+  const commitMatch = useCallback(
+    (next: Match) => {
+      if (matchRef.current !== next) {
+        supersededMatchesRef.current.add(matchRef.current);
+      }
+      matchRef.current = next;
+      onChangeMatch(next);
+    },
+    [onChangeMatch],
+  );
 
   // Mechanical damped hand angle for the center horological dial
   const [handAngleAnim] = useState(
@@ -579,20 +604,26 @@ export function MatchGrimoireScreen({
   ) => {
     if (!selectedPlayer) return;
     triggerHaptic('light');
+    const currentMatch = matchRef.current;
+    const currentTimeline = derivePlayerTimeline(currentMatch);
+    const currentLiveSync = deriveLivePlayerStatuses(
+      currentMatch,
+      currentTimeline,
+    );
     const nextOverrides = togglePlayerStatusOverride(
-      match,
-      liveStatusSync,
+      currentMatch,
+      currentLiveSync,
       selectedPlayer.id,
       statusKey,
     );
-    const nextMeta = { ...(match.meta ?? {}) };
+    const nextMeta = { ...(currentMatch.meta ?? {}) };
     if (Object.keys(nextOverrides).length === 0) {
       delete nextMeta[PLAYER_STATUS_OVERRIDES_META_KEY];
     } else {
       nextMeta[PLAYER_STATUS_OVERRIDES_META_KEY] = nextOverrides;
     }
-    onChangeMatch({
-      ...match,
+    commitMatch({
+      ...currentMatch,
       updatedAt: new Date().toISOString(),
       meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
     });
@@ -620,7 +651,7 @@ export function MatchGrimoireScreen({
         payload: { quickActionId: suggestion.id },
         text: cleanText,
       };
-      onChangeMatch(appendEvent(match, ev));
+      commitMatch(appendEvent(matchRef.current, ev));
       closeSeatCard();
       setToastText(`已记入：${suggestion.label}`);
       return;
@@ -660,7 +691,7 @@ export function MatchGrimoireScreen({
       text,
     };
 
-    onChangeMatch(appendEvent(match, ev));
+    commitMatch(appendEvent(matchRef.current, ev));
     setPendingAbility(null);
     closeSeatCard();
     setToastText('已写入能力记录');
@@ -671,15 +702,15 @@ export function MatchGrimoireScreen({
     nextMatchOverride?: Match,
   ) => {
     triggerHaptic('light');
-    const base = nextMatchOverride ?? match;
-    onChangeMatch(appendEvent(base, ev));
+    const base = nextMatchOverride ?? matchRef.current;
+    commitMatch(appendEvent(base, ev));
     setToastText('已写入本阶段日志');
   };
 
   const handleAdvancePhase = () => {
     triggerHaptic('light');
-    const next = advancePhase(match);
-    onChangeMatch(next);
+    const next = advancePhase(matchRef.current);
+    commitMatch(next);
     const latest = next.phases[next.phases.length - 1];
     if (latest) {
       setActivePhaseId(latest.id);
@@ -697,7 +728,7 @@ export function MatchGrimoireScreen({
     const clean = editingLogDraft.trim();
     if (!clean) return;
     triggerHaptic('light');
-    onChangeMatch(updateEvent(match, eventId, { text: clean }));
+    commitMatch(updateEvent(matchRef.current, eventId, { text: clean }));
     setEditingLogId(null);
     setEditingLogDraft('');
     setToastText('日志已更新');
@@ -708,11 +739,19 @@ export function MatchGrimoireScreen({
     currentIndex: number,
     dir: 'up' | 'down',
   ) => {
-    if (dir === 'up' && currentIndex <= 0) return;
-    if (dir === 'down' && currentIndex >= phaseEvents.length - 1) return;
+    const currentMatch = matchRef.current;
+    const currentPhaseEvents = currentMatch.events.filter(
+      (item) => item.phaseId === activePhase.id,
+    );
+    const latestIndex = currentPhaseEvents.findIndex(
+      (item) => item.id === ev.id,
+    );
+    const resolvedIndex = latestIndex >= 0 ? latestIndex : currentIndex;
+    if (dir === 'up' && resolvedIndex <= 0) return;
+    if (dir === 'down' && resolvedIndex >= currentPhaseEvents.length - 1) return;
     triggerHaptic('selection');
-    const targetIndex = dir === 'up' ? currentIndex - 1 : currentIndex + 2;
-    onChangeMatch(reorderEvents(match, ev.id, activePhase.id, targetIndex));
+    const targetIndex = dir === 'up' ? resolvedIndex - 1 : resolvedIndex + 2;
+    commitMatch(reorderEvents(currentMatch, ev.id, activePhase.id, targetIndex));
   };
 
   const scheduleUndoClear = () => {
@@ -720,6 +759,7 @@ export function MatchGrimoireScreen({
       clearTimeout(undoTimerRef.current);
     }
     undoTimerRef.current = setTimeout(() => {
+      undoStackRef.current = [];
       setUndoStack([]);
       undoTimerRef.current = null;
     }, UNDO_WINDOW_MS);
@@ -728,30 +768,33 @@ export function MatchGrimoireScreen({
   const handleDeleteLog = (ev: GameEvent, indexInPhase: number) => {
     triggerHaptic('warning');
     const now = Date.now();
-    setUndoStack((prev) => {
-      const fresh = prev.filter((item) => now - item.deletedAt < UNDO_WINDOW_MS);
-      const next = [
-        ...fresh,
-        {
-          event: ev,
-          phaseId: activePhase.id,
-          indexInPhase,
-          deletedAt: now,
-        },
-      ];
-      return next.slice(-MAX_UNDO_STACK);
-    });
+    const fresh = undoStackRef.current.filter(
+      (item) => now - item.deletedAt < UNDO_WINDOW_MS,
+    );
+    const nextStack = [
+      ...fresh,
+      {
+        event: ev,
+        phaseId: activePhase.id,
+        indexInPhase,
+        deletedAt: now,
+      },
+    ].slice(-MAX_UNDO_STACK);
+    undoStackRef.current = nextStack;
+    setUndoStack(nextStack);
     setExpandedLogId(null);
     setEditingLogId(null);
-    onChangeMatch(removeEvent(match, ev.id));
+    commitMatch(removeEvent(matchRef.current, ev.id));
     scheduleUndoClear();
   };
 
   const handleUndoDelete = () => {
-    if (undoStack.length === 0) return;
+    const currentStack = undoStackRef.current;
+    if (currentStack.length === 0) return;
     triggerHaptic('light');
-    const latest = undoStack[undoStack.length - 1]!;
-    const remaining = undoStack.slice(0, -1);
+    const latest = currentStack[currentStack.length - 1]!;
+    const remaining = currentStack.slice(0, -1);
+    undoStackRef.current = remaining;
     if (remaining.length === 0) {
       if (undoTimerRef.current) {
         clearTimeout(undoTimerRef.current);
@@ -760,14 +803,14 @@ export function MatchGrimoireScreen({
     } else {
       scheduleUndoClear();
     }
-    const appended = appendEvent(match, latest.event);
+    const appended = appendEvent(matchRef.current, latest.event);
     const restored = reorderEvents(
       appended,
       latest.event.id,
       latest.phaseId,
       latest.indexInPhase,
     );
-    onChangeMatch(restored);
+    commitMatch(restored);
     setUndoStack(remaining);
     setToastText(
       remaining.length > 0
@@ -1260,6 +1303,9 @@ export function MatchGrimoireScreen({
       testID={testID}
       style={styles.root}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+      }
     >
       {/* Compact Quiet Top Bar */}
       <View style={styles.topBar}>
@@ -2252,7 +2298,7 @@ export function MatchGrimoireScreen({
         allPlayers={timeline.latestPlayers}
         liveStatusSync={liveStatusSync}
         onClose={() => setSeatManageTargetId(null)}
-        onChangeMatch={onChangeMatch}
+        onChangeMatch={commitMatch}
         onSelectSeat={(pid) => openSeatCard(pid)}
       />
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -164,6 +164,13 @@ const INITIAL_ROLE_LIMIT = 36;
 const HIT_SLOP_SM = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 
 export function StorytellerActionSheet(props: StorytellerActionSheetProps) {
+  const requestCloseRef = useRef<() => void>(props.onClose);
+  useEffect(() => {
+    if (!props.visible) {
+      requestCloseRef.current = props.onClose;
+    }
+  }, [props.onClose, props.visible]);
+
   if (!props.visible) return null;
   return (
     <Modal
@@ -171,9 +178,9 @@ export function StorytellerActionSheet(props: StorytellerActionSheetProps) {
       transparent
       statusBarTranslucent
       animationType="fade"
-      onRequestClose={props.onClose}
+      onRequestClose={() => requestCloseRef.current()}
     >
-      <StorytellerActionSheetBody {...props} />
+      <StorytellerActionSheetBody {...props} requestCloseRef={requestCloseRef} />
     </Modal>
   );
 }
@@ -186,7 +193,10 @@ function StorytellerActionSheetBody({
   onCommitEvent,
   onLaunchAbilityAction,
   onOpenSeatManage,
-}: StorytellerActionSheetProps) {
+  requestCloseRef,
+}: StorytellerActionSheetProps & {
+  requestCloseRef: React.MutableRefObject<() => void>;
+}) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
@@ -203,6 +213,28 @@ function StorytellerActionSheetBody({
   const [roleSearch, setRoleSearch] = useState<string>('');
   const [useAllOfficial, setUseAllOfficial] = useState<boolean>(false);
   const [showAllRoles, setShowAllRoles] = useState<boolean>(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
+  const submittingRef = useRef<boolean>(false);
+
+  const isDirty = noteInput.trim().length > 0;
+
+  const handleRequestClose = useCallback(() => {
+    if (submittingRef.current) {
+      triggerHaptic('warning');
+      return;
+    }
+    if (isDirty) {
+      triggerHaptic('selection');
+      setShowDiscardConfirm(true);
+      return;
+    }
+    triggerHaptic('selection');
+    onClose();
+  }, [isDirty, onClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = handleRequestClose;
+  }, [handleRequestClose, requestCloseRef]);
 
   const sheetMaxWidth = Math.min(windowWidth, 460);
   const sheetMaxHeight = Math.min(windowHeight * 0.72, 560) + insets.bottom;
@@ -320,192 +352,208 @@ function StorytellerActionSheetBody({
   };
 
   const handleCommitStep = () => {
-    if (!activeAction) return;
-    const eventId = makeEventId('st');
-    const at = new Date().toISOString();
-    const recipientToken = selectedRecipientId
-      ? playerMentionToken(selectedRecipientId)
-      : undefined;
+    if (!activeAction || submittingRef.current) return;
+    submittingRef.current = true;
+    let committed = false;
+    try {
+      const eventId = makeEventId('st');
+      const at = new Date().toISOString();
+      const recipientToken = selectedRecipientId
+        ? playerMentionToken(selectedRecipientId)
+        : undefined;
 
-    if (activeAction.id === 'st-change-player-role' && selectedPlayerId) {
-      onClose();
-      onOpenSeatManage?.(selectedPlayerId);
-      return;
-    }
+      if (activeAction.id === 'st-change-player-role' && selectedPlayerId) {
+        committed = true;
+        onClose();
+        onOpenSeatManage?.(selectedPlayerId);
+        return;
+      }
 
-    if (activeAction.kind === 'instant-minions') {
-      commitInstantMinions(activeAction);
-      return;
-    }
+      if (activeAction.kind === 'instant-minions') {
+        committed = true;
+        commitInstantMinions(activeAction);
+        return;
+      }
 
-    if (activeAction.kind === 'custom-composer') {
-      const clean = noteInput.trim();
-      if (!clean) return;
-      onCommitEvent({
-        id: eventId,
-        typeId: 'custom',
-        phaseId: phase.id,
-        at,
-        payload: { storytellerActionId: activeAction.id },
-        text: clean.startsWith('说书人') ? clean : `说书人：${clean}`,
-      });
-      onClose();
-      return;
-    }
+      if (activeAction.kind === 'custom-composer') {
+        const clean = noteInput.trim();
+        if (!clean) return;
+        onCommitEvent({
+          id: eventId,
+          typeId: 'custom',
+          phaseId: phase.id,
+          at,
+          payload: { storytellerActionId: activeAction.id },
+          text: clean.startsWith('说书人') ? clean : `说书人：${clean}`,
+        });
+        committed = true;
+        onClose();
+        return;
+      }
 
-    if (activeAction.kind === 'grant-award') {
-      if (!selectedPlayerId) return;
-      const award =
-        DEFAULT_CUSTOM_AWARDS.find((a) => a.id === selectedAwardId) ??
-        DEFAULT_CUSTOM_AWARDS[0]!;
-      const text = `${composeGrantAwardLogText(
-        {
-          awardName: award.name,
-          awardTone: award.tone,
-          playerToken: playerMentionToken(selectedPlayerId),
-          note: noteInput.trim() || undefined,
-        },
-        'zh-CN',
-      )}。`;
-      const nextMatch = upsertMatchPlayerAward(match, {
-        awardId: award.id,
-        playerId: selectedPlayerId,
-        snapshotName: award.name,
-        snapshotTone: award.tone,
-        snapshotIcon: award.icon,
-        snapshotDescription: award.description,
-        ...(noteInput.trim() ? { note: noteInput.trim() } : {}),
-      });
-      onCommitEvent(
-        {
+      if (activeAction.kind === 'grant-award') {
+        if (!selectedPlayerId) return;
+        const award =
+          DEFAULT_CUSTOM_AWARDS.find((a) => a.id === selectedAwardId) ??
+          DEFAULT_CUSTOM_AWARDS[0]!;
+        const text = `${composeGrantAwardLogText(
+          {
+            awardName: award.name,
+            awardTone: award.tone,
+            playerToken: playerMentionToken(selectedPlayerId),
+            note: noteInput.trim() || undefined,
+          },
+          'zh-CN',
+        )}。`;
+        const nextMatch = upsertMatchPlayerAward(match, {
+          awardId: award.id,
+          playerId: selectedPlayerId,
+          snapshotName: award.name,
+          snapshotTone: award.tone,
+          snapshotIcon: award.icon,
+          snapshotDescription: award.description,
+          ...(noteInput.trim() ? { note: noteInput.trim() } : {}),
+        });
+        onCommitEvent(
+          {
+            id: eventId,
+            typeId: 'custom',
+            phaseId: phase.id,
+            at,
+            targetPlayerIds: [selectedPlayerId],
+            payload: { storytellerActionId: activeAction.id },
+            text,
+          },
+          nextMatch,
+        );
+        committed = true;
+        onClose();
+        return;
+      }
+
+      if (activeAction.kind === 'pick-player') {
+        if (!selectedPlayerId) return;
+        const statusApply = buildStatusPatchesForAction(
+          activeAction,
+          selectedPlayerId,
+          eventId,
+        );
+        const text = `${composeGroupSubActionSnippet(
+          {
+            groupId: 'storyteller',
+            actionId: activeAction.id,
+            playerToken: playerMentionToken(selectedPlayerId),
+            recipientToken,
+          },
+          'zh-CN',
+        )}。`;
+        onCommitEvent({
           id: eventId,
           typeId: 'custom',
           phaseId: phase.id,
           at,
           targetPlayerIds: [selectedPlayerId],
+          ...(statusApply.length > 0 ? { statusApply } : {}),
           payload: { storytellerActionId: activeAction.id },
           text,
-        },
-        nextMatch,
-      );
-      onClose();
-      return;
-    }
+        });
+        committed = true;
+        onClose();
+        return;
+      }
 
-    if (activeAction.kind === 'pick-player') {
-      if (!selectedPlayerId) return;
-      const statusApply = buildStatusPatchesForAction(
-        activeAction,
-        selectedPlayerId,
-        eventId,
-      );
-      const text = `${composeGroupSubActionSnippet(
-        {
-          groupId: 'storyteller',
-          actionId: activeAction.id,
-          playerToken: playerMentionToken(selectedPlayerId),
-          recipientToken,
-        },
-        'zh-CN',
-      )}。`;
-      onCommitEvent({
-        id: eventId,
-        typeId: 'custom',
-        phaseId: phase.id,
-        at,
-        targetPlayerIds: [selectedPlayerId],
-        ...(statusApply.length > 0 ? { statusApply } : {}),
-        payload: { storytellerActionId: activeAction.id },
-        text,
-      });
-      onClose();
-      return;
-    }
-
-    if (activeAction.kind === 'pick-role') {
-      if (selectedRoleIds.length === 0) return;
-      const text = `${composeGroupSubActionSnippet(
-        {
-          groupId: 'storyteller',
-          actionId: activeAction.id,
-          roleMention: `@${selectedRoleIds[0]!}`,
-          recipientToken,
-        },
-        'zh-CN',
-      )}。`;
-      onCommitEvent({
-        id: eventId,
-        typeId: 'custom',
-        phaseId: phase.id,
-        at,
-        payload: {
-          storytellerActionId: activeAction.id,
-          roleId: selectedRoleIds[0],
-        },
-        text,
-      });
-      onClose();
-      return;
-    }
-
-    if (activeAction.kind === 'pick-player-then-role') {
-      if (!selectedPlayerId || selectedRoleIds.length === 0) return;
-      const text = `${composeGroupSubActionSnippet(
-        {
-          groupId: 'storyteller',
-          actionId: activeAction.id,
-          playerToken: playerMentionToken(selectedPlayerId),
-          roleMention: `@${selectedRoleIds[0]!}`,
-          recipientToken,
-        },
-        'zh-CN',
-      )}。`;
-      onCommitEvent({
-        id: eventId,
-        typeId: 'custom',
-        phaseId: phase.id,
-        at,
-        targetPlayerIds: [selectedPlayerId],
-        payload: {
-          storytellerActionId: activeAction.id,
-          roleId: selectedRoleIds[0],
-        },
-        text,
-      });
-      onClose();
-      return;
-    }
-
-    if (activeAction.kind === 'pick-multi-roles') {
-      if (selectedRoleIds.length === 0) return;
-      const text = `${composeGroupSubActionSnippet(
-        {
-          groupId: 'storyteller',
-          actionId: activeAction.id,
-          roleMentions: selectedRoleIds.map((id) => `@${id}`),
-          recipientToken,
-        },
-        'zh-CN',
-      )}。`;
-      const nextMatch =
-        activeAction.id === 'st-three-out'
-          ? setMatchDemonBluffs(match, selectedRoleIds)
-          : undefined;
-      onCommitEvent(
-        {
+      if (activeAction.kind === 'pick-role') {
+        if (selectedRoleIds.length === 0) return;
+        const text = `${composeGroupSubActionSnippet(
+          {
+            groupId: 'storyteller',
+            actionId: activeAction.id,
+            roleMention: `@${selectedRoleIds[0]!}`,
+            recipientToken,
+          },
+          'zh-CN',
+        )}。`;
+        onCommitEvent({
           id: eventId,
           typeId: 'custom',
           phaseId: phase.id,
           at,
           payload: {
             storytellerActionId: activeAction.id,
-            demonBluffRoleIds: selectedRoleIds,
+            roleId: selectedRoleIds[0],
           },
           text,
-        },
-        nextMatch,
-      );
-      onClose();
+        });
+        committed = true;
+        onClose();
+        return;
+      }
+
+      if (activeAction.kind === 'pick-player-then-role') {
+        if (!selectedPlayerId || selectedRoleIds.length === 0) return;
+        const text = `${composeGroupSubActionSnippet(
+          {
+            groupId: 'storyteller',
+            actionId: activeAction.id,
+            playerToken: playerMentionToken(selectedPlayerId),
+            roleMention: `@${selectedRoleIds[0]!}`,
+            recipientToken,
+          },
+          'zh-CN',
+        )}。`;
+        onCommitEvent({
+          id: eventId,
+          typeId: 'custom',
+          phaseId: phase.id,
+          at,
+          targetPlayerIds: [selectedPlayerId],
+          payload: {
+            storytellerActionId: activeAction.id,
+            roleId: selectedRoleIds[0],
+          },
+          text,
+        });
+        committed = true;
+        onClose();
+        return;
+      }
+
+      if (activeAction.kind === 'pick-multi-roles') {
+        if (selectedRoleIds.length === 0) return;
+        const text = `${composeGroupSubActionSnippet(
+          {
+            groupId: 'storyteller',
+            actionId: activeAction.id,
+            roleMentions: selectedRoleIds.map((id) => `@${id}`),
+            recipientToken,
+          },
+          'zh-CN',
+        )}。`;
+        const nextMatch =
+          activeAction.id === 'st-three-out'
+            ? setMatchDemonBluffs(match, selectedRoleIds)
+            : undefined;
+        onCommitEvent(
+          {
+            id: eventId,
+            typeId: 'custom',
+            phaseId: phase.id,
+            at,
+            payload: {
+              storytellerActionId: activeAction.id,
+              demonBluffRoleIds: selectedRoleIds,
+            },
+            text,
+          },
+          nextMatch,
+        );
+        committed = true;
+        onClose();
+      }
+    } finally {
+      if (!committed) {
+        submittingRef.current = false;
+      }
     }
   };
 
@@ -540,10 +588,13 @@ function StorytellerActionSheetBody({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'android' ? Math.max(insets.top, 24) : 0
+      }
       style={styles.keyboardWrap}
     >
       <View testID="storyteller-action-sheet" style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleRequestClose} />
         <View
           style={[
             styles.sheetCard,
@@ -579,10 +630,7 @@ function StorytellerActionSheetBody({
               testID="st-sheet-close"
               accessibilityRole="button"
               accessibilityLabel="关闭说书人菜单"
-              onPress={() => {
-                triggerHaptic('selection');
-                onClose();
-              }}
+              onPress={handleRequestClose}
               style={({ pressed }) => [
                 styles.iconBtn,
                 pressed ? styles.pressed : null,
@@ -591,6 +639,38 @@ function StorytellerActionSheetBody({
               <X size={18} strokeWidth={1.6} color={COLORS.silver} />
             </Pressable>
           </View>
+
+          {showDiscardConfirm && isDirty ? (
+            <View testID="modal-discard-confirm" style={styles.discardBar}>
+              <Text style={styles.discardBarText}>
+                有未写入的说书人记录文本，确定放弃并关闭？
+              </Text>
+              <View style={styles.discardActions}>
+                <Pressable
+                  testID="modal-discard-keep-btn"
+                  accessibilityRole="button"
+                  onPress={() => setShowDiscardConfirm(false)}
+                  style={({ pressed }) => [
+                    styles.discardKeepBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.discardKeepText}>继续编辑</Text>
+                </Pressable>
+                <Pressable
+                  testID="modal-discard-confirm-btn"
+                  accessibilityRole="button"
+                  onPress={onClose}
+                  style={({ pressed }) => [
+                    styles.discardConfirmBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.discardConfirmText}>放弃关闭</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
 
           {!activeAction ? (
             <ScrollView
@@ -822,7 +902,10 @@ function StorytellerActionSheetBody({
                     </View>
                     <TextInput
                       value={noteInput}
-                      onChangeText={setNoteInput}
+                      onChangeText={(text) => {
+                        setShowDiscardConfirm(false);
+                        setNoteInput(text);
+                      }}
                       placeholder="颁奖词 / 备注（可选）"
                       placeholderTextColor={COLORS.inkMuted}
                       style={styles.textInput}
@@ -979,29 +1062,40 @@ function StorytellerActionSheetBody({
                                 key={sug.id}
                                 testID={`st-role-ability-item-${idx}`}
                                 onPress={() => {
-                                  triggerHaptic('light');
-                                  if (sug.action.kind === 'instant-snippet') {
-                                    const text = `${sug.action.buildSnippet('说书人')}。`;
-                                    onCommitEvent({
-                                      id: makeEventId('st-role'),
-                                      typeId: 'custom',
-                                      phaseId: phase.id,
-                                      at: new Date().toISOString(),
-                                      payload: {
-                                        storytellerActionId:
-                                          'st-use-role-ability',
-                                        roleId: pickedUseAbilityRole.id,
-                                        quickActionId: sug.id,
-                                      },
-                                      text,
-                                    });
-                                    onClose();
-                                  } else {
-                                    onClose();
-                                    onLaunchAbilityAction?.({
-                                      role: pickedUseAbilityRole,
-                                      suggestion: sug,
-                                    });
+                                  if (submittingRef.current) return;
+                                  submittingRef.current = true;
+                                  let committed = false;
+                                  try {
+                                    triggerHaptic('light');
+                                    if (sug.action.kind === 'instant-snippet') {
+                                      const text = `${sug.action.buildSnippet('说书人')}。`;
+                                      onCommitEvent({
+                                        id: makeEventId('st-role'),
+                                        typeId: 'custom',
+                                        phaseId: phase.id,
+                                        at: new Date().toISOString(),
+                                        payload: {
+                                          storytellerActionId:
+                                            'st-use-role-ability',
+                                          roleId: pickedUseAbilityRole.id,
+                                          quickActionId: sug.id,
+                                        },
+                                        text,
+                                      });
+                                      committed = true;
+                                      onClose();
+                                    } else {
+                                      committed = true;
+                                      onClose();
+                                      onLaunchAbilityAction?.({
+                                        role: pickedUseAbilityRole,
+                                        suggestion: sug,
+                                      });
+                                    }
+                                  } finally {
+                                    if (!committed) {
+                                      submittingRef.current = false;
+                                    }
                                   }
                                 }}
                                 style={({ pressed }) => [
@@ -1056,7 +1150,10 @@ function StorytellerActionSheetBody({
                     <TextInput
                       testID="st-custom-input"
                       value={noteInput}
-                      onChangeText={setNoteInput}
+                      onChangeText={(text) => {
+                        setShowDiscardConfirm(false);
+                        setNoteInput(text);
+                      }}
                       placeholder="输入说书人裁决或事件说明..."
                       placeholderTextColor={COLORS.inkMuted}
                       multiline
@@ -1453,6 +1550,59 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.hairline,
     backgroundColor: COLORS.surface,
+  },
+  discardBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.crimsonTint,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.crimson,
+  },
+  discardBarText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  discardKeepBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardKeepText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  discardConfirmBtn: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.crimson,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardConfirmText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   pressed: {
     opacity: 0.72,

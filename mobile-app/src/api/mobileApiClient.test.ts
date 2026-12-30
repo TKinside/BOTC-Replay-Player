@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   MOBILE_CLIENT_HEADER_NAME,
   MOBILE_CLIENT_HEADER_VALUE,
+  MobileSyncConflictError,
   fetchGlobalStats,
   fetchLatestAppRelease,
   fetchPublicAnnouncements,
@@ -9,7 +10,9 @@ import {
   fetchPublicStorytellers,
   fetchSyncBootstrap,
   resolveDefaultServerBaseUrl,
+  upsertCloudMatch,
 } from './mobileApiClient';
+import { createEmptyMatch, officialRoleLibrary } from '../core/sharedEngine';
 
 function createJsonResponse(payload: unknown): Response {
   return new Response(JSON.stringify(payload), {
@@ -173,5 +176,41 @@ describe('mobileApiClient Hermes query string safety', () => {
     expect(res.announcements[0]?.body?.content?.[0]?.content?.[0]?.text).toBe(
       '优化广场与统计体验。',
     );
+  });
+
+  it('uses deletedAt as serverUpdatedAt fallback on 409 MobileSyncConflictError', async () => {
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    const match = createEmptyMatch({
+      title: '冲突时间回退局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+
+    const mockFetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          error: '版本冲突',
+          serverVersion: 3,
+          deletedAt: '2026-04-01T12:00:00.000Z',
+        }),
+        {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
+    }) as unknown as typeof fetch;
+
+    await expect(
+      upsertCloudMatch('https://botc-replayer.top', 'tok', match, 1, false, {
+        fetchImpl: mockFetch,
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof MobileSyncConflictError &&
+        err.deletedAt === '2026-04-01T12:00:00.000Z' &&
+        err.serverUpdatedAt === '2026-04-01T12:00:00.000Z'
+      );
+    });
   });
 });

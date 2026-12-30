@@ -57,6 +57,27 @@ export interface ExportBackupNativeDeps {
 
 const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const FORBIDDEN_CREDENTIAL_KEYS_LOWER = new Set(['sessiontoken', 'apikey']);
+const ASYNC_BACKUP_CHUNK_SIZE = 4;
+
+function yieldBackupFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      const timer = setTimeout(done, 16);
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        done();
+      });
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -207,6 +228,51 @@ export function buildMobileBackupBundle(
   return JSON.stringify(bundle, null, 2);
 }
 
+export interface AsyncBackupOptions {
+  chunkSize?: number;
+}
+
+/**
+ * Time-sliced asynchronous variant of `buildMobileBackupBundle` that yields frames
+ * every few items so exporting 100+ matches never blocks UI touch/rendering.
+ */
+export async function buildMobileBackupBundleAsync(
+  matches: readonly Match[],
+  customScripts: readonly SavedCustomScript[],
+  exportedAt: string = new Date().toISOString(),
+  options?: AsyncBackupOptions,
+): Promise<string> {
+  const chunkSize = Math.max(
+    1,
+    Math.floor(options?.chunkSize ?? ASYNC_BACKUP_CHUNK_SIZE),
+  );
+  const matchJsonParts: string[] = [];
+  for (let i = 0; i < matches.length; i += 1) {
+    const safeMatch = sanitizePlainValue(matches[i]) as Match;
+    matchJsonParts.push(JSON.stringify(safeMatch));
+    if ((i + 1) % chunkSize === 0 && i + 1 < matches.length) {
+      await yieldBackupFrame();
+    }
+  }
+
+  if (matches.length > 0 && customScripts.length > 0) {
+    await yieldBackupFrame();
+  }
+
+  const scriptJsonParts: string[] = [];
+  for (let i = 0; i < customScripts.length; i += 1) {
+    const safeScript = sanitizePlainValue(
+      customScripts[i],
+    ) as SavedCustomScript;
+    scriptJsonParts.push(JSON.stringify(safeScript));
+    if ((i + 1) % chunkSize === 0 && i + 1 < customScripts.length) {
+      await yieldBackupFrame();
+    }
+  }
+
+  return `{\n  "schema": ${JSON.stringify(MOBILE_BACKUP_SCHEMA)},\n  "exportedAt": ${JSON.stringify(exportedAt)},\n  "matches": [${matchJsonParts.join(',')}],\n  "customScripts": [${scriptJsonParts.join(',')}]\n}`;
+}
+
 /**
  * Strictly validate and normalize a mobile backup JSON string while blocking
  * malformed payloads, non-object entries, prototype pollution, and credential fields.
@@ -273,6 +339,103 @@ export function parseMobileBackupBundle(
       return { ok: false, error: 'customScripts 数组包含结构不完整的剧本条目' };
     }
     scriptsById.set(normalized.id, normalized);
+  }
+
+  return {
+    ok: true,
+    matches: Array.from(matchesById.values()),
+    customScripts: Array.from(scriptsById.values()),
+    ...(exportedAt ? { exportedAt } : {}),
+  };
+}
+
+/**
+ * Time-sliced asynchronous variant of `parseMobileBackupBundle` that yields frames
+ * every few items while validating and normalizing large backup bundles.
+ */
+export async function parseMobileBackupBundleAsync(
+  rawText: string,
+  options?: AsyncBackupOptions,
+): Promise<ParseMobileBackupResult> {
+  const chunkSize = Math.max(
+    1,
+    Math.floor(options?.chunkSize ?? ASYNC_BACKUP_CHUNK_SIZE),
+  );
+  if (typeof rawText !== 'string') {
+    return { ok: false, error: '备份内容必须是字符串' };
+  }
+  const trimmed = rawText.replace(/^\uFEFF/, '').trim();
+  if (!trimmed) {
+    return { ok: false, error: '备份内容为空' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed, (key, value: unknown) => {
+      if (key && isForbiddenKey(key)) {
+        return undefined;
+      }
+      return value;
+    });
+  } catch {
+    return { ok: false, error: '备份文件不是合法的 JSON 格式' };
+  }
+
+  if (!isPlainRecord(parsed)) {
+    return { ok: false, error: '备份文件根节点必须是 JSON 对象' };
+  }
+
+  if (parsed.schema !== MOBILE_BACKUP_SCHEMA) {
+    return { ok: false, error: '不支持的备份文件格式或版本号' };
+  }
+
+  if (!Array.isArray(parsed.matches) || !Array.isArray(parsed.customScripts)) {
+    return { ok: false, error: '备份文件缺少 matches 或 customScripts 数组' };
+  }
+
+  const exportedAt = isNonEmptyString(parsed.exportedAt)
+    ? parsed.exportedAt.trim()
+    : undefined;
+  const fallbackTimestamp = exportedAt ?? new Date().toISOString();
+
+  if (parsed.matches.length > chunkSize) {
+    await yieldBackupFrame();
+  }
+
+  const matchesById = new Map<string, Match>();
+  for (let i = 0; i < parsed.matches.length; i += 1) {
+    const item = parsed.matches[i];
+    if (!isPlainRecord(item)) {
+      return { ok: false, error: 'matches 数组包含非对象条目' };
+    }
+    const normalized = normalizeMatchEntry(item, fallbackTimestamp);
+    if (!normalized) {
+      return { ok: false, error: 'matches 数组包含结构不完整的对局条目' };
+    }
+    matchesById.set(normalized.id, normalized);
+    if ((i + 1) % chunkSize === 0 && i + 1 < parsed.matches.length) {
+      await yieldBackupFrame();
+    }
+  }
+
+  if (parsed.matches.length > 0 && parsed.customScripts.length > 0) {
+    await yieldBackupFrame();
+  }
+
+  const scriptsById = new Map<string, SavedCustomScript>();
+  for (let i = 0; i < parsed.customScripts.length; i += 1) {
+    const item = parsed.customScripts[i];
+    if (!isPlainRecord(item)) {
+      return { ok: false, error: 'customScripts 数组包含非对象条目' };
+    }
+    const normalized = normalizeCustomScriptEntry(item, fallbackTimestamp);
+    if (!normalized) {
+      return { ok: false, error: 'customScripts 数组包含结构不完整的剧本条目' };
+    }
+    scriptsById.set(normalized.id, normalized);
+    if ((i + 1) % chunkSize === 0 && i + 1 < parsed.customScripts.length) {
+      await yieldBackupFrame();
+    }
   }
 
   return {

@@ -15,6 +15,13 @@ const SEEDED_PREF_KEY = 'mobile.seeded.v1';
 const CLEANED_PREVIEW_SEEDS_PREF_KEY = 'mobile.cleanedPreviewSeeds.v1';
 const ACTIVE_MATCH_PREF_KEY = 'mobile.activeMatchId.v1';
 const MAX_MATCH_CACHE_ENTRIES = 24;
+const FALLBACK_BATCH_YIELD_CHUNK = 4;
+
+function yieldStoreFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
 
 export type MobileMatchStoreStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -119,6 +126,8 @@ export class MobileMatchStore {
   >();
   private readonly matchCache = new Map<string, Match>();
   private seedPromise: Promise<MatchSummary[]> | null = null;
+  private opChain: Promise<unknown> = Promise.resolve();
+  private mutationVersion = 0;
 
   private snapshot: MobileMatchStoreSnapshot = {
     status: 'idle',
@@ -134,6 +143,15 @@ export class MobileMatchStore {
     this.adapter = options.adapter ?? mobileDatabase;
     this.autoCleanPreviewSeeds = options.seedMatches === undefined;
     this.seedMatches = options.seedMatches ?? getDefaultSeedMatches();
+  }
+
+  private enqueueOp<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.opChain.then(task, task);
+    this.opChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   getSnapshot = (): MobileMatchStoreSnapshot => {
@@ -184,8 +202,11 @@ export class MobileMatchStore {
 
     this.emit({ status: 'loading', loading: true, error: null });
 
-    this.seedPromise = (async () => {
+    this.seedPromise = this.enqueueOp(async () => {
       try {
+        if (this.snapshot.initialized && this.snapshot.status === 'ready') {
+          return this.snapshot.summaries;
+        }
         const [seededFlag, cleanedSeedsFlag, existingSummaries] =
           await Promise.all([
             this.adapter.getPreference<boolean>(SEEDED_PREF_KEY),
@@ -280,10 +301,14 @@ export class MobileMatchStore {
           preferredActiveId,
         );
         if (activeMatchId !== preferredActiveId) {
-          await this.adapter.setPreference(
-            ACTIVE_MATCH_PREF_KEY,
-            activeMatchId,
-          );
+          try {
+            await this.adapter.setPreference(
+              ACTIVE_MATCH_PREF_KEY,
+              activeMatchId,
+            );
+          } catch {
+            // Non-fatal: keep initialized store state consistent.
+          }
         }
 
         this.emit({
@@ -308,42 +333,48 @@ export class MobileMatchStore {
       } finally {
         this.seedPromise = null;
       }
-    })();
+    });
 
     return this.seedPromise;
   };
 
   /** Reload match summaries, custom scripts, and active selection from storage. */
   refresh = async (): Promise<MatchSummary[]> => {
-    this.emit({ status: 'loading', loading: true, error: null });
-    try {
-      const [summaries, customScripts, preferredActiveId] = await Promise.all([
-        this.adapter.listMatchSummaries(),
-        this.adapter.listCustomScripts(),
-        this.adapter.getPreference<string>(ACTIVE_MATCH_PREF_KEY),
-      ]);
-      this.matchCache.clear();
-      const sortedSummaries = sortSummariesDesc(summaries);
-      const activeMatchId = resolveDefaultActiveMatchId(
-        sortedSummaries,
-        preferredActiveId,
-      );
-      this.emit({
-        status: 'ready',
-        loading: false,
-        initialized: true,
-        error: null,
-        summaries: sortedSummaries,
-        customScripts: sortCustomScripts(customScripts),
-        activeMatchId,
-      });
-      return sortedSummaries;
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : '刷新本地手札失败';
-      this.emit({ status: 'error', loading: false, error: message });
-      throw err;
-    }
+    return this.enqueueOp(async () => {
+      const startVersion = this.mutationVersion;
+      this.emit({ status: 'loading', loading: true, error: null });
+      try {
+        const [summaries, customScripts, preferredActiveId] = await Promise.all([
+          this.adapter.listMatchSummaries(),
+          this.adapter.listCustomScripts(),
+          this.adapter.getPreference<string>(ACTIVE_MATCH_PREF_KEY),
+        ]);
+        if (startVersion !== this.mutationVersion) {
+          return this.snapshot.summaries;
+        }
+        this.matchCache.clear();
+        const sortedSummaries = sortSummariesDesc(summaries);
+        const activeMatchId = resolveDefaultActiveMatchId(
+          sortedSummaries,
+          preferredActiveId,
+        );
+        this.emit({
+          status: 'ready',
+          loading: false,
+          initialized: true,
+          error: null,
+          summaries: sortedSummaries,
+          customScripts: sortCustomScripts(customScripts),
+          activeMatchId,
+        });
+        return sortedSummaries;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : '刷新本地手札失败';
+        this.emit({ status: 'error', loading: false, error: message });
+        throw err;
+      }
+    });
   };
 
   listMatchSummaries = async (): Promise<MatchSummary[]> => {
@@ -392,63 +423,134 @@ export class MobileMatchStore {
     match: Match,
     options?: MobileMatchMutationOptions,
   ): Promise<MatchSummary> => {
-    const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
-    const summary = await this.adapter.saveMatch(match);
-    this.setCachedMatch(match.id, match);
+    return this.enqueueOp(async () => {
+      const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
+      const summary = await this.adapter.saveMatch(match);
+      this.mutationVersion += 1;
+      this.setCachedMatch(match.id, match);
 
-    const nextSummaries = sortSummariesDesc([
-      summary,
-      ...this.snapshot.summaries.filter((item) => item.id !== summary.id),
-    ]);
-    const nextActiveId =
-      this.snapshot.activeMatchId ??
-      resolveDefaultActiveMatchId(nextSummaries, summary.id);
+      const nextSummaries = sortSummariesDesc([
+        summary,
+        ...this.snapshot.summaries.filter((item) => item.id !== summary.id),
+      ]);
+      const nextActiveId =
+        this.snapshot.activeMatchId ??
+        resolveDefaultActiveMatchId(nextSummaries, summary.id);
 
-    this.emit({
-      status: 'ready',
-      loading: false,
-      initialized: true,
-      error: null,
-      summaries: nextSummaries,
-      activeMatchId: nextActiveId,
+      this.emit({
+        status: 'ready',
+        loading: false,
+        initialized: true,
+        error: null,
+        summaries: nextSummaries,
+        activeMatchId: nextActiveId,
+      });
+      this.emitMutation({
+        kind: 'match-saved',
+        id: match.id,
+        match,
+        origin,
+      });
+      return summary;
     });
-    this.emitMutation({
-      kind: 'match-saved',
-      id: match.id,
-      match,
-      origin,
+  };
+
+  saveMatchesBatch = async (
+    matches: readonly Match[],
+    options?: MobileMatchMutationOptions,
+  ): Promise<MatchSummary[]> => {
+    if (matches.length === 0) return [];
+    return this.enqueueOp(async () => {
+      const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
+      let savedSummaries: MatchSummary[];
+      if (this.adapter.saveMatchesBatch) {
+        savedSummaries = await this.adapter.saveMatchesBatch(matches);
+      } else {
+        savedSummaries = [];
+        for (let i = 0; i < matches.length; i += 1) {
+          savedSummaries.push(await this.adapter.saveMatch(matches[i]!));
+          if (
+            (i + 1) % FALLBACK_BATCH_YIELD_CHUNK === 0 &&
+            i + 1 < matches.length
+          ) {
+            await yieldStoreFrame();
+          }
+        }
+      }
+
+      this.mutationVersion += 1;
+      const cacheAll = matches.length <= MAX_MATCH_CACHE_ENTRIES;
+      for (const match of matches) {
+        if (cacheAll || this.matchCache.has(match.id)) {
+          this.setCachedMatch(match.id, match);
+        }
+      }
+
+      const savedIdSet = new Set(savedSummaries.map((s) => s.id));
+      const nextSummaries = sortSummariesDesc([
+        ...savedSummaries,
+        ...this.snapshot.summaries.filter((item) => !savedIdSet.has(item.id)),
+      ]);
+      const nextActiveId =
+        this.snapshot.activeMatchId ??
+        resolveDefaultActiveMatchId(nextSummaries, savedSummaries[0]?.id ?? null);
+
+      this.emit({
+        status: 'ready',
+        loading: false,
+        initialized: true,
+        error: null,
+        summaries: nextSummaries,
+        activeMatchId: nextActiveId,
+      });
+
+      for (const match of matches) {
+        this.emitMutation({
+          kind: 'match-saved',
+          id: match.id,
+          match,
+          origin,
+        });
+      }
+      return savedSummaries;
     });
-    return summary;
   };
 
   deleteMatch = async (
     id: string,
     options?: MobileMatchMutationOptions,
   ): Promise<void> => {
-    const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
-    await this.adapter.deleteMatch(id);
-    this.matchCache.delete(id);
+    return this.enqueueOp(async () => {
+      const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
+      await this.adapter.deleteMatch(id);
+      this.mutationVersion += 1;
+      this.matchCache.delete(id);
 
-    const nextSummaries = this.snapshot.summaries.filter(
-      (item) => item.id !== id,
-    );
-    const nextActiveId =
-      this.snapshot.activeMatchId === id
-        ? resolveDefaultActiveMatchId(nextSummaries, null)
-        : this.snapshot.activeMatchId;
+      const nextSummaries = this.snapshot.summaries.filter(
+        (item) => item.id !== id,
+      );
+      const nextActiveId =
+        this.snapshot.activeMatchId === id
+          ? resolveDefaultActiveMatchId(nextSummaries, null)
+          : this.snapshot.activeMatchId;
 
-    if (this.snapshot.activeMatchId === id) {
-      await this.adapter.setPreference(ACTIVE_MATCH_PREF_KEY, nextActiveId);
-    }
+      if (this.snapshot.activeMatchId === id) {
+        try {
+          await this.adapter.setPreference(ACTIVE_MATCH_PREF_KEY, nextActiveId);
+        } catch {
+          // Match deletion already succeeded; keep UI snapshot consistent even if pref persistence throws.
+        }
+      }
 
-    this.emit({
-      summaries: nextSummaries,
-      activeMatchId: nextActiveId,
-    });
-    this.emitMutation({
-      kind: 'match-deleted',
-      id,
-      origin,
+      this.emit({
+        summaries: nextSummaries,
+        activeMatchId: nextActiveId,
+      });
+      this.emitMutation({
+        kind: 'match-deleted',
+        id,
+        origin,
+      });
     });
   };
 
@@ -473,144 +575,199 @@ export class MobileMatchStore {
       return;
     }
 
-    let savedSummaries: MatchSummary[] = [];
-    if (saveMatches.length > 0) {
-      if (this.adapter.saveMatchesBatch) {
-        savedSummaries = await this.adapter.saveMatchesBatch(saveMatches);
-      } else {
-        savedSummaries = [];
+    return this.enqueueOp(async () => {
+      let savedSummaries: MatchSummary[] = [];
+      if (saveMatches.length > 0) {
+        if (this.adapter.saveMatchesBatch) {
+          savedSummaries = await this.adapter.saveMatchesBatch(saveMatches);
+        } else {
+          savedSummaries = [];
+          for (const match of saveMatches) {
+            savedSummaries.push(await this.adapter.saveMatch(match));
+          }
+        }
         for (const match of saveMatches) {
-          savedSummaries.push(await this.adapter.saveMatch(match));
+          this.setCachedMatch(match.id, match);
         }
       }
-      for (const match of saveMatches) {
-        this.setCachedMatch(match.id, match);
-      }
-    }
 
-    if (deleteMatchIds.length > 0) {
-      if (this.adapter.deleteMatchesBatch) {
-        await this.adapter.deleteMatchesBatch(deleteMatchIds);
-      } else {
-        for (const id of deleteMatchIds) {
-          await this.adapter.deleteMatch(id);
+      if (deleteMatchIds.length > 0) {
+        if (this.adapter.deleteMatchesBatch) {
+          await this.adapter.deleteMatchesBatch(deleteMatchIds);
+        } else {
+          for (const id of deleteMatchIds) {
+            await this.adapter.deleteMatch(id);
+          }
         }
+        for (const id of deleteMatchIds) {
+          this.matchCache.delete(id);
+        }
+      }
+
+      if (saveScripts.length > 0) {
+        if (this.adapter.saveCustomScriptsBatch) {
+          await this.adapter.saveCustomScriptsBatch(saveScripts);
+        } else {
+          for (const script of saveScripts) {
+            await this.adapter.saveCustomScript(script);
+          }
+        }
+      }
+
+      for (const id of deleteScriptIds) {
+        await this.adapter.deleteCustomScript(id);
+      }
+
+      this.mutationVersion += 1;
+
+      const deletedMatchSet = new Set(deleteMatchIds);
+      const savedMatchIdSet = new Set(savedSummaries.map((s) => s.id));
+      const nextSummaries = sortSummariesDesc([
+        ...savedSummaries,
+        ...this.snapshot.summaries.filter(
+          (item) => !deletedMatchSet.has(item.id) && !savedMatchIdSet.has(item.id),
+        ),
+      ]);
+
+      const deletedScriptSet = new Set(deleteScriptIds);
+      const savedScriptIdSet = new Set(saveScripts.map((s) => s.id));
+      const nextScripts = sortCustomScripts([
+        ...saveScripts,
+        ...this.snapshot.customScripts.filter(
+          (item) =>
+            !deletedScriptSet.has(item.id) && !savedScriptIdSet.has(item.id),
+        ),
+      ]);
+
+      const nextActiveId = resolveDefaultActiveMatchId(
+        nextSummaries,
+        this.snapshot.activeMatchId,
+      );
+      if (nextActiveId !== this.snapshot.activeMatchId) {
+        try {
+          await this.adapter.setPreference(ACTIVE_MATCH_PREF_KEY, nextActiveId);
+        } catch {
+          // Keep store snapshot consistent even if preference persistence throws.
+        }
+      }
+
+      this.emit({
+        status: 'ready',
+        loading: false,
+        initialized: true,
+        error: null,
+        summaries: nextSummaries,
+        customScripts: nextScripts,
+        activeMatchId: nextActiveId,
+      });
+
+      for (const match of saveMatches) {
+        this.emitMutation({
+          kind: 'match-saved',
+          id: match.id,
+          match,
+          origin: 'remote',
+        });
       }
       for (const id of deleteMatchIds) {
-        this.matchCache.delete(id);
+        this.emitMutation({
+          kind: 'match-deleted',
+          id,
+          origin: 'remote',
+        });
       }
-    }
-
-    if (saveScripts.length > 0) {
-      if (this.adapter.saveCustomScriptsBatch) {
-        await this.adapter.saveCustomScriptsBatch(saveScripts);
-      } else {
-        for (const script of saveScripts) {
-          await this.adapter.saveCustomScript(script);
-        }
+      for (const script of saveScripts) {
+        this.emitMutation({
+          kind: 'script-saved',
+          id: script.id,
+          script,
+          origin: 'remote',
+        });
       }
-    }
-
-    for (const id of deleteScriptIds) {
-      await this.adapter.deleteCustomScript(id);
-    }
-
-    const deletedMatchSet = new Set(deleteMatchIds);
-    const savedMatchIdSet = new Set(savedSummaries.map((s) => s.id));
-    const nextSummaries = sortSummariesDesc([
-      ...savedSummaries,
-      ...this.snapshot.summaries.filter(
-        (item) => !deletedMatchSet.has(item.id) && !savedMatchIdSet.has(item.id),
-      ),
-    ]);
-
-    const deletedScriptSet = new Set(deleteScriptIds);
-    const savedScriptIdSet = new Set(saveScripts.map((s) => s.id));
-    const nextScripts = sortCustomScripts([
-      ...saveScripts,
-      ...this.snapshot.customScripts.filter(
-        (item) =>
-          !deletedScriptSet.has(item.id) && !savedScriptIdSet.has(item.id),
-      ),
-    ]);
-
-    const nextActiveId = resolveDefaultActiveMatchId(
-      nextSummaries,
-      this.snapshot.activeMatchId,
-    );
-    if (nextActiveId !== this.snapshot.activeMatchId) {
-      await this.adapter.setPreference(ACTIVE_MATCH_PREF_KEY, nextActiveId);
-    }
-
-    this.emit({
-      status: 'ready',
-      loading: false,
-      initialized: true,
-      error: null,
-      summaries: nextSummaries,
-      customScripts: nextScripts,
-      activeMatchId: nextActiveId,
+      for (const id of deleteScriptIds) {
+        this.emitMutation({
+          kind: 'script-deleted',
+          id,
+          origin: 'remote',
+        });
+      }
     });
-
-    for (const match of saveMatches) {
-      this.emitMutation({
-        kind: 'match-saved',
-        id: match.id,
-        match,
-        origin: 'remote',
-      });
-    }
-    for (const id of deleteMatchIds) {
-      this.emitMutation({
-        kind: 'match-deleted',
-        id,
-        origin: 'remote',
-      });
-    }
-    for (const script of saveScripts) {
-      this.emitMutation({
-        kind: 'script-saved',
-        id: script.id,
-        script,
-        origin: 'remote',
-      });
-    }
-    for (const id of deleteScriptIds) {
-      this.emitMutation({
-        kind: 'script-deleted',
-        id,
-        origin: 'remote',
-      });
-    }
   };
 
   setActiveMatchId = async (id: string | null): Promise<void> => {
-    await this.adapter.setPreference(ACTIVE_MATCH_PREF_KEY, id);
-    this.emit({ activeMatchId: id });
+    return this.enqueueOp(async () => {
+      await this.adapter.setPreference(ACTIVE_MATCH_PREF_KEY, id);
+      this.emit({ activeMatchId: id });
+    });
   };
 
   listCustomScripts = async (): Promise<SavedCustomScript[]> => {
-    const scripts = sortCustomScripts(await this.adapter.listCustomScripts());
-    this.emit({ customScripts: scripts });
-    return scripts;
+    return this.enqueueOp(async () => {
+      const scripts = sortCustomScripts(await this.adapter.listCustomScripts());
+      this.emit({ customScripts: scripts });
+      return scripts;
+    });
   };
 
   saveCustomScript = async (
     script: SavedCustomScript,
     options?: MobileMatchMutationOptions,
   ): Promise<void> => {
-    const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
-    await this.adapter.saveCustomScript(script);
-    const nextScripts = sortCustomScripts([
-      script,
-      ...this.snapshot.customScripts.filter((item) => item.id !== script.id),
-    ]);
-    this.emit({ customScripts: nextScripts });
-    this.emitMutation({
-      kind: 'script-saved',
-      id: script.id,
-      script,
-      origin,
+    return this.enqueueOp(async () => {
+      const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
+      await this.adapter.saveCustomScript(script);
+      this.mutationVersion += 1;
+      const nextScripts = sortCustomScripts([
+        script,
+        ...this.snapshot.customScripts.filter((item) => item.id !== script.id),
+      ]);
+      this.emit({ customScripts: nextScripts });
+      this.emitMutation({
+        kind: 'script-saved',
+        id: script.id,
+        script,
+        origin,
+      });
+    });
+  };
+
+  saveCustomScriptsBatch = async (
+    scripts: readonly SavedCustomScript[],
+    options?: MobileMatchMutationOptions,
+  ): Promise<void> => {
+    if (scripts.length === 0) return;
+    return this.enqueueOp(async () => {
+      const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
+      if (this.adapter.saveCustomScriptsBatch) {
+        await this.adapter.saveCustomScriptsBatch(scripts);
+      } else {
+        for (let i = 0; i < scripts.length; i += 1) {
+          await this.adapter.saveCustomScript(scripts[i]!);
+          if (
+            (i + 1) % FALLBACK_BATCH_YIELD_CHUNK === 0 &&
+            i + 1 < scripts.length
+          ) {
+            await yieldStoreFrame();
+          }
+        }
+      }
+      this.mutationVersion += 1;
+      const savedIdSet = new Set(scripts.map((s) => s.id));
+      const nextScripts = sortCustomScripts([
+        ...scripts,
+        ...this.snapshot.customScripts.filter(
+          (item) => !savedIdSet.has(item.id),
+        ),
+      ]);
+      this.emit({ customScripts: nextScripts });
+      for (const script of scripts) {
+        this.emitMutation({
+          kind: 'script-saved',
+          id: script.id,
+          script,
+          origin,
+        });
+      }
     });
   };
 
@@ -618,16 +775,19 @@ export class MobileMatchStore {
     id: string,
     options?: MobileMatchMutationOptions,
   ): Promise<void> => {
-    const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
-    await this.adapter.deleteCustomScript(id);
-    const nextScripts = this.snapshot.customScripts.filter(
-      (item) => item.id !== id,
-    );
-    this.emit({ customScripts: nextScripts });
-    this.emitMutation({
-      kind: 'script-deleted',
-      id,
-      origin,
+    return this.enqueueOp(async () => {
+      const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
+      await this.adapter.deleteCustomScript(id);
+      this.mutationVersion += 1;
+      const nextScripts = this.snapshot.customScripts.filter(
+        (item) => item.id !== id,
+      );
+      this.emit({ customScripts: nextScripts });
+      this.emitMutation({
+        kind: 'script-deleted',
+        id,
+        origin,
+      });
     });
   };
 

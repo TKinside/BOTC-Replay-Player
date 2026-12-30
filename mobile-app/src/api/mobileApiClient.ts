@@ -603,7 +603,8 @@ async function mobileRequest<T>(params: InternalRequestParams): Promise<T> {
     throw new MobileSyncConflictError({
       message: obj.error || '云端版本冲突',
       serverVersion: Number(obj.serverVersion) || 1,
-      serverUpdatedAt: obj.serverUpdatedAt || new Date().toISOString(),
+      serverUpdatedAt:
+        obj.serverUpdatedAt || obj.deletedAt || new Date().toISOString(),
       deletedAt: obj.deletedAt ?? null,
       serverMatch: obj.serverMatch,
       serverScript: obj.serverScript,

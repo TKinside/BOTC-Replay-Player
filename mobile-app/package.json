@@ -9,7 +9,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "export:web": "expo export --platform web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config vitest.config.mjs",
+    "test:chaos": "node scripts/chaos-e2e.mjs"
   },
   "dependencies": {
     "@shopify/react-native-skia": "2.2.12",
