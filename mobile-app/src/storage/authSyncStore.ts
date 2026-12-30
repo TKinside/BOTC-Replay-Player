@@ -17,8 +17,10 @@ import {
   resolveDefaultServerBaseUrl,
   upsertCloudMatch,
   upsertCloudScript,
+  upsertSyncPreferences,
   type AuthUser,
   type CloudMatchEnvelope,
+  type CloudPreferencesPayload,
   type CloudScriptEnvelope,
   type MobileAppLatestResponse,
   type MobileAppPlatform,
@@ -41,6 +43,13 @@ import {
   mobileSecureStore,
   type MobileSecureStoreAdapter,
 } from './mobileSecureStore';
+import {
+  mapCloudAppSettingsToMobilePatch,
+  mapMobileSettingsToCloudAppSettings,
+  mobileSettingsStore,
+  type MobileSettings,
+  type MobileSettingsStore,
+} from './mobileSettingsStore';
 
 export const SESSION_TOKEN_SECRET_KEY = 'auth.sessionToken.v1';
 export const CACHED_USER_PREF_KEY = 'authSync.cachedUser.v1';
@@ -133,6 +142,7 @@ export interface AuthSyncSnapshot {
   syncState: AuthSyncState;
   syncProgressText: string | null;
   pendingChangesCount: number;
+  trashCount: number;
   lastSyncedAt: string | null;
   lastSyncSummary: SyncSummary | null;
   versionMap: SyncVersionMap;
@@ -146,6 +156,7 @@ export interface AuthSyncStoreOptions {
   database?: MobileDatabaseAdapter;
   secureStore?: MobileSecureStoreAdapter;
   matchStore?: MobileMatchStore;
+  settingsStore?: MobileSettingsStore;
   fetchImpl?: typeof fetch;
   defaultServerBaseUrl?: string;
   appPlatform?: MobileAppPlatform;
@@ -270,6 +281,7 @@ export class AuthSyncStore {
   private readonly database: MobileDatabaseAdapter;
   private readonly secureStore: MobileSecureStoreAdapter;
   private readonly defaultMatchStore: MobileMatchStore;
+  private readonly settingsStore: MobileSettingsStore;
   private readonly fetchImpl?: typeof fetch;
   private readonly defaultServerBaseUrl: string;
   private readonly appPlatform: MobileAppPlatform;
@@ -288,6 +300,8 @@ export class AuthSyncStore {
   private authEpoch = 0;
   private syncRunId = 0;
   private serverCursor: string | null = null;
+  private preferencesVersion: number | null = null;
+  private lastCloudAppSettings: Record<string, unknown> = {};
   private pendingQueue: PendingSyncQueue = createEmptyPendingQueue();
   private initPromise: Promise<AuthSyncSnapshot> | null = null;
   private syncPromise: Promise<SyncSummary | null> | null = null;
@@ -305,6 +319,7 @@ export class AuthSyncStore {
     this.database = options.database ?? mobileDatabase;
     this.secureStore = options.secureStore ?? mobileSecureStore;
     this.defaultMatchStore = options.matchStore ?? mobileMatchStore;
+    this.settingsStore = options.settingsStore ?? mobileSettingsStore;
     this.fetchImpl = options.fetchImpl;
     this.defaultServerBaseUrl =
       options.defaultServerBaseUrl !== undefined
@@ -334,6 +349,7 @@ export class AuthSyncStore {
       syncState: 'idle',
       syncProgressText: null,
       pendingChangesCount: 0,
+      trashCount: 0,
       lastSyncedAt: null,
       lastSyncSummary: null,
       versionMap: createEmptyVersionMap(),
@@ -393,6 +409,8 @@ export class AuthSyncStore {
     this.keyMutationSeq.clear();
     this.pendingQueue = createEmptyPendingQueue();
     this.serverCursor = null;
+    this.preferencesVersion = null;
+    this.lastCloudAppSettings = {};
     this.lastAutoSyncCompletedMs = 0;
 
     const emptyVersions = createEmptyVersionMap();
@@ -953,6 +971,7 @@ export class AuthSyncStore {
         lastSyncedAt: nextLastSyncedAt,
         lastSyncSummary: nextLastSyncSummary,
         pendingChangesCount: this.computePendingChangesCount(),
+        ...(switchedAccount ? { trashCount: 0 } : {}),
         syncState: 'idle',
         syncProgressText: null,
         error: null,
@@ -1029,6 +1048,7 @@ export class AuthSyncStore {
         lastSyncedAt: nextLastSyncedAt,
         lastSyncSummary: nextLastSyncSummary,
         pendingChangesCount: this.computePendingChangesCount(),
+        ...(switchedAccount ? { trashCount: 0 } : {}),
         syncState: 'idle',
         syncProgressText: null,
         error: null,
@@ -1057,6 +1077,8 @@ export class AuthSyncStore {
     this.keyMutationSeq.clear();
     this.pendingQueue = createEmptyPendingQueue();
     this.serverCursor = null;
+    this.preferencesVersion = null;
+    this.lastCloudAppSettings = {};
     this.lastAutoSyncCompletedMs = 0;
     this.emit({ loading: true, syncProgressText: null, error: null });
 
@@ -1087,6 +1109,7 @@ export class AuthSyncStore {
       lastSyncedAt: null,
       lastSyncSummary: null,
       pendingChangesCount: 0,
+      trashCount: 0,
       syncState: 'idle',
       syncProgressText: null,
       error: null,
@@ -1097,6 +1120,84 @@ export class AuthSyncStore {
   clearRecoveryCodes = (): void => {
     if (this.snapshot.recoveryCodes !== null) {
       this.emit({ recoveryCodes: null });
+    }
+  };
+
+  /**
+   * Immediately update the cached authenticated `AuthUser` in memory and persist
+   * it to local storage so profile/avatar/statsOptIn changes reflect across all screens.
+   */
+  updateCachedUser = async (user: AuthUser): Promise<void> => {
+    this.emit({ user });
+    await this.database
+      .setPreference(CACHED_USER_PREF_KEY, user)
+      .catch(() => {
+        // Best-effort cached user persistence.
+      });
+  };
+
+  /** Update the surfaced 30-day cloud trash item count (e.g. after restore/purge/empty). */
+  setTrashCount = (count: number): void => {
+    const safe = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+    if (this.snapshot.trashCount !== safe) {
+      this.emit({ trashCount: safe });
+    }
+  };
+
+  /**
+   * Push a partial mobile settings update to `PUT /api/sync/preferences`.
+   * Safely no-ops (returns `false`) when signed out, offline, or on network errors.
+   */
+  pushPreferences = async (
+    appSettingsPatch: Partial<MobileSettings> | Record<string, unknown>,
+  ): Promise<boolean> => {
+    if (
+      !this.snapshot.authenticated ||
+      !this.snapshot.sessionToken ||
+      this.snapshot.syncState === 'offline'
+    ) {
+      return false;
+    }
+
+    const mappedCurrent = mapMobileSettingsToCloudAppSettings(
+      this.settingsStore.getSnapshot(),
+    );
+    const mappedPatch = mapMobileSettingsToCloudAppSettings(
+      appSettingsPatch as Partial<MobileSettings>,
+    );
+    const extraSafePatch: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(appSettingsPatch)) {
+      if (v === undefined) continue;
+      if (!Object.prototype.hasOwnProperty.call(mappedPatch, k)) {
+        extraSafePatch[k] = v;
+      }
+    }
+
+    const mergedAppSettings: Record<string, unknown> = {
+      ...this.lastCloudAppSettings,
+      ...mappedCurrent,
+      ...extraSafePatch,
+      ...mappedPatch,
+    };
+
+    const payload: CloudPreferencesPayload = {
+      appSettings: mergedAppSettings as CloudPreferencesPayload['appSettings'],
+    };
+
+    try {
+      const res = await upsertSyncPreferences(
+        this.snapshot.serverBaseUrl,
+        this.snapshot.sessionToken,
+        payload,
+        this.preferencesVersion,
+        true,
+        this.getRequestOptions(),
+      );
+      this.preferencesVersion = res.version;
+      this.lastCloudAppSettings = mergedAppSettings;
+      return true;
+    } catch {
+      return false;
     }
   };
 
@@ -1339,6 +1440,48 @@ export class AuthSyncStore {
         armWatchdog();
         await yieldToEventLoop();
         if (isStaleRun()) return null;
+
+        const nextTrashCount =
+          typeof bootstrap.trashCount === 'number' &&
+          Number.isFinite(bootstrap.trashCount)
+            ? Math.max(0, Math.floor(bootstrap.trashCount))
+            : this.snapshot.trashCount;
+
+        // Hydrate safe subset of cloud preferences.appSettings into mobileSettingsStore.
+        const rawBootstrapPrefs = bootstrap.preferences as
+          | {
+              version?: unknown;
+              preferences?: { appSettings?: unknown };
+              appSettings?: unknown;
+            }
+          | null
+          | undefined;
+        if (
+          typeof rawBootstrapPrefs?.version === 'number' &&
+          Number.isFinite(rawBootstrapPrefs.version)
+        ) {
+          this.preferencesVersion = Math.floor(rawBootstrapPrefs.version);
+        }
+        const rawCloudAppSettings =
+          rawBootstrapPrefs?.preferences?.appSettings ??
+          rawBootstrapPrefs?.appSettings;
+        if (
+          rawCloudAppSettings &&
+          typeof rawCloudAppSettings === 'object' &&
+          !Array.isArray(rawCloudAppSettings)
+        ) {
+          this.lastCloudAppSettings = {
+            ...(rawCloudAppSettings as Record<string, unknown>),
+          };
+          const mappedSettingsPatch =
+            mapCloudAppSettingsToMobilePatch(rawCloudAppSettings);
+          if (Object.keys(mappedSettingsPatch).length > 0) {
+            await this.settingsStore.update(mappedSettingsPatch).catch(() => {
+              // Best-effort preference hydration; never fail sync on settings write.
+            });
+            if (isStaleRun()) return null;
+          }
+        }
 
         const activeCloudMatches = new Map<string, CloudMatchEnvelope>();
         const deletedCloudMatches = new Map<string, CloudMatchEnvelope>();
@@ -1853,6 +1996,7 @@ export class AuthSyncStore {
           syncProgressText: null,
           versionMap: nextVersionMap,
           pendingChangesCount: this.computePendingChangesCount(),
+          trashCount: nextTrashCount,
           lastSyncedAt: syncedAt,
           lastSyncSummary: summary,
           error: null,
@@ -1876,6 +2020,7 @@ export class AuthSyncStore {
             lastSyncedAt: null,
             lastSyncSummary: null,
             pendingChangesCount: 0,
+            trashCount: 0,
             syncState: 'error',
             syncProgressText: null,
             error: expiredMsg,
@@ -1995,6 +2140,11 @@ export interface UseAuthSyncResult extends AuthSyncSnapshot {
     options?: CheckAppUpdateOptions,
   ) => Promise<MobileAppLatestResponse | null>;
   clearRecoveryCodes: () => void;
+  updateCachedUser: (user: AuthUser) => Promise<void>;
+  setTrashCount: (count: number) => void;
+  pushPreferences: (
+    appSettingsPatch: Partial<MobileSettings> | Record<string, unknown>,
+  ) => Promise<boolean>;
 }
 
 /**
@@ -2046,6 +2196,19 @@ export function useAuthSync(
     () => store.clearRecoveryCodes(),
     [store],
   );
+  const updateCachedUser = useCallback(
+    (user: AuthUser) => store.updateCachedUser(user),
+    [store],
+  );
+  const setTrashCount = useCallback(
+    (count: number) => store.setTrashCount(count),
+    [store],
+  );
+  const pushPreferences = useCallback(
+    (appSettingsPatch: Partial<MobileSettings> | Record<string, unknown>) =>
+      store.pushPreferences(appSettingsPatch),
+    [store],
+  );
 
   return {
     ...snapshot,
@@ -2060,5 +2223,8 @@ export function useAuthSync(
     syncOnReconnect,
     checkAppUpdate,
     clearRecoveryCodes,
+    updateCachedUser,
+    setTrashCount,
+    pushPreferences,
   };
 }

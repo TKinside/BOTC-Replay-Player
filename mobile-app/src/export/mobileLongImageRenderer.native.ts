@@ -88,16 +88,42 @@ function toSkiaTextAlign(
   return skia.TextAlign.Left;
 }
 
+const DATA_URI_BASE64_RE = /^data:[^;,]+(?:;[^;,=]+=[^;,]+)*;base64,([\s\S]+)$/i;
+
+function decodeDataUriToSkiaImage(
+  skia: SkiaModule,
+  uri: string,
+): SkImage | null {
+  const match = DATA_URI_BASE64_RE.exec(uri.trim());
+  const base64Payload = match?.[1]?.replace(/\s+/g, '');
+  if (!base64Payload) return null;
+  let data: DisposableSkiaObject | null = null;
+  try {
+    const decoded = skia.Skia.Data.fromBase64(base64Payload);
+    if (!decoded) return null;
+    data = decoded as unknown as DisposableSkiaObject;
+    return skia.Skia.Image.MakeImageFromEncoded(decoded);
+  } catch {
+    return null;
+  } finally {
+    safeDispose(data);
+  }
+}
+
 async function loadSkiaImageWithTimeout(
   skia: SkiaModule,
   uri: string,
 ): Promise<SkImage | null> {
-  if (!uri) return null;
+  const trimmed = uri.trim();
+  if (!trimmed) return null;
+  if (/^data:/i.test(trimmed)) {
+    return decodeDataUriToSkiaImage(skia, trimmed);
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
   let data: DisposableSkiaObject | null = null;
   try {
-    const dataPromise = skia.Skia.Data.fromURI(uri).then(
+    const dataPromise = skia.Skia.Data.fromURI(trimmed).then(
       (resolved) => {
         if (timedOut) {
           safeDispose(resolved as unknown as DisposableSkiaObject | null);

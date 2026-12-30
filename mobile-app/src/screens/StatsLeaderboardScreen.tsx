@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -20,8 +21,9 @@ import Svg, {
   Polygon,
   Rect,
 } from 'react-native-svg';
-import { LogIn, RefreshCw, Search, X } from 'lucide-react-native';
+import { ChevronRight, LogIn, RefreshCw, Search, X } from 'lucide-react-native';
 import {
+  updateGlobalStatsPreferences,
   type GlobalStatsResponse,
   type GlobalStatsTeaserResponse,
   type MobileGlobalStatsTimeRange,
@@ -31,7 +33,12 @@ import {
   RoleMedallion,
   SectionHeader,
 } from '../components/TarotPrimitives';
-import type { MobileLocalStatsModel } from '../core/mobileLocalStats';
+import { UserAvatar } from '../components/UserAvatar';
+import type {
+  MobileLocalRoleRow,
+  MobileLocalScriptRow,
+  MobileLocalStatsModel,
+} from '../core/mobileLocalStats';
 import {
   buildGlobalStatsCacheKey,
   buildLocalStatsCacheKey,
@@ -50,9 +57,10 @@ import {
 import {
   officialRoleLibrary,
   type FactionId,
+  type MatchSummary,
 } from '../core/sharedEngine';
 import { triggerHaptic } from '../motion/haptics';
-import { useAuthSync } from '../storage/authSyncStore';
+import { authSyncStore, useAuthSync } from '../storage/authSyncStore';
 import { useMobileMatches } from '../storage/matchStore';
 import {
   COLORS,
@@ -88,6 +96,9 @@ interface LeaderboardScriptRow {
   scriptName: string;
   editionType: 'official' | 'custom';
   matches: number;
+  goodWins: number;
+  evilWins: number;
+  storytellerCount: number;
   goodWinRatePct: number | null;
   evilWinRatePct: number | null;
   avgPlayers: number;
@@ -99,14 +110,20 @@ interface LeaderboardRoleRow {
   faction: FactionId;
   isOfficial: boolean;
   appearances: number;
+  decidedGames: number;
+  wins: number;
+  survivedCount: number;
+  pickRatePct: number | null;
   winRatePct: number | null;
   survivalRatePct: number | null;
 }
 
 interface LeaderboardContributorRow {
   storytellerId: string;
+  cleanHandle: string;
   displayName: string;
   handle: string;
+  avatarUrl: string | null;
   publicMatches: number;
   goodWinRatePct: number | null;
   badgeLabel: string;
@@ -114,6 +131,12 @@ interface LeaderboardContributorRow {
   trailingMetricText: string;
   editionHint: 'official' | 'custom' | 'all';
 }
+
+type StatsDetailModalTarget =
+  | { kind: 'global-script'; row: LeaderboardScriptRow }
+  | { kind: 'global-role'; row: LeaderboardRoleRow; imageUrl?: string }
+  | { kind: 'local-script'; row: MobileLocalScriptRow }
+  | { kind: 'local-role'; row: MobileLocalRoleRow };
 
 interface GlobalStatsFetchState {
   requestKey: string | null;
@@ -222,6 +245,9 @@ function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
       scriptName: item.nameZh || item.nameEn || key || '未命名剧本',
       editionType: item.isOfficial ? 'official' : 'custom',
       matches: toSafeCount(item.matches),
+      goodWins: toSafeCount(item.goodWins),
+      evilWins: toSafeCount(item.evilWins),
+      storytellerCount: toSafeCount(item.storytellerCount),
       goodWinRatePct: goodPct,
       evilWinRatePct: evilPct,
       avgPlayers: toSafeCount(item.avgPlayers),
@@ -238,6 +264,10 @@ function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
       ),
       isOfficial: Boolean(item.isOfficial),
       appearances: toSafeCount(item.appearances),
+      decidedGames: toSafeCount(item.decidedGames),
+      wins: toSafeCount(item.wins),
+      survivedCount: toSafeCount(item.survivedCount),
+      pickRatePct: normalizeOptionalServerPct(item.pickRate),
       winRatePct: normalizeOptionalServerPct(item.winRate),
       survivalRatePct: normalizeOptionalServerPct(item.survivalRate),
     };
@@ -252,8 +282,13 @@ function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
         typeof item.displayName === 'string' ? item.displayName.trim() : '';
       return {
         storytellerId: cleanHandle,
+        cleanHandle,
         displayName: rawDisplayName || cleanHandle,
         handle: `@${cleanHandle}`,
+        avatarUrl:
+          typeof item.avatarUrl === 'string' && item.avatarUrl.trim().length > 0
+            ? item.avatarUrl.trim()
+            : null,
         publicMatches: toSafeCount(item.eligibleMatches),
         goodWinRatePct: goodPct,
         badgeLabel: item.groupBadge?.label ?? '统计贡献者',
@@ -660,6 +695,10 @@ export function StatsLeaderboardScreen({
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('matches');
   const [visibleLimit, setVisibleLimit] = useState<number>(STATS_PAGE_SIZE);
+  const [detailTarget, setDetailTarget] =
+    useState<StatsDetailModalTarget | null>(null);
+  const [optInSaving, setOptInSaving] = useState<boolean>(false);
+  const [optInError, setOptInError] = useState<string | null>(null);
 
   // Streaming, interruptible local stats state for "我的统计"
   const [localReloadNonce, setLocalReloadNonce] = useState(0);
@@ -961,6 +1000,63 @@ export function StatsLeaderboardScreen({
     setSortMode(next);
     setVisibleLimit(STATS_PAGE_SIZE);
   }, []);
+
+  const handleToggleStatsOptIn = useCallback(async () => {
+    if (!isLoggedIn || !auth.user || !auth.sessionToken || optInSaving) return;
+    const nextOptIn = !auth.user.statsOptIn;
+    triggerHaptic('selection');
+    setOptInSaving(true);
+    setOptInError(null);
+    try {
+      const res = await updateGlobalStatsPreferences(
+        auth.serverBaseUrl,
+        auth.sessionToken,
+        nextOptIn,
+      );
+      const resolvedOptIn =
+        typeof res?.statsOptIn === 'boolean' ? res.statsOptIn : nextOptIn;
+      await authSyncStore.updateCachedUser({
+        ...auth.user,
+        statsOptIn: resolvedOptIn,
+      });
+    } catch (err) {
+      triggerHaptic('warning');
+      setOptInError(
+        err instanceof Error ? err.message : '更新全站匿名统计偏好失败',
+      );
+    } finally {
+      setOptInSaving(false);
+    }
+  }, [auth.serverBaseUrl, auth.sessionToken, auth.user, isLoggedIn, optInSaving]);
+
+  const recentMatchingLocalMatches = useMemo<MatchSummary[]>(() => {
+    if (!detailTarget) return [];
+    if (detailTarget.kind === 'local-script') {
+      const targetName = detailTarget.row.scriptName.trim().toLowerCase();
+      return nonSampleSummaries
+        .filter((s) => {
+          const zh = (s.scriptNameZh || s.scriptName || '').trim().toLowerCase();
+          const raw = (s.scriptName || '').trim().toLowerCase();
+          return zh === targetName || raw === targetName;
+        })
+        .slice(0, 6);
+    }
+    if (detailTarget.kind === 'local-role') {
+      const targetRoleId = detailTarget.row.roleId.trim().toLowerCase();
+      const targetRoleName = detailTarget.row.role.name.trim().toLowerCase();
+      return nonSampleSummaries
+        .filter((s) =>
+          Array.isArray(s.seatRolePreviews) &&
+          s.seatRolePreviews.some((seat) => {
+            const rId = seat.role.id.trim().toLowerCase();
+            const rName = seat.role.name.trim().toLowerCase();
+            return rId === targetRoleId || rName === targetRoleName;
+          }),
+        )
+        .slice(0, 6);
+    }
+    return [];
+  }, [detailTarget, nonSampleSummaries]);
 
   const cachedDataForUser = cacheKey ? peekGlobalStats(cacheKey) : null;
   const globalReadyForCurrent =
@@ -1305,10 +1401,20 @@ export function StatsLeaderboardScreen({
     return (
       <View style={styles.rankList} testID="stats-list-scripts">
         {visibleScripts.map((item, idx) => (
-          <View
+          <Pressable
             key={item.scriptId}
             testID={`stats-script-row-${item.scriptId}`}
-            style={[styles.rankRow, idx > 0 ? styles.rankRowDivider : null]}
+            accessibilityRole="button"
+            accessibilityLabel={`查看 ${item.scriptName} 统计详情`}
+            onPress={() => {
+              triggerHaptic('selection');
+              setDetailTarget({ kind: 'global-script', row: item });
+            }}
+            style={({ pressed }) => [
+              styles.rankRow,
+              idx > 0 ? styles.rankRowDivider : null,
+              pressed ? styles.rowPressed : null,
+            ]}
           >
             <RankIndexCell rank={idx + 1} />
             <View style={styles.rankMain}>
@@ -1321,9 +1427,16 @@ export function StatsLeaderboardScreen({
                     <Text style={styles.customQuietTag}>自制</Text>
                   ) : null}
                 </View>
-                <Text style={styles.rankCountNumeric}>
-                  {formatNumber(item.matches)} 局
-                </Text>
+                <View style={styles.rankTrailingCluster}>
+                  <Text style={styles.rankCountNumeric}>
+                    {formatNumber(item.matches)} 局
+                  </Text>
+                  <ChevronRight
+                    size={14}
+                    strokeWidth={1.6}
+                    color={COLORS.inkMuted}
+                  />
+                </View>
               </View>
 
               {item.goodWinRatePct !== null && item.evilWinRatePct !== null ? (
@@ -1357,7 +1470,7 @@ export function StatsLeaderboardScreen({
                 </View>
               )}
             </View>
-          </View>
+          </Pressable>
         ))}
         {renderLoadMoreButton(filteredScripts.length)}
       </View>
@@ -1388,10 +1501,24 @@ export function StatsLeaderboardScreen({
             item.faction === 'minion' || item.faction === 'demon';
 
           return (
-            <View
+            <Pressable
               key={item.roleId}
               testID={`stats-role-row-${item.roleId}`}
-              style={[styles.rankRow, idx > 0 ? styles.rankRowDivider : null]}
+              accessibilityRole="button"
+              accessibilityLabel={`查看 ${item.roleName} 统计详情`}
+              onPress={() => {
+                triggerHaptic('selection');
+                setDetailTarget({
+                  kind: 'global-role',
+                  row: item,
+                  imageUrl: officialDef?.imageUrl,
+                });
+              }}
+              style={({ pressed }) => [
+                styles.rankRow,
+                idx > 0 ? styles.rankRowDivider : null,
+                pressed ? styles.rowPressed : null,
+              ]}
             >
               <RankIndexCell rank={idx + 1} />
               <RoleMedallion
@@ -1417,9 +1544,16 @@ export function StatsLeaderboardScreen({
                       <Text style={styles.customQuietTag}>自制</Text>
                     ) : null}
                   </View>
-                  <Text style={styles.rankCountNumeric}>
-                    {formatNumber(item.appearances)} 场
-                  </Text>
+                  <View style={styles.rankTrailingCluster}>
+                    <Text style={styles.rankCountNumeric}>
+                      {formatNumber(item.appearances)} 场
+                    </Text>
+                    <ChevronRight
+                      size={14}
+                      strokeWidth={1.6}
+                      color={COLORS.inkMuted}
+                    />
+                  </View>
                 </View>
 
                 <View style={styles.singleBarRow}>
@@ -1446,7 +1580,7 @@ export function StatsLeaderboardScreen({
                   </Text>
                 </View>
               </View>
-            </View>
+            </Pressable>
           );
         })}
         {renderLoadMoreButton(filteredRoles.length)}
@@ -1474,6 +1608,16 @@ export function StatsLeaderboardScreen({
             style={[styles.rankRow, idx > 0 ? styles.rankRowDivider : null]}
           >
             <RankIndexCell rank={idx + 1} />
+            {item.avatarUrl ? (
+              <UserAvatar
+                size={34}
+                avatarUrl={item.avatarUrl}
+                serverBaseUrl={auth.serverBaseUrl}
+                displayName={item.displayName}
+                handle={item.cleanHandle}
+                testID={`stats-contributor-avatar-${item.storytellerId}`}
+              />
+            ) : null}
             <View style={styles.rankMain}>
               <View style={styles.rankTitleLine}>
                 <View style={styles.rankNameWrap}>
@@ -1788,20 +1932,35 @@ export function StatsLeaderboardScreen({
                   : 0;
                 const eRate = hasDecided ? 100 - gRate : 0;
                 return (
-                  <View
+                  <Pressable
                     key={sc.scriptName}
-                    style={[
+                    testID={`stats-mine-script-row-${idx}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`查看 ${sc.scriptName} 本地统计详情`}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setDetailTarget({ kind: 'local-script', row: sc });
+                    }}
+                    style={({ pressed }) => [
                       styles.myScriptRow,
                       idx > 0 ? styles.rankRowDivider : null,
+                      pressed ? styles.rowPressed : null,
                     ]}
                   >
                     <View style={styles.rankTitleLine}>
                       <Text style={styles.rankPrimaryName}>
                         {sc.scriptName}
                       </Text>
-                      <Text style={styles.rankCountNumeric}>
-                        {sc.games} 局 · 均 {sc.avgPlayers.toFixed(1)} 人
-                      </Text>
+                      <View style={styles.rankTrailingCluster}>
+                        <Text style={styles.rankCountNumeric}>
+                          {sc.games} 局 · 均 {sc.avgPlayers.toFixed(1)} 人
+                        </Text>
+                        <ChevronRight
+                          size={14}
+                          strokeWidth={1.6}
+                          color={COLORS.inkMuted}
+                        />
+                      </View>
                     </View>
                     {hasDecided ? (
                       <View style={styles.dualBarRow}>
@@ -1827,7 +1986,7 @@ export function StatsLeaderboardScreen({
                         <Text style={styles.neutralBarLabel}>暂无完结局</Text>
                       </View>
                     )}
-                  </View>
+                  </Pressable>
                 );
               })}
             </View>
@@ -1857,11 +2016,19 @@ export function StatsLeaderboardScreen({
                   row.role.faction === 'minion' || row.role.faction === 'demon';
 
                 return (
-                  <View
+                  <Pressable
                     key={row.groupKey}
-                    style={[
+                    testID={`stats-mine-role-row-${row.roleId}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`查看 ${row.role.name} 本地统计详情`}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setDetailTarget({ kind: 'local-role', row });
+                    }}
+                    style={({ pressed }) => [
                       styles.rankRow,
                       idx > 0 ? styles.rankRowDivider : null,
+                      pressed ? styles.rowPressed : null,
                     ]}
                   >
                     <RoleMedallion
@@ -1887,9 +2054,16 @@ export function StatsLeaderboardScreen({
                             {getFactionLabel(row.role.faction)}
                           </Text>
                         </View>
-                        <Text style={styles.rankCountNumeric}>
-                          {row.games} 局
-                        </Text>
+                        <View style={styles.rankTrailingCluster}>
+                          <Text style={styles.rankCountNumeric}>
+                            {row.games} 局
+                          </Text>
+                          <ChevronRight
+                            size={14}
+                            strokeWidth={1.6}
+                            color={COLORS.inkMuted}
+                          />
+                        </View>
                       </View>
                       {hasDecided ? (
                         <View style={styles.singleBarRow}>
@@ -1917,7 +2091,7 @@ export function StatsLeaderboardScreen({
                         </View>
                       )}
                     </View>
-                  </View>
+                  </Pressable>
                 );
               })}
             </View>
@@ -2026,6 +2200,45 @@ export function StatsLeaderboardScreen({
             >
               <RefreshCw size={16} color={COLORS.ink} strokeWidth={1.6} />
               <Text style={styles.bannerSecondaryBtnText}>刷新</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {/* Compact global anonymous stats opt-in strip when signed in */}
+        {scopeTab === 'global' && isLoggedIn && auth.user ? (
+          <View style={styles.optInStrip}>
+            <View style={styles.optInTextCol}>
+              <Text style={styles.optInLabel}>参与全站匿名统计</Text>
+              <Text style={styles.optInHint} numberOfLines={1}>
+                {optInError
+                  ? optInError
+                  : auth.user.statsOptIn
+                    ? '已开启，云端完结局将匿名计入大榜'
+                    : '已关闭，你的对局不计入全站大榜'}
+              </Text>
+            </View>
+            <Pressable
+              testID="stats-optin-toggle"
+              accessibilityRole="switch"
+              accessibilityState={{
+                checked: Boolean(auth.user.statsOptIn),
+                disabled: optInSaving,
+              }}
+              accessibilityLabel="参与全站匿名统计开关"
+              disabled={optInSaving}
+              onPress={() => void handleToggleStatsOptIn()}
+              style={({ pressed }) => [
+                styles.optInSwitchTrack,
+                auth.user?.statsOptIn ? styles.optInSwitchTrackOn : null,
+                pressed ? styles.rowPressed : null,
+              ]}
+            >
+              <View
+                style={[
+                  styles.optInSwitchThumb,
+                  auth.user?.statsOptIn ? styles.optInSwitchThumbOn : null,
+                ]}
+              />
             </Pressable>
           </View>
         ) : null}
@@ -2208,6 +2421,350 @@ export function StatsLeaderboardScreen({
           renderMyStatsSection()
         )}
       </ScrollView>
+
+      {/* Script / Role Row Drilldown Detail Modal */}
+      <Modal
+        visible={detailTarget !== null}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setDetailTarget(null)}
+      >
+        <View style={styles.detailBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setDetailTarget(null)}
+          />
+          {detailTarget ? (
+            <View testID="stats-detail-modal" style={styles.detailCard}>
+              <View pointerEvents="none" style={styles.detailDatumBar} />
+              <View style={styles.detailHeader}>
+                <View style={styles.detailHeaderLeft}>
+                  {detailTarget.kind === 'global-role' ? (
+                    <RoleMedallion
+                      roleName={detailTarget.row.roleName}
+                      faction={detailTarget.row.faction}
+                      imageUrl={detailTarget.imageUrl}
+                      size={36}
+                      onDarkDial={false}
+                    />
+                  ) : detailTarget.kind === 'local-role' ? (
+                    <RoleMedallion
+                      roleName={detailTarget.row.role.name}
+                      faction={detailTarget.row.role.faction}
+                      imageUrl={detailTarget.row.role.imageUrl}
+                      size={36}
+                      onDarkDial={false}
+                    />
+                  ) : null}
+                  <View style={styles.detailTitleCol}>
+                    <Text style={styles.detailTitle} numberOfLines={1}>
+                      {detailTarget.kind === 'global-script'
+                        ? detailTarget.row.scriptName
+                        : detailTarget.kind === 'global-role'
+                          ? detailTarget.row.roleName
+                          : detailTarget.kind === 'local-script'
+                            ? detailTarget.row.scriptName
+                            : detailTarget.row.role.name}
+                    </Text>
+                    <Text style={styles.detailSubtitle}>
+                      {detailTarget.kind === 'global-script'
+                        ? `全站剧本统计 · ${detailTarget.row.editionType === 'official' ? '官方剧本' : '自制剧本'}`
+                        : detailTarget.kind === 'global-role'
+                          ? `全站角色统计 · ${getFactionLabel(detailTarget.row.faction)}`
+                          : detailTarget.kind === 'local-script'
+                            ? '我的本地剧本统计'
+                            : `我的本地角色统计 · ${getFactionLabel(detailTarget.row.role.faction)}`}
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  testID="stats-detail-close"
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭统计详情"
+                  onPress={() => setDetailTarget(null)}
+                  style={({ pressed }) => [
+                    styles.detailCloseBtn,
+                    pressed ? styles.rowPressed : null,
+                  ]}
+                >
+                  <X size={18} strokeWidth={1.6} color={COLORS.ink} />
+                </Pressable>
+              </View>
+
+              <ScrollView
+                style={styles.detailBodyScroll}
+                contentContainerStyle={styles.detailBodyContent}
+                showsVerticalScrollIndicator={false}
+              >
+                {detailTarget.kind === 'global-script' ? (
+                  <>
+                    <View style={styles.detailKpiGrid}>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {formatNumber(detailTarget.row.matches)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>总场次</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNumGood}>
+                          {formatNumber(detailTarget.row.goodWins)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>善良胜</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNumEvil}>
+                          {formatNumber(detailTarget.row.evilWins)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>邪恶胜</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {detailTarget.row.avgPlayers.toFixed(1)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>场均人数</Text>
+                      </View>
+                    </View>
+
+                    {detailTarget.row.goodWinRatePct !== null &&
+                    detailTarget.row.evilWinRatePct !== null ? (
+                      <View style={styles.detailBarSection}>
+                        <View style={styles.dualBarRow}>
+                          <Text style={styles.goodPctMicro}>
+                            善 {detailTarget.row.goodWinRatePct}%
+                          </Text>
+                          <View style={styles.dualBarTrack}>
+                            <View
+                              style={[
+                                styles.dualBarGood,
+                                { width: `${detailTarget.row.goodWinRatePct}%` },
+                              ]}
+                            />
+                            <View style={styles.dualBarMidTick} />
+                            <View
+                              style={[
+                                styles.dualBarEvil,
+                                { width: `${detailTarget.row.evilWinRatePct}%` },
+                              ]}
+                            />
+                          </View>
+                          <Text style={styles.evilPctMicro}>
+                            恶 {detailTarget.row.evilWinRatePct}%
+                          </Text>
+                        </View>
+                        <Text style={styles.detailFootMeta}>
+                          共 {formatNumber(detailTarget.row.storytellerCount)} 位说书人贡献样本
+                        </Text>
+                      </View>
+                    ) : null}
+                  </>
+                ) : detailTarget.kind === 'global-role' ? (
+                  <>
+                    <View style={styles.detailKpiGrid}>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {formatNumber(detailTarget.row.appearances)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>登场次数</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNumGood}>
+                          {detailTarget.row.winRatePct !== null
+                            ? `${detailTarget.row.winRatePct}%`
+                            : '--'}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>综合胜率</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {detailTarget.row.survivalRatePct !== null
+                            ? `${detailTarget.row.survivalRatePct}%`
+                            : '--'}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>存活率</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {detailTarget.row.pickRatePct !== null
+                            ? `${detailTarget.row.pickRatePct}%`
+                            : '--'}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>登场占比</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.detailFootMeta}>
+                      决胜 {formatNumber(detailTarget.row.decidedGames)} 场 · 胜{' '}
+                      {formatNumber(detailTarget.row.wins)} 场 · 负{' '}
+                      {formatNumber(
+                        Math.max(
+                          0,
+                          detailTarget.row.decidedGames - detailTarget.row.wins,
+                        ),
+                      )}{' '}
+                      场 · 存活 {formatNumber(detailTarget.row.survivedCount)} 次
+                    </Text>
+                  </>
+                ) : detailTarget.kind === 'local-script' ? (
+                  <>
+                    <View style={styles.detailKpiGrid}>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {formatNumber(detailTarget.row.games)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>总局数</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNumGood}>
+                          {formatNumber(detailTarget.row.goodWins)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>善良胜</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNumEvil}>
+                          {formatNumber(detailTarget.row.evilWins)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>邪恶胜</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {detailTarget.row.avgPlayers.toFixed(1)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>场均人数</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.detailRecentBlock}>
+                      <Text style={styles.detailRecentHeading}>
+                        近期本地匹配对局（{recentMatchingLocalMatches.length}）
+                      </Text>
+                      {recentMatchingLocalMatches.length === 0 ? (
+                        <Text style={styles.detailFootMeta}>
+                          暂无可展示的近期匹配记录
+                        </Text>
+                      ) : (
+                        recentMatchingLocalMatches.map((m) => (
+                          <View key={m.id} style={styles.detailMatchRow}>
+                            <View style={styles.detailMatchMain}>
+                              <Text style={styles.detailMatchTitle} numberOfLines={1}>
+                                {m.title?.trim() ||
+                                  m.scriptNameZh ||
+                                  m.scriptName}
+                              </Text>
+                              <Text style={styles.detailMatchMeta}>
+                                {m.playerCount} 人 · {m.eventCount} 条记录
+                              </Text>
+                            </View>
+                            <Text
+                              style={[
+                                styles.detailMatchOutcome,
+                                m.outcomeKind === 'evil'
+                                  ? styles.detailKpiNumEvil
+                                  : m.outcomeKind === 'good'
+                                    ? styles.detailKpiNumGood
+                                    : null,
+                              ]}
+                            >
+                              {m.outcomeKind === 'good'
+                                ? '善良胜'
+                                : m.outcomeKind === 'evil'
+                                  ? '邪恶胜'
+                                  : m.isFinished
+                                    ? '已完结'
+                                    : '进行中'}
+                            </Text>
+                          </View>
+                        ))
+                      )}
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.detailKpiGrid}>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {formatNumber(detailTarget.row.games)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>登场局数</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNumGood}>
+                          {formatNumber(detailTarget.row.wins)}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>胜利</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNumEvil}>
+                          {formatNumber(
+                            Math.max(
+                              0,
+                              detailTarget.row.decidedGames -
+                                detailTarget.row.wins,
+                            ),
+                          )}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>失利</Text>
+                      </View>
+                      <View style={styles.detailKpiCell}>
+                        <Text style={styles.detailKpiNum}>
+                          {detailTarget.row.winRate !== null
+                            ? `${Math.round(detailTarget.row.winRate * 100)}%`
+                            : '--'}
+                        </Text>
+                        <Text style={styles.detailKpiLabel}>胜率</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.detailRecentBlock}>
+                      <Text style={styles.detailRecentHeading}>
+                        近期本地匹配对局（{recentMatchingLocalMatches.length}）
+                      </Text>
+                      {recentMatchingLocalMatches.length === 0 ? (
+                        <Text style={styles.detailFootMeta}>
+                          暂无可展示的近期匹配记录
+                        </Text>
+                      ) : (
+                        recentMatchingLocalMatches.map((m) => (
+                          <View key={m.id} style={styles.detailMatchRow}>
+                            <View style={styles.detailMatchMain}>
+                              <Text style={styles.detailMatchTitle} numberOfLines={1}>
+                                {m.title?.trim() ||
+                                  m.scriptNameZh ||
+                                  m.scriptName}
+                              </Text>
+                              <Text style={styles.detailMatchMeta}>
+                                {m.scriptNameZh || m.scriptName} · {m.playerCount} 人
+                              </Text>
+                            </View>
+                            <Text
+                              style={[
+                                styles.detailMatchOutcome,
+                                m.outcomeKind === 'evil'
+                                  ? styles.detailKpiNumEvil
+                                  : m.outcomeKind === 'good'
+                                    ? styles.detailKpiNumGood
+                                    : null,
+                              ]}
+                            >
+                              {m.outcomeKind === 'good'
+                                ? '善良胜'
+                                : m.outcomeKind === 'evil'
+                                  ? '邪恶胜'
+                                  : m.isFinished
+                                    ? '已完结'
+                                    : '进行中'}
+                            </Text>
+                          </View>
+                        ))
+                      )}
+                    </View>
+                  </>
+                )}
+              </ScrollView>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -3016,5 +3573,226 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
     color: COLORS.ink,
+  },
+  rankTrailingCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  optInStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+  },
+  optInTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  optInLabel: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  optInHint: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.inkSecondary,
+  },
+  optInSwitchTrack: {
+    width: 40,
+    height: 22,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.elevated,
+    padding: 2,
+    justifyContent: 'center',
+  },
+  optInSwitchTrackOn: {
+    backgroundColor: COLORS.klein,
+    borderColor: COLORS.klein,
+  },
+  optInSwitchThumb: {
+    width: 16,
+    height: 16,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+  },
+  optInSwitchThumbOn: {
+    alignSelf: 'flex-end',
+    borderColor: COLORS.kleinDeep,
+  },
+  detailBackdrop: {
+    flex: 1,
+    backgroundColor: COLORS.scrim,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.lg,
+  },
+  detailCard: {
+    position: 'relative',
+    width: '100%',
+    maxWidth: 356,
+    maxHeight: '78%',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    borderRadius: RADII.sm,
+    overflow: 'hidden',
+  },
+  detailDatumBar: {
+    height: 3,
+    backgroundColor: COLORS.klein,
+  },
+  detailHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.hairline,
+  },
+  detailHeaderLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  detailTitleCol: {
+    flex: 1,
+    gap: 2,
+  },
+  detailTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  detailSubtitle: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.inkSecondary,
+  },
+  detailCloseBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -SPACING.xs,
+  },
+  detailBodyScroll: {
+    flexGrow: 0,
+  },
+  detailBodyContent: {
+    padding: SPACING.lg,
+    gap: SPACING.md,
+  },
+  detailKpiGrid: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.canvas,
+    overflow: 'hidden',
+  },
+  detailKpiCell: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.xs,
+    gap: 2,
+  },
+  detailKpiNum: {
+    fontFamily: FONTS.mono,
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
+  },
+  detailKpiNumGood: {
+    fontFamily: FONTS.mono,
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.klein,
+  },
+  detailKpiNumEvil: {
+    fontFamily: FONTS.mono,
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.crimson,
+  },
+  detailKpiLabel: {
+    fontFamily: FONTS.body,
+    fontSize: 10,
+    color: COLORS.inkSecondary,
+  },
+  detailBarSection: {
+    gap: SPACING.xs,
+  },
+  detailFootMeta: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.inkSecondary,
+  },
+  detailRecentBlock: {
+    gap: SPACING.xs,
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+  },
+  detailRecentHeading: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.ink,
+    marginBottom: 2,
+  },
+  detailMatchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.hairline,
+  },
+  detailMatchMain: {
+    flex: 1,
+    gap: 2,
+  },
+  detailMatchTitle: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  detailMatchMeta: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    color: COLORS.inkMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  detailMatchOutcome: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.inkSecondary,
   },
 });

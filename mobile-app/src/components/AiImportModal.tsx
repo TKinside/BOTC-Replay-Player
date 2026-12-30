@@ -53,6 +53,7 @@ import {
   mobileMatchStore,
   type MobileMatchStore,
 } from '../storage/matchStore';
+import { pickMultipleImages } from '../core/mobileImagePicker';
 import { triggerHaptic } from '../motion/haptics';
 import {
   ClocktowerCrestIcon,
@@ -501,6 +502,42 @@ function AiImportModalContent({
     },
     [],
   );
+
+  const handleNativePickImages = useCallback(async () => {
+    if (compressingImages || recognizing) return;
+    const token = ++opTokenRef.current;
+    setCompressingImages(true);
+    setImageError(null);
+    setShowDiscardConfirm(false);
+    try {
+      const pickedList = await pickMultipleImages(6, {
+        maxDimension: MAX_UPLOAD_IMAGE_WIDTH,
+        quality: JPEG_COMPRESSION_QUALITY,
+      });
+      if (!mountedRef.current || opTokenRef.current !== token) return;
+      if (pickedList.length === 0) return;
+      const mapped: SelectedImageItem[] = pickedList.map((item, idx) => ({
+        id: `img-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        name: item.fileName || `相册截图-${idx + 1}.jpg`,
+        dataUrl: item.dataUrl,
+        width: item.width,
+        height: item.height,
+      }));
+      setSelectedImages((prev) => [...prev, ...mapped]);
+    } catch (err) {
+      if (mountedRef.current && opTokenRef.current === token) {
+        setImageError(
+          err instanceof Error
+            ? err.message
+            : '读取相册图片失败，请检查相册权限后重试。',
+        );
+      }
+    } finally {
+      if (mountedRef.current && opTokenRef.current === token) {
+        setCompressingImages(false);
+      }
+    }
+  }, [compressingImages, recognizing]);
 
   const handleRemoveImage = useCallback((id: string) => {
     triggerHaptic('selection');
@@ -1104,9 +1141,8 @@ function AiImportModalContent({
           {/* Mode Body: Image Recognition vs Paste JSON */}
           {mode === 'image' ? (
             <View style={styles.sectionBlock}>
-              {Platform.OS === 'web' ? (
-                <>
-                  {React.createElement('input', {
+              {Platform.OS === 'web'
+                ? React.createElement('input', {
                     ref: fileInputRef,
                     type: 'file',
                     accept: 'image/*',
@@ -1114,147 +1150,142 @@ function AiImportModalContent({
                     'data-testid': 'ai-import-file-input',
                     onChange: handleWebFileChange,
                     style: { display: 'none' },
-                  })}
+                  })
+                : null}
 
-                  <View style={styles.sectionHeaderRow}>
-                    <Text style={TYPOGRAPHY.overline}>复盘长图上传</Text>
-                    <Text style={styles.monoMeta}>
-                      已选 {selectedImages.length} 张 · 自动压缩至 1080px
-                    </Text>
-                  </View>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={TYPOGRAPHY.overline}>复盘长图上传</Text>
+                <Text style={styles.monoMeta}>
+                  已选 {selectedImages.length} 张 · 自动压缩至 1080px
+                </Text>
+              </View>
 
-                  <View style={styles.uploadActionRow}>
-                    <WaxSealButton
-                      testID="ai-import-pick-images-btn"
-                      label={
-                        compressingImages ? '正在压缩图片...' : '选择复盘图片'
-                      }
-                      variant="gold"
-                      size="sm"
-                      disabled={compressingImages || recognizing}
-                      icon={
-                        <ImagePlus
-                          size={16}
-                          strokeWidth={1.6}
-                          color={COLORS.ink}
-                        />
-                      }
-                      onPress={() => {
-                        fileInputRef.current?.click();
-                      }}
-                      style={styles.flexBtn}
+              <View style={styles.uploadActionRow}>
+                <WaxSealButton
+                  testID="ai-import-pick-images-btn"
+                  label={
+                    compressingImages
+                      ? '正在读取并压缩图片...'
+                      : Platform.OS === 'web'
+                        ? '选择复盘图片'
+                        : '从手机相册选图'
+                  }
+                  variant="gold"
+                  size="sm"
+                  disabled={compressingImages || recognizing}
+                  icon={
+                    <ImagePlus
+                      size={16}
+                      strokeWidth={1.6}
+                      color={COLORS.ink}
                     />
-                    {selectedImages.length > 0 ? (
+                  }
+                  onPress={() => {
+                    if (Platform.OS === 'web') {
+                      fileInputRef.current?.click();
+                    } else {
+                      void handleNativePickImages();
+                    }
+                  }}
+                  style={styles.flexBtn}
+                />
+                {selectedImages.length > 0 ? (
+                  <Pressable
+                    testID="ai-import-clear-images-btn"
+                    accessibilityRole="button"
+                    accessibilityLabel="清空已选图片"
+                    disabled={recognizing}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setSelectedImages([]);
+                      setImportResult(null);
+                      setEditedTitle('');
+                      setCommitError(null);
+                      setImageError(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.clearSmallBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Trash2
+                      size={16}
+                      strokeWidth={1.6}
+                      color={COLORS.crimson}
+                    />
+                    <Text style={styles.clearSmallBtnText}>清空</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {selectedImages.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  keyboardShouldPersistTaps="handled"
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.thumbStrip}
+                >
+                  {selectedImages.map((item, idx) => (
+                    <View key={item.id} style={styles.thumbCard}>
+                      <Image
+                        source={{ uri: item.dataUrl }}
+                        resizeMode="cover"
+                        style={styles.thumbImage}
+                      />
+                      <View style={styles.thumbIndexTag}>
+                        <Text style={styles.thumbIndexText}>
+                          {String(idx + 1).padStart(2, '0')}
+                        </Text>
+                      </View>
                       <Pressable
-                        testID="ai-import-clear-images-btn"
                         accessibilityRole="button"
-                        accessibilityLabel="清空已选图片"
-                        disabled={recognizing}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setSelectedImages([]);
-                          setImportResult(null);
-                          setEditedTitle('');
-                          setCommitError(null);
-                          setImageError(null);
-                        }}
+                        accessibilityLabel={`移除图片 ${idx + 1}`}
+                        onPress={() => handleRemoveImage(item.id)}
+                        hitSlop={8}
                         style={({ pressed }) => [
-                          styles.clearSmallBtn,
+                          styles.thumbRemoveBtn,
                           pressed ? styles.pressed : null,
                         ]}
                       >
-                        <Trash2
-                          size={16}
-                          strokeWidth={1.6}
-                          color={COLORS.crimson}
-                        />
-                        <Text style={styles.clearSmallBtnText}>清空</Text>
+                        <X size={14} strokeWidth={1.6} color="#FFFFFF" />
                       </Pressable>
-                    ) : null}
-                  </View>
-
-                  {selectedImages.length > 0 ? (
-                    <ScrollView
-                      horizontal
-                      keyboardShouldPersistTaps="handled"
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.thumbStrip}
-                    >
-                      {selectedImages.map((item, idx) => (
-                        <View key={item.id} style={styles.thumbCard}>
-                          <Image
-                            source={{ uri: item.dataUrl }}
-                            resizeMode="cover"
-                            style={styles.thumbImage}
-                          />
-                          <View style={styles.thumbIndexTag}>
-                            <Text style={styles.thumbIndexText}>
-                              {String(idx + 1).padStart(2, '0')}
-                            </Text>
-                          </View>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`移除图片 ${idx + 1}`}
-                            onPress={() => handleRemoveImage(item.id)}
-                            hitSlop={8}
-                            style={({ pressed }) => [
-                              styles.thumbRemoveBtn,
-                              pressed ? styles.pressed : null,
-                            ]}
-                          >
-                            <X size={14} strokeWidth={1.6} color="#FFFFFF" />
-                          </Pressable>
-                          <Text numberOfLines={1} style={styles.thumbMeta}>
-                            {item.width}×{item.height}
-                          </Text>
-                        </View>
-                      ))}
-                    </ScrollView>
-                  ) : (
-                    <View style={styles.emptyUploadHint}>
-                      <Text style={styles.emptyUploadHintText}>
-                        支持多选复盘长图或分屏截图，系统将在本地画布压缩至宽度不超过 1080px 后发送至已设置的视觉识别模型。
+                      <Text numberOfLines={1} style={styles.thumbMeta}>
+                        {item.width > 0 && item.height > 0
+                          ? `${item.width}×${item.height}`
+                          : item.name}
                       </Text>
                     </View>
-                  )}
-
-                  <WaxSealButton
-                    testID="ai-import-start-recognize-btn"
-                    label={recognizing ? '正在识别复盘长图...' : '开始识别'}
-                    variant="klein"
-                    fullWidth
-                    disabled={
-                      recognizing ||
-                      compressingImages ||
-                      selectedImages.length === 0
-                    }
-                    icon={
-                      recognizing ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : undefined
-                    }
-                    onPress={() => {
-                      void handleRecognizeImages();
-                    }}
-                  />
-                </>
+                  ))}
+                </ScrollView>
               ) : (
-                <View style={styles.nativeGuideBox}>
-                  <Text style={styles.nativeGuideTitle}>
-                    原生端推荐使用剧本文件粘贴导入
+                <View style={styles.emptyUploadHint}>
+                  <Text style={styles.emptyUploadHintText}>
+                    {Platform.OS === 'web'
+                      ? '支持多选复盘长图或分屏截图，系统将在本地画布压缩至宽度不超过 1080px 后发送至已设置的视觉识别模型。'
+                      : '支持从手机相册多选复盘长图或聊天截图，压缩后发送至已设置的视觉识别模型自动识别入库。'}
                   </Text>
-                  <Text style={styles.nativeGuideBody}>
-                    当前移动原生环境尚未接入多图本地相册选择器。你可以在网页端或外部工具中导出复盘剧本文件文本，然后切换至离线粘贴解析模式立即入库。
-                  </Text>
-                  <WaxSealButton
-                    testID="ai-import-switch-to-json-btn"
-                    label="切换至粘贴剧本文件解析"
-                    variant="klein"
-                    size="sm"
-                    onPress={() => handleSwitchMode('json')}
-                  />
                 </View>
               )}
+
+              <WaxSealButton
+                testID="ai-import-start-recognize-btn"
+                label={recognizing ? '正在识别复盘长图...' : '开始识别'}
+                variant="klein"
+                fullWidth
+                disabled={
+                  recognizing ||
+                  compressingImages ||
+                  selectedImages.length === 0
+                }
+                icon={
+                  recognizing ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : undefined
+                }
+                onPress={() => {
+                  void handleRecognizeImages();
+                }}
+              />
 
               {imageError ? (
                 <View testID="ai-import-image-error" style={styles.feedbackError}>

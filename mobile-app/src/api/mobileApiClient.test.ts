@@ -5,14 +5,36 @@ import {
   MobileSyncConflictError,
   SYNC_BOOTSTRAP_TIMEOUT_MS,
   SYNC_REQUEST_TIMEOUT_MS,
+  addBookmark,
+  changeAuthPassword,
+  confirmMediaUpload,
+  createShareLink,
+  deleteShareLink,
+  deleteUserAvatar,
+  emptyCloudTrash,
+  fetchCloudTrash,
   fetchGlobalStats,
   fetchLatestAppRelease,
+  fetchMyMatchesVisibility,
   fetchPublicAnnouncements,
   fetchPublicMatches,
   fetchPublicStorytellers,
   fetchSyncBootstrap,
+  listBookmarks,
+  listShareLinks,
+  presignMediaUpload,
+  purgeCloudTrashItem,
+  regenerateRecoveryCodes,
+  removeBookmark,
   resolveDefaultServerBaseUrl,
+  restoreCloudTrashItem,
+  updateAuthProfile,
+  updateGlobalStatsPreferences,
+  updateItemVisibility,
+  updateShareLink,
+  uploadMediaViaPresign,
   upsertCloudMatch,
+  upsertSyncPreferences,
 } from './mobileApiClient';
 import { createEmptyMatch, officialRoleLibrary } from '../core/sharedEngine';
 
@@ -296,5 +318,103 @@ describe('mobileApiClient Hermes query string safety', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('calls profile, security, stats preferences, media, trash, visibility, shares, and bookmarks endpoints with exact paths and methods', async () => {
+    const calls: Array<{ method: string; url: string; body: unknown; auth: string | null }> = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const headers = new Headers(init?.headers);
+      let parsedBody: unknown = undefined;
+      if (typeof init?.body === 'string') {
+        parsedBody = JSON.parse(init.body);
+      }
+      calls.push({ method, url, body: parsedBody, auth: headers.get('Authorization') });
+
+      if (url.endsWith('/api/media/presign')) {
+        return createJsonResponse({
+          assetId: 'asset-1',
+          cosKey: 'u1/a.jpg',
+          putUrl: 'https://cos.example.com/u1/a.jpg',
+          publicUrl: 'https://cdn.example.com/u1/a.jpg',
+          contentType: 'image/jpeg',
+          expiresSec: 120,
+        });
+      }
+      if (url.startsWith('https://cos.example.com/')) {
+        return new Response(null, { status: 200 });
+      }
+      return createJsonResponse({ ok: true, items: [], recoveryCodes: ['AAAA-1111'] });
+    }) as unknown as typeof fetch;
+
+    const base = 'https://botc-replayer.top';
+    const tok = 'tok-123';
+    const opts = { fetchImpl: mockFetch };
+
+    await updateAuthProfile(base, tok, { displayName: '新昵称', profileVisibility: 'public' }, opts);
+    await changeAuthPassword(base, tok, { currentPassword: 'old', newPassword: 'newpassword1' }, opts);
+    await regenerateRecoveryCodes(base, tok, 'old', opts);
+    await updateGlobalStatsPreferences(base, tok, false, opts);
+    await presignMediaUpload(base, tok, { kind: 'avatar', contentType: 'image/jpeg', byteSize: 512 }, opts);
+    await confirmMediaUpload(base, tok, 'asset-1', opts);
+    await deleteUserAvatar(base, tok, opts);
+    await uploadMediaViaPresign(
+      base,
+      tok,
+      { kind: 'event_image', contentType: 'image/jpeg', data: new Uint8Array([1, 2, 3]) },
+      opts,
+    );
+    await upsertSyncPreferences(base, tok, { appSettings: { defaultSeatCount: 10 } }, 2, true, opts);
+    await fetchCloudTrash(base, tok, opts);
+    await restoreCloudTrashItem(base, tok, 'matches', 'm-1', opts);
+    await purgeCloudTrashItem(base, tok, 'scripts', 's-1', opts);
+    await emptyCloudTrash(base, tok, opts);
+    await fetchMyMatchesVisibility(base, tok, opts);
+    await updateItemVisibility(base, tok, 'match', 'm-1', 'public', opts);
+    await listShareLinks(base, tok, { kind: 'match', clientId: 'm-1' }, opts);
+    await createShareLink(base, tok, { kind: 'match', clientId: 'm-1', passcode: '1234' }, opts);
+    await updateShareLink(base, tok, 'slug123456', { revoked: true }, opts);
+    await deleteShareLink(base, tok, 'slug123456', opts);
+    await listBookmarks(base, tok, opts);
+    await addBookmark(base, tok, '@Alice_01', opts);
+    await removeBookmark(base, tok, '@Alice_01', opts);
+
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'PATCH https://botc-replayer.top/api/auth/me',
+      'POST https://botc-replayer.top/api/auth/change-password',
+      'POST https://botc-replayer.top/api/auth/regenerate-recovery-codes',
+      'PATCH https://botc-replayer.top/api/stats/global/preferences',
+      'POST https://botc-replayer.top/api/media/presign',
+      'POST https://botc-replayer.top/api/media/asset-1/confirm',
+      'DELETE https://botc-replayer.top/api/media/avatar',
+      'POST https://botc-replayer.top/api/media/presign',
+      'PUT https://cos.example.com/u1/a.jpg',
+      'POST https://botc-replayer.top/api/media/asset-1/confirm',
+      'PUT https://botc-replayer.top/api/sync/preferences',
+      'GET https://botc-replayer.top/api/sync/trash',
+      'POST https://botc-replayer.top/api/sync/trash/matches/m-1/restore',
+      'DELETE https://botc-replayer.top/api/sync/trash/scripts/s-1',
+      'DELETE https://botc-replayer.top/api/sync/trash',
+      'GET https://botc-replayer.top/api/social/my-matches',
+      'PATCH https://botc-replayer.top/api/social/visibility/match/m-1',
+      'GET https://botc-replayer.top/api/shares?kind=match&clientId=m-1',
+      'POST https://botc-replayer.top/api/shares',
+      'PATCH https://botc-replayer.top/api/shares/slug123456',
+      'DELETE https://botc-replayer.top/api/shares/slug123456',
+      'GET https://botc-replayer.top/api/bookmarks',
+      'POST https://botc-replayer.top/api/bookmarks/alice_01',
+      'DELETE https://botc-replayer.top/api/bookmarks/alice_01',
+    ]);
+    // COS presigned PUT must NOT carry Bearer Authorization header.
+    expect(calls[8]?.auth).toBeNull();
+    // API endpoints carry Bearer Authorization header.
+    expect(calls[0]?.auth).toBe('Bearer tok-123');
+    expect(calls[3]?.body).toEqual({ statsOptIn: false });
+    expect(calls[10]?.body).toEqual({
+      preferences: { appSettings: { defaultSeatCount: 10 } },
+      baseVersion: 2,
+      force: true,
+    });
   });
 });

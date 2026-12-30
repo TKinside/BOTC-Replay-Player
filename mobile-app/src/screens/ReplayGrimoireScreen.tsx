@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Polygon } from 'react-native-svg';
 import {
   ChevronLeft,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -28,7 +29,12 @@ import {
   Skull,
   Sun,
 } from 'lucide-react-native';
-import type { DerivedMatchOutcome, Match, Phase } from '@/domain';
+import type {
+  DerivedMatchOutcome,
+  EventImageAttachment,
+  Match,
+  Phase,
+} from '@/domain';
 import { resolveSeatRoles } from '@/lib/cognitiveOverride';
 import { computeTableNightOrderRanks } from '@/lib/nightOrder';
 import {
@@ -60,6 +66,9 @@ import {
   ReplayRichLogText,
   ReplayTableBubble,
 } from '../components/ReplayTableBubble';
+import { ImageLightboxModal } from '../components/ImageLightboxModal';
+import { resolveImageUri } from '../core/mobileImagePicker';
+import { authSyncStore, useAuthSync } from '../storage/authSyncStore';
 import {
   HOROLOGY_EASE_OUT,
   HOROLOGY_SPRINGS,
@@ -165,6 +174,7 @@ export interface ReplayGrimoireScreenProps {
   match: Match;
   onBack: () => void;
   onOpenExport?: () => void;
+  onSaveCopy?: (match: Match) => void;
   testID?: string;
 }
 
@@ -181,11 +191,17 @@ function ReplayGrimoireScreenContent({
   match,
   onBack,
   onOpenExport,
+  onSaveCopy,
   testID = 'replay-grimoire-screen',
 }: ReplayGrimoireScreenProps) {
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotionPref();
+  const authSync = useAuthSync(authSyncStore);
+  const [lightboxState, setLightboxState] = useState<{
+    images: readonly EventImageAttachment[];
+    index: number;
+  } | null>(null);
 
   const [cursor, setCursor] = useState<{
     stepIndex: number;
@@ -726,6 +742,29 @@ function ReplayGrimoireScreenContent({
     return Math.min(4, Math.max(1, Math.round((clampedStepIndex / totalSteps) * 4)));
   }, [clampedStepIndex, effectiveSegmentKind, totalSteps]);
 
+  const handleOpenLightbox = useCallback(
+    (images: readonly EventImageAttachment[], index: number) => {
+      if (images.length === 0) return;
+      triggerHaptic('selection');
+      setPlaying(false);
+      setLightboxState({ images, index });
+    },
+    [],
+  );
+
+  const activeBubbleImages = useMemo(() => {
+    const ev = currentFrame.event;
+    if (effectiveSegmentKind !== 'step' || !ev?.images?.length) {
+      return [];
+    }
+    return ev.images.filter(
+      (img) =>
+        Boolean(img) &&
+        typeof img.dataUrl === 'string' &&
+        img.dataUrl.trim().length > 0,
+    );
+  }, [currentFrame.event, effectiveSegmentKind]);
+
   const normalizedLogoUrl = scriptLogoUrl?.trim() ?? '';
   const showScriptLogo =
     normalizedLogoUrl.length > 0 && failedLogoUrl !== normalizedLogoUrl;
@@ -850,6 +889,31 @@ function ReplayGrimoireScreenContent({
           ) : null}
         </View>
       </View>
+
+      {/* Optional Read-Only Fork Banner when viewing public/shared replays */}
+      {onSaveCopy ? (
+        <View style={styles.forkBannerBar}>
+          <Text style={styles.forkBannerLabel} numberOfLines={1}>
+            复盘回放预览 · 可存为本地手札副本继续编辑
+          </Text>
+          <Pressable
+            testID="replay-fork-copy-btn"
+            accessibilityRole="button"
+            accessibilityLabel="存为本地副本"
+            onPress={() => {
+              triggerHaptic('light');
+              onSaveCopy(match);
+            }}
+            style={({ pressed }) => [
+              styles.forkCopyBtn,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Copy size={12} strokeWidth={1.7} color="#FFFFFF" />
+            <Text style={styles.forkCopyBtnText}>存为本地副本</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Main Marble Architectural Round-Table Stage */}
       <View
@@ -1288,6 +1352,41 @@ function ReplayGrimoireScreenContent({
             onHoldChange={handleHoldChange}
             testID="replay-table-bubble"
           />
+
+          {/* Active Replay Event Image Strip */}
+          {activeBubbleImages.length > 0 ? (
+            <View
+              testID="replay-bubble-images"
+              style={styles.bubbleImagesDock}
+            >
+              {activeBubbleImages.map((img, idx) => {
+                const uri = resolveImageUri(
+                  img.dataUrl,
+                  authSync.serverBaseUrl,
+                );
+                if (!uri) return null;
+                return (
+                  <Pressable
+                    key={`${img.id}-${idx}`}
+                    testID={`replay-bubble-image-thumb-${idx}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`预览第 ${idx + 1} 张附图`}
+                    onPress={() => handleOpenLightbox(activeBubbleImages, idx)}
+                    style={({ pressed }) => [
+                      styles.bubbleImageThumbBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Image
+                      source={{ uri }}
+                      resizeMode="cover"
+                      style={styles.bubbleImageThumb}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
       </View>
 
@@ -1584,53 +1683,103 @@ function ReplayGrimoireScreenContent({
                   const isDeath = item.diff.diedIds.length > 0;
                   const deadSet = phaseDeadSetsByStep.get(item.stepIndex);
 
+                  const rowImages = (item.event?.images ?? []).filter(
+                    (img) =>
+                      Boolean(img) &&
+                      typeof img.dataUrl === 'string' &&
+                      img.dataUrl.trim().length > 0,
+                  );
+
                   return (
-                    <Pressable
+                    <View
                       key={item.event?.id ?? `step-${item.stepIndex}`}
-                      testID={`replay-log-step-${item.stepIndex}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isCurrent }}
                       onLayout={(e) => {
                         logRowYMapRef.current.set(
                           item.stepIndex,
                           e.nativeEvent.layout.y,
                         );
                       }}
-                      onPress={() => handleJumpStep(item.stepIndex)}
-                      style={({ pressed }) => [
-                        styles.logRow,
+                      style={[
+                        styles.logRowWrap,
                         isCurrent ? styles.logRowActive : null,
-                        pressed ? styles.pressed : null,
                       ]}
                     >
-                      <View style={styles.logRowLead}>
-                        <Text
-                          style={[
-                            styles.logStepBadge,
-                            isCurrent ? styles.logStepBadgeActive : null,
-                          ]}
-                        >
-                          #{String(item.stepIndex).padStart(2, '0')}
-                        </Text>
-                        {isDeath ? (
-                          <Skull
-                            size={12}
-                            strokeWidth={1.6}
-                            color={COLORS.crimson}
+                      <Pressable
+                        testID={`replay-log-step-${item.stepIndex}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isCurrent }}
+                        onPress={() => handleJumpStep(item.stepIndex)}
+                        style={({ pressed }) => [
+                          styles.logRow,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <View style={styles.logRowLead}>
+                          <Text
+                            style={[
+                              styles.logStepBadge,
+                              isCurrent ? styles.logStepBadgeActive : null,
+                            ]}
+                          >
+                            #{String(item.stepIndex).padStart(2, '0')}
+                          </Text>
+                          {isDeath ? (
+                            <Skull
+                              size={12}
+                              strokeWidth={1.6}
+                              color={COLORS.crimson}
+                            />
+                          ) : null}
+                        </View>
+                        <View style={styles.logRowBody}>
+                          <ReplayRichLogText
+                            text={item.event?.text ?? ''}
+                            players={item.playersBefore}
+                            roles={match.script.roles}
+                            perspective={perspective}
+                            deadPlayerIds={deadSet}
+                            style={styles.logRowText}
                           />
-                        ) : null}
-                      </View>
-                      <View style={styles.logRowBody}>
-                        <ReplayRichLogText
-                          text={item.event?.text ?? ''}
-                          players={item.playersBefore}
-                          roles={match.script.roles}
-                          perspective={perspective}
-                          deadPlayerIds={deadSet}
-                          style={styles.logRowText}
-                        />
-                      </View>
-                    </Pressable>
+                        </View>
+                      </Pressable>
+
+                      {rowImages.length > 0 ? (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.logImageStrip}
+                        >
+                          {rowImages.map((img, idx) => {
+                            const uri = resolveImageUri(
+                              img.dataUrl,
+                              authSync.serverBaseUrl,
+                            );
+                            if (!uri) return null;
+                            return (
+                              <Pressable
+                                key={`${img.id}-${idx}`}
+                                testID={`replay-log-image-thumb-${item.event?.id ?? item.stepIndex}-${idx}`}
+                                accessibilityRole="button"
+                                accessibilityLabel={`预览第 ${idx + 1} 张附图`}
+                                onPress={() =>
+                                  handleOpenLightbox(rowImages, idx)
+                                }
+                                style={({ pressed }) => [
+                                  styles.logImageThumbBtn,
+                                  pressed ? styles.pressed : null,
+                                ]}
+                              >
+                                <Image
+                                  source={{ uri }}
+                                  resizeMode="cover"
+                                  style={styles.logImageThumb}
+                                />
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+                      ) : null}
+                    </View>
                   );
                 })}
 
@@ -1661,6 +1810,14 @@ function ReplayGrimoireScreenContent({
           </View>
         ) : null}
       </View>
+
+      <ImageLightboxModal
+        visible={lightboxState !== null}
+        images={lightboxState?.images ?? []}
+        initialIndex={lightboxState?.index ?? 0}
+        serverBaseUrl={authSync.serverBaseUrl}
+        onClose={() => setLightboxState(null)}
+      />
     </View>
   );
 }
@@ -1760,6 +1917,68 @@ const styles = StyleSheet.create({
   },
 
   // Stage container
+  forkBannerBar: {
+    minHeight: 38,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.hairline,
+  },
+  forkBannerLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.inkSecondary,
+  },
+  forkCopyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 30,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.klein,
+  },
+  forkCopyBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  bubbleImagesDock: {
+    position: 'absolute',
+    bottom: 6,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    padding: 4,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.2,
+    borderColor: COLORS.ink,
+    zIndex: 24,
+  },
+  bubbleImageThumbBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: RADII.xs,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.canvas,
+    overflow: 'hidden',
+  },
+  bubbleImageThumb: {
+    width: '100%',
+    height: '100%',
+  },
   stageOuter: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -2042,6 +2261,10 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.md,
     gap: 0,
   },
+  logRowWrap: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+  },
   logRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -2049,8 +2272,6 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     paddingHorizontal: SPACING.sm,
     paddingVertical: SPACING.sm,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.hairline,
   },
   logRowActive: {
     backgroundColor: COLORS.kleinTint,
@@ -2058,6 +2279,26 @@ const styles = StyleSheet.create({
     borderTopColor: 'transparent',
     borderLeftWidth: 2,
     borderLeftColor: COLORS.klein,
+  },
+  logImageStrip: {
+    paddingLeft: 48,
+    paddingRight: SPACING.sm,
+    paddingBottom: SPACING.sm,
+    gap: SPACING.sm,
+    alignItems: 'center',
+  },
+  logImageThumbBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.canvas,
+    overflow: 'hidden',
+  },
+  logImageThumb: {
+    width: '100%',
+    height: '100%',
   },
   logRowLead: {
     width: 32,

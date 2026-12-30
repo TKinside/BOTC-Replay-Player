@@ -14,11 +14,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Rect } from 'react-native-svg';
 import {
+  Bookmark,
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Copy,
   Eye,
-  Feather,
   Heart,
   LogIn,
   RefreshCw,
@@ -26,10 +27,13 @@ import {
   X,
 } from 'lucide-react-native';
 import {
+  addBookmark,
   fetchPublicMatches,
   fetchPublicProfileMatch,
   fetchPublicStorytellers,
   fetchPublicTeaser,
+  listBookmarks,
+  removeBookmark,
   type PublicMatchesFeedResponse,
   type PublicPlazaTeaserResponse,
   type PublicStorytellersFeedResponse,
@@ -38,7 +42,12 @@ import {
   CelestialBackdrop,
   SectionHeader,
 } from '../components/TarotPrimitives';
-import type { Match } from '../core/sharedEngine';
+import { UserAvatar } from '../components/UserAvatar';
+import {
+  SAMPLE_MATCH_META_KEY,
+  localizeScriptName,
+  type Match,
+} from '../core/sharedEngine';
 import { triggerHaptic } from '../motion/haptics';
 import {
   HOROLOGY_SPRINGS,
@@ -46,6 +55,7 @@ import {
   useReducedMotionPref,
 } from '../motion/horologyMotion';
 import { useAuthSync } from '../storage/authSyncStore';
+import { mobileMatchStore } from '../storage/matchStore';
 import {
   COLORS,
   FONTS,
@@ -79,8 +89,11 @@ interface FolioReplayRow {
 
 interface PlazaStorytellerView {
   id: string;
+  cleanHandle: string;
   handle: string;
   displayName: string;
+  avatarUrl: string | null;
+  isBookmarked: boolean;
   guildName: string;
   publicMatchCount: number;
   goodWinRatePct: number | null;
@@ -100,6 +113,8 @@ interface PlazaTimelineEntryView {
   outcomeLabel: string;
   storytellerName: string;
   storytellerHandle: string;
+  cleanHandle: string;
+  storytellerAvatarUrl: string | null;
   dateKey: string;
   dateHeading: string;
   likeCount: number | null;
@@ -190,6 +205,7 @@ function setPlazaCacheEntry(key: string, entry: PlazaCacheEntry): void {
 
 const EMPTY_STORYTELLERS: PlazaStorytellerView[] = [];
 const EMPTY_TIMELINE: PlazaTimelineEntryView[] = [];
+const EMPTY_BOOKMARKS: ReadonlySet<string> = new Set();
 
 interface TimelineGroup {
   dateKey: string;
@@ -327,8 +343,14 @@ function mapLiveStorytellers(
       typeof item.displayName === 'string' ? item.displayName.trim() : '';
     return {
       id: cleanHandle,
+      cleanHandle,
       handle: `@${cleanHandle}`,
       displayName: displayName || cleanHandle,
+      avatarUrl:
+        typeof item.avatarUrl === 'string' && item.avatarUrl.trim().length > 0
+          ? item.avatarUrl.trim()
+          : null,
+      isBookmarked: Boolean(item.isBookmarked),
       guildName:
         item.groupBadge?.label ||
         item.folioTitle?.trim() ||
@@ -382,6 +404,12 @@ function mapLiveTimelineEntries(
       outcomeLabel,
       storytellerName: displayName || cleanHandle,
       storytellerHandle: `@${cleanHandle}`,
+      cleanHandle,
+      storytellerAvatarUrl:
+        typeof item.author?.avatarUrl === 'string' &&
+        item.author.avatarUrl.trim().length > 0
+          ? item.author.avatarUrl.trim()
+          : null,
       dateKey,
       dateHeading,
       likeCount: null,
@@ -394,6 +422,29 @@ function mapLiveTimelineEntries(
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
+}
+
+function buildClonedLocalMatch(source: Match): Match {
+  const now = new Date().toISOString();
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cloned = JSON.parse(JSON.stringify(source)) as Match;
+  const baseTitle =
+    cloned.title?.trim() || localizeScriptName(cloned.script, 'zh-CN');
+  const nextTitle = baseTitle.endsWith('（副本）')
+    ? baseTitle
+    : `${baseTitle}（副本）`;
+  const nextMeta = cloned.meta ? { ...cloned.meta } : undefined;
+  if (nextMeta && SAMPLE_MATCH_META_KEY in nextMeta) {
+    delete nextMeta[SAMPLE_MATCH_META_KEY];
+  }
+  return {
+    ...cloned,
+    id: `match-copy-${suffix}`,
+    title: nextTitle,
+    createdAt: now,
+    updatedAt: now,
+    ...(nextMeta ? { meta: nextMeta } : {}),
+  };
 }
 
 function TimelineSquareNode({ accent }: { accent?: boolean }) {
@@ -448,10 +499,24 @@ export function PublicPlazaScreen({
   }>({ nonce: -1, data: null });
 
   const [openingReplayId, setOpeningReplayId] = useState<string | null>(null);
+  const [forkingReplayId, setForkingReplayId] = useState<string | null>(null);
+  const [forkFeedback, setForkFeedback] = useState<string | null>(null);
+  const [bookmarkedOnly, setBookmarkedOnly] = useState<boolean>(false);
+  const [serverBookmarksState, setServerBookmarksState] = useState<{
+    scopeKey: string | null;
+    handles: ReadonlySet<string>;
+  }>({ scopeKey: null, handles: EMPTY_BOOKMARKS });
+  const [bookmarkOverrides, setBookmarkOverrides] = useState<
+    Record<string, boolean>
+  >({});
+  const [togglingBookmarkHandle, setTogglingBookmarkHandle] = useState<
+    string | null
+  >(null);
   const [openMatchError, setOpenMatchError] = useState<string | null>(null);
   const [lastFailedReplay, setLastFailedReplay] =
     useState<ReplayOpenTarget | null>(null);
   const openMatchAbortRef = useRef<AbortController | null>(null);
+  const forkAbortRef = useRef<AbortController | null>(null);
   const [loadMoreState, setLoadMoreState] = useState<{
     requestKey: string | null;
     loading: boolean;
@@ -521,6 +586,12 @@ export function PublicPlazaScreen({
     loadMoreAbortRef.current = null;
     setLiveState(INITIAL_LIVE_FETCH_STATE);
     setOpeningReplayId(null);
+    setForkingReplayId(null);
+    setForkFeedback(null);
+    setBookmarkedOnly(false);
+    setServerBookmarksState({ scopeKey: null, handles: EMPTY_BOOKMARKS });
+    setBookmarkOverrides({});
+    setTogglingBookmarkHandle(null);
     setOpenMatchError(null);
     setLastFailedReplay(null);
     setExpandedId(null);
@@ -528,10 +599,56 @@ export function PublicPlazaScreen({
     setPullRefreshNonce(0);
   }, [authScopeKey]);
 
+  const serverBookmarks =
+    authScopeKey !== null && serverBookmarksState.scopeKey === authScopeKey
+      ? serverBookmarksState.handles
+      : EMPTY_BOOKMARKS;
+
+  // Sync user's bookmarked storytellers when signed in (fail silently offline).
+  useEffect(() => {
+    if (!isLoggedIn || !auth.sessionToken || !authScopeKey) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    let active = true;
+    const scopeKey = authScopeKey;
+    void listBookmarks(auth.serverBaseUrl, auth.sessionToken, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!active) return;
+        const next = new Set<string>();
+        if (Array.isArray(res.items)) {
+          for (const item of res.items) {
+            if (typeof item.handle === 'string' && item.handle.trim()) {
+              next.add(item.handle.trim().replace(/^@+/, '').toLowerCase());
+            }
+          }
+        }
+        setServerBookmarksState({ scopeKey, handles: next });
+      })
+      .catch(() => {
+        // Offline or unavailable: rely on storyteller feed `isBookmarked`.
+      });
+    return () => {
+      active = false;
+      try {
+        controller.abort();
+      } catch {
+        // Ignore abort errors.
+      }
+    };
+  }, [auth.serverBaseUrl, auth.sessionToken, authScopeKey, isLoggedIn, refreshNonce]);
+
   useEffect(() => {
     return () => {
       try {
         openMatchAbortRef.current?.abort();
+      } catch {
+        // Ignore abort errors on Hermes/RN.
+      }
+      try {
+        forkAbortRef.current?.abort();
       } catch {
         // Ignore abort errors on Hermes/RN.
       }
@@ -769,9 +886,48 @@ export function PublicPlazaScreen({
     };
   }, [indicatorX, reducedMotion, segmentWidth, viewMode]);
 
+  const isHandleBookmarked = useCallback(
+    (cleanHandle: string, feedFlag?: boolean): boolean => {
+      const norm = cleanHandle.trim().replace(/^@+/, '').toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(bookmarkOverrides, norm)) {
+        return Boolean(bookmarkOverrides[norm]);
+      }
+      return Boolean(feedFlag) || serverBookmarks.has(norm);
+    },
+    [bookmarkOverrides, serverBookmarks],
+  );
+
+  const bookmarkedCount = useMemo(() => {
+    const handles = new Set<string>();
+    for (const s of activeStorytellers) {
+      if (isHandleBookmarked(s.cleanHandle, s.isBookmarked)) {
+        handles.add(s.cleanHandle.toLowerCase());
+      }
+    }
+    for (const h of serverBookmarks) {
+      if (
+        !Object.prototype.hasOwnProperty.call(bookmarkOverrides, h) ||
+        bookmarkOverrides[h]
+      ) {
+        handles.add(h);
+      }
+    }
+    for (const [h, flag] of Object.entries(bookmarkOverrides)) {
+      if (flag) handles.add(h);
+      else handles.delete(h);
+    }
+    return handles.size;
+  }, [activeStorytellers, bookmarkOverrides, isHandleBookmarked, serverBookmarks]);
+
   const filteredStorytellers = useMemo(() => {
-    if (!normalizedQuery) return activeStorytellers;
     return activeStorytellers.filter((storyteller) => {
+      if (
+        bookmarkedOnly &&
+        !isHandleBookmarked(storyteller.cleanHandle, storyteller.isBookmarked)
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
       if (
         storyteller.displayName.toLowerCase().includes(normalizedQuery) ||
         storyteller.guildName.toLowerCase().includes(normalizedQuery) ||
@@ -788,7 +944,12 @@ export function PublicPlazaScreen({
           r.scriptName.toLowerCase().includes(normalizedQuery),
       );
     });
-  }, [activeStorytellers, normalizedQuery]);
+  }, [
+    activeStorytellers,
+    bookmarkedOnly,
+    isHandleBookmarked,
+    normalizedQuery,
+  ]);
 
   const effectiveExpandedId = useMemo(() => {
     if (expandedId === null) return null;
@@ -798,15 +959,19 @@ export function PublicPlazaScreen({
   }, [expandedId, filteredStorytellers]);
 
   const filteredTimelineEntries = useMemo<PlazaTimelineEntryView[]>(() => {
-    if (!normalizedQuery) return activeTimeline;
-    return activeTimeline.filter(
-      (entry) =>
+    return activeTimeline.filter((entry) => {
+      if (bookmarkedOnly && !isHandleBookmarked(entry.cleanHandle)) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return (
         entry.title.toLowerCase().includes(normalizedQuery) ||
         entry.scriptName.toLowerCase().includes(normalizedQuery) ||
         entry.storytellerName.toLowerCase().includes(normalizedQuery) ||
-        entry.storytellerHandle.toLowerCase().includes(normalizedQuery),
-    );
-  }, [activeTimeline, normalizedQuery]);
+        entry.storytellerHandle.toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [activeTimeline, bookmarkedOnly, isHandleBookmarked, normalizedQuery]);
 
   const filteredTimelineGroups = useMemo<TimelineGroup[]>(() => {
     const groups: TimelineGroup[] = [];
@@ -974,6 +1139,102 @@ export function PublicPlazaScreen({
     setExpandedId((prev) => (prev === id ? null : id));
   };
 
+  const handleToggleBookmark = useCallback(
+    async (cleanHandle: string, currentFlag: boolean) => {
+      if (!isLoggedIn || !auth.sessionToken) return;
+      const norm = cleanHandle.trim().replace(/^@+/, '').toLowerCase();
+      if (!norm || togglingBookmarkHandle === norm) return;
+      const nextFlag = !currentFlag;
+      triggerHaptic('selection');
+      setTogglingBookmarkHandle(norm);
+      setBookmarkOverrides((prev) => ({ ...prev, [norm]: nextFlag }));
+      setOpenMatchError(null);
+      try {
+        if (nextFlag) {
+          await addBookmark(auth.serverBaseUrl, auth.sessionToken, norm);
+        } else {
+          await removeBookmark(auth.serverBaseUrl, auth.sessionToken, norm);
+        }
+        setServerBookmarksState((prev) => {
+          const base =
+            prev.scopeKey === authScopeKey ? prev.handles : EMPTY_BOOKMARKS;
+          const next = new Set(base);
+          if (nextFlag) next.add(norm);
+          else next.delete(norm);
+          return { scopeKey: authScopeKey, handles: next };
+        });
+        setForkFeedback(nextFlag ? `已收藏 @${norm}` : `已取消收藏 @${norm}`);
+      } catch (err: unknown) {
+        setBookmarkOverrides((prev) => ({ ...prev, [norm]: currentFlag }));
+        triggerHaptic('warning');
+        setOpenMatchError(
+          err instanceof Error ? err.message : '更新收藏状态失败',
+        );
+      } finally {
+        setTogglingBookmarkHandle((prev) => (prev === norm ? null : prev));
+      }
+    },
+    [
+      auth.serverBaseUrl,
+      auth.sessionToken,
+      authScopeKey,
+      isLoggedIn,
+      togglingBookmarkHandle,
+    ],
+  );
+
+  const handleForkReplay = useCallback(
+    async (target: ReplayOpenTarget) => {
+      if (forkingReplayId === target.id) return;
+      triggerHaptic('selection');
+      try {
+        forkAbortRef.current?.abort();
+      } catch {
+        // Ignore abort errors.
+      }
+      const controller = new AbortController();
+      forkAbortRef.current = controller;
+      setForkingReplayId(target.id);
+      setOpenMatchError(null);
+      try {
+        let sourceMatch: Match | null = null;
+        if (target.liveHandle && target.liveClientId) {
+          const res = await fetchPublicProfileMatch(
+            auth.serverBaseUrl,
+            target.liveHandle,
+            target.liveClientId,
+            auth.sessionToken,
+            { signal: controller.signal },
+          );
+          if (forkAbortRef.current !== controller) return;
+          sourceMatch = res.match;
+        } else {
+          sourceMatch = await mobileMatchStore.getMatch(target.id);
+        }
+        if (forkAbortRef.current !== controller) return;
+        if (!sourceMatch) {
+          setOpenMatchError('未能读取该公开对局，无法存为本地副本。');
+          return;
+        }
+        const cloned = buildClonedLocalMatch(sourceMatch);
+        await mobileMatchStore.saveMatch(cloned);
+        if (forkAbortRef.current !== controller) return;
+        setForkFeedback(`已存为本地副本：${cloned.title ?? cloned.script.name}`);
+      } catch (err: unknown) {
+        if (isAbortError(err)) return;
+        triggerHaptic('warning');
+        setOpenMatchError(
+          err instanceof Error ? err.message : '存为本地副本失败，请稍后重试',
+        );
+      } finally {
+        if (forkAbortRef.current === controller) {
+          setForkingReplayId(null);
+        }
+      }
+    },
+    [auth.serverBaseUrl, auth.sessionToken, forkingReplayId],
+  );
+
   const handleOpenReplay = useCallback(
     async (target: ReplayOpenTarget) => {
       triggerHaptic('selection');
@@ -1095,112 +1356,192 @@ export function PublicPlazaScreen({
   };
 
   const renderExpandedStoryteller = (storyteller: PlazaStorytellerView) => {
+    const bookmarked = isHandleBookmarked(
+      storyteller.cleanHandle,
+      storyteller.isBookmarked,
+    );
     return (
       <View
         key={storyteller.id}
         testID={`plaza-storyteller-expanded-${storyteller.id}`}
         style={styles.expandedSection}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`收起 ${storyteller.displayName}`}
-          onPress={() => handleToggleStoryteller(storyteller.id)}
-          style={styles.expandedHeaderBtn}
-        >
-          <View style={styles.expandedTitleRow}>
-            <View style={styles.expandedNameGroup}>
-              <Text style={styles.expandedName} numberOfLines={1}>
-                {storyteller.displayName}
+        <View style={styles.expandedHeaderRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`收起 ${storyteller.displayName}`}
+            onPress={() => handleToggleStoryteller(storyteller.id)}
+            style={styles.expandedHeaderBtn}
+          >
+            <View style={styles.expandedTitleRow}>
+              <UserAvatar
+                size={38}
+                avatarUrl={storyteller.avatarUrl}
+                serverBaseUrl={auth.serverBaseUrl}
+                displayName={storyteller.displayName}
+                handle={storyteller.cleanHandle}
+                borderColor={COLORS.klein}
+                testID={`plaza-avatar-${storyteller.cleanHandle}`}
+              />
+              <View style={styles.expandedNameGroup}>
+                <Text style={styles.expandedName} numberOfLines={1}>
+                  {storyteller.displayName}
+                </Text>
+                <Text style={styles.expandedGuild} numberOfLines={1}>
+                  {storyteller.guildName}
+                </Text>
+              </View>
+              <ChevronUp size={16} color={COLORS.klein} strokeWidth={1.6} />
+            </View>
+
+            <View style={styles.expandedSubRow}>
+              <Text style={styles.expandedScripts} numberOfLines={1}>
+                {storyteller.favoriteScripts.join(' · ')}
               </Text>
-              <Text style={styles.expandedGuild} numberOfLines={1}>
-                {storyteller.guildName}
+              <Text style={styles.metaDot}>·</Text>
+              <Text style={styles.numericMeta}>
+                {storyteller.publicMatchCount} 局
+              </Text>
+              <Text style={styles.metaDot}>·</Text>
+              <Text style={styles.numericMetaGood}>
+                {storyteller.goodWinRatePct !== null
+                  ? `善胜 ${storyteller.goodWinRatePct}%`
+                  : '待完结'}
+              </Text>
+              <Text style={styles.updatedLabel}>
+                {storyteller.latestUpdatedLabel}
               </Text>
             </View>
-            <ChevronUp size={16} color={COLORS.klein} strokeWidth={1.6} />
-          </View>
+          </Pressable>
 
-          <View style={styles.expandedSubRow}>
-            <Text style={styles.expandedScripts} numberOfLines={1}>
-              {storyteller.favoriteScripts.join(' · ')}
-            </Text>
-            <Text style={styles.metaDot}>·</Text>
-            <Text style={styles.numericMeta}>
-              {storyteller.publicMatchCount} 局
-            </Text>
-            <Text style={styles.metaDot}>·</Text>
-            <Text style={styles.numericMetaGood}>
-              {storyteller.goodWinRatePct !== null
-                ? `善胜 ${storyteller.goodWinRatePct}%`
-                : '待完结'}
-            </Text>
-            <Text style={styles.updatedLabel}>
-              {storyteller.latestUpdatedLabel}
-            </Text>
-          </View>
-        </Pressable>
+          <Pressable
+            testID={`plaza-bookmark-${storyteller.cleanHandle}`}
+            accessibilityRole="button"
+            accessibilityState={{ selected: bookmarked }}
+            accessibilityLabel={
+              bookmarked
+                ? `取消收藏 ${storyteller.displayName}`
+                : `收藏 ${storyteller.displayName}`
+            }
+            disabled={togglingBookmarkHandle === storyteller.cleanHandle}
+            onPress={() =>
+              void handleToggleBookmark(storyteller.cleanHandle, bookmarked)
+            }
+            style={({ pressed }) => [
+              styles.bookmarkBtn,
+              bookmarked ? styles.bookmarkBtnActive : null,
+              pressed ? styles.rowPressed : null,
+            ]}
+          >
+            <Bookmark
+              size={16}
+              strokeWidth={1.6}
+              color={bookmarked ? COLORS.klein : COLORS.inkMuted}
+              fill={bookmarked ? COLORS.klein : 'none'}
+            />
+          </Pressable>
+        </View>
 
         {storyteller.replays.length > 0 ? (
           <View style={styles.replayList}>
-            {storyteller.replays.map((replay) => {
+            {storyteller.replays.map((replay, rIdx) => {
               const isEvil = replay.outcome === 'evil';
               const isOpening = openingReplayId === replay.id;
+              const isForking = forkingReplayId === replay.id;
               return (
-                <Pressable
+                <View
                   key={replay.id}
-                  testID={`plaza-replay-${replay.id}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={replay.title}
-                  onPress={() => void handleOpenReplay(replay)}
-                  style={({ pressed }) => [
-                    styles.replayCard,
+                  style={[
+                    styles.replayCardShell,
                     isEvil ? styles.factionBarEvil : styles.factionBarGood,
-                    pressed ? styles.rowPressed : null,
                   ]}
                 >
-                  <View style={styles.replayBody}>
-                    <Text style={styles.replayTitle} numberOfLines={1}>
-                      {replay.title}
-                    </Text>
-                    <View style={styles.replayMetaLine}>
-                      <Text style={styles.replayScriptTag}>
-                        {replay.scriptName}
+                  <Pressable
+                    testID={`plaza-replay-${replay.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={replay.title}
+                    onPress={() => void handleOpenReplay(replay)}
+                    style={({ pressed }) => [
+                      styles.replayCardMain,
+                      pressed ? styles.rowPressed : null,
+                    ]}
+                  >
+                    <View style={styles.replayBody}>
+                      <Text style={styles.replayTitle} numberOfLines={1}>
+                        {replay.title}
                       </Text>
-                      {replay.editionType === 'custom' ? (
-                        <Text style={styles.customEditionTag}>自制</Text>
-                      ) : null}
-                      <Text style={styles.metaDot}>·</Text>
-                      <Text style={styles.replayNumeric}>
-                        {replay.playerCount} 人
-                      </Text>
-                      <Text style={styles.metaDot}>·</Text>
-                      <Text style={styles.replayDate}>{replay.dateLabel}</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.replayRight}>
-                    {isOpening ? (
-                      <ActivityIndicator size="small" color={COLORS.klein} />
-                    ) : (
-                      <>
-                        <Text
-                          style={[
-                            styles.outcomeText,
-                            isEvil
-                              ? styles.outcomeTextEvil
-                              : styles.outcomeTextGood,
-                          ]}
-                        >
-                          {replay.outcomeLabel}
+                      <View style={styles.replayMetaLine}>
+                        <Text style={styles.replayScriptTag}>
+                          {replay.scriptName}
                         </Text>
-                        <ChevronRight
-                          size={16}
-                          color={COLORS.inkSecondary}
+                        {replay.editionType === 'custom' ? (
+                          <Text style={styles.customEditionTag}>自制</Text>
+                        ) : null}
+                        <Text style={styles.metaDot}>·</Text>
+                        <Text style={styles.replayNumeric}>
+                          {replay.playerCount} 人
+                        </Text>
+                        <Text style={styles.metaDot}>·</Text>
+                        <Text style={styles.replayDate}>{replay.dateLabel}</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.replayRight}>
+                      {isOpening ? (
+                        <ActivityIndicator size="small" color={COLORS.klein} />
+                      ) : (
+                        <>
+                          <Text
+                            style={[
+                              styles.outcomeText,
+                              isEvil
+                                ? styles.outcomeTextEvil
+                                : styles.outcomeTextGood,
+                            ]}
+                          >
+                            {replay.outcomeLabel}
+                          </Text>
+                          <ChevronRight
+                            size={16}
+                            color={COLORS.inkSecondary}
+                            strokeWidth={1.6}
+                          />
+                        </>
+                      )}
+                    </View>
+                  </Pressable>
+
+                  <View style={styles.replayCardFooter}>
+                    <Pressable
+                      testID={
+                        rIdx === 0
+                          ? 'plaza-fork-match-btn'
+                          : `plaza-fork-match-btn-${replay.id}`
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={`将 ${replay.title} 存为本地副本`}
+                      disabled={isForking}
+                      onPress={() => void handleForkReplay(replay)}
+                      style={({ pressed }) => [
+                        styles.forkMatchBtn,
+                        pressed ? styles.rowPressed : null,
+                      ]}
+                    >
+                      {isForking ? (
+                        <ActivityIndicator size="small" color={COLORS.klein} />
+                      ) : (
+                        <Copy
+                          size={13}
                           strokeWidth={1.6}
+                          color={COLORS.klein}
                         />
-                      </>
-                    )}
+                      )}
+                      <Text style={styles.forkMatchBtnText}>
+                        {isForking ? '正在保存…' : '存为本地副本'}
+                      </Text>
+                    </Pressable>
                   </View>
-                </Pressable>
+                </View>
               );
             })}
           </View>
@@ -1219,55 +1560,101 @@ export function PublicPlazaScreen({
     storyteller: PlazaStorytellerView,
     needsTopDivider: boolean,
   ) => {
+    const bookmarked = isHandleBookmarked(
+      storyteller.cleanHandle,
+      storyteller.isBookmarked,
+    );
     return (
-      <Pressable
+      <View
         key={storyteller.id}
-        testID={`plaza-storyteller-spine-${storyteller.id}`}
-        accessibilityRole="button"
-        accessibilityLabel={`展开 ${storyteller.displayName} 的手札卷宗`}
-        onPress={() => handleToggleStoryteller(storyteller.id)}
-        style={({ pressed }) => [
-          styles.collapsedRow,
+        style={[
+          styles.collapsedRowWrap,
           needsTopDivider ? styles.collapsedRowDivider : null,
-          pressed ? styles.rowPressed : null,
         ]}
       >
-        <View style={styles.collapsedCenter}>
-          <View style={styles.collapsedTopRow}>
-            <Text style={styles.collapsedName} numberOfLines={1}>
-              {storyteller.displayName}
-            </Text>
-            <Text style={styles.collapsedGuild} numberOfLines={1}>
-              {storyteller.guildName}
-            </Text>
-          </View>
-          <View style={styles.collapsedBottomRow}>
-            <Text style={styles.collapsedScripts} numberOfLines={1}>
-              {storyteller.favoriteScripts.join(' · ')}
-            </Text>
-            <Text style={styles.metaDot}>·</Text>
-            <Text style={styles.collapsedHint}>
-              {storyteller.replays.length} 局精选
-            </Text>
-          </View>
-        </View>
+        <Pressable
+          testID={`plaza-storyteller-spine-${storyteller.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={`展开 ${storyteller.displayName} 的手札卷宗`}
+          onPress={() => handleToggleStoryteller(storyteller.id)}
+          style={({ pressed }) => [
+            styles.collapsedRow,
+            pressed ? styles.rowPressed : null,
+          ]}
+        >
+          <UserAvatar
+            size={36}
+            avatarUrl={storyteller.avatarUrl}
+            serverBaseUrl={auth.serverBaseUrl}
+            displayName={storyteller.displayName}
+            handle={storyteller.cleanHandle}
+            testID={`plaza-avatar-${storyteller.cleanHandle}`}
+          />
 
-        <View style={styles.collapsedRight}>
-          <Text style={styles.collapsedCount}>
-            {storyteller.publicMatchCount} 局
-          </Text>
-          <View style={styles.collapsedChevronRow}>
-            <Text style={styles.collapsedTime}>
-              {storyteller.latestUpdatedLabel}
-            </Text>
-            <ChevronDown
-              size={16}
-              color={COLORS.inkSecondary}
-              strokeWidth={1.6}
-            />
+          <View style={styles.collapsedCenter}>
+            <View style={styles.collapsedTopRow}>
+              <Text style={styles.collapsedName} numberOfLines={1}>
+                {storyteller.displayName}
+              </Text>
+              <Text style={styles.collapsedGuild} numberOfLines={1}>
+                {storyteller.guildName}
+              </Text>
+            </View>
+            <View style={styles.collapsedBottomRow}>
+              <Text style={styles.collapsedScripts} numberOfLines={1}>
+                {storyteller.favoriteScripts.join(' · ')}
+              </Text>
+              <Text style={styles.metaDot}>·</Text>
+              <Text style={styles.collapsedHint}>
+                {storyteller.replays.length} 局精选
+              </Text>
+            </View>
           </View>
-        </View>
-      </Pressable>
+
+          <View style={styles.collapsedRight}>
+            <Text style={styles.collapsedCount}>
+              {storyteller.publicMatchCount} 局
+            </Text>
+            <View style={styles.collapsedChevronRow}>
+              <Text style={styles.collapsedTime}>
+                {storyteller.latestUpdatedLabel}
+              </Text>
+              <ChevronDown
+                size={16}
+                color={COLORS.inkSecondary}
+                strokeWidth={1.6}
+              />
+            </View>
+          </View>
+        </Pressable>
+
+        <Pressable
+          testID={`plaza-bookmark-${storyteller.cleanHandle}`}
+          accessibilityRole="button"
+          accessibilityState={{ selected: bookmarked }}
+          accessibilityLabel={
+            bookmarked
+              ? `取消收藏 ${storyteller.displayName}`
+              : `收藏 ${storyteller.displayName}`
+          }
+          disabled={togglingBookmarkHandle === storyteller.cleanHandle}
+          onPress={() =>
+            void handleToggleBookmark(storyteller.cleanHandle, bookmarked)
+          }
+          style={({ pressed }) => [
+            styles.bookmarkBtn,
+            bookmarked ? styles.bookmarkBtnActive : null,
+            pressed ? styles.rowPressed : null,
+          ]}
+        >
+          <Bookmark
+            size={16}
+            strokeWidth={1.6}
+            color={bookmarked ? COLORS.klein : COLORS.inkMuted}
+            fill={bookmarked ? COLORS.klein : 'none'}
+          />
+        </Pressable>
+      </View>
     );
   };
 
@@ -1295,6 +1682,27 @@ export function PublicPlazaScreen({
               style={[styles.emptyActionBtn, styles.emptyActionBtnAccent]}
             >
               <Text style={styles.emptyActionTextAccent}>重试</Text>
+            </Pressable>
+          </View>
+        </View>
+      );
+    }
+
+    if (bookmarkedOnly) {
+      return (
+        <View style={styles.emptyState} testID="plaza-bookmarked-empty">
+          <Text style={styles.emptyTitle}>暂无已收藏说书人的公开记录</Text>
+          <Text style={styles.emptyHint}>
+            点击说书人右侧书签图标即可收藏，随时筛选关注的手札
+          </Text>
+          <View style={styles.emptyActionRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="查看全部说书人"
+              onPress={() => setBookmarkedOnly(false)}
+              style={styles.emptyActionBtn}
+            >
+              <Text style={styles.emptyActionText}>查看全部</Text>
             </Pressable>
           </View>
         </View>
@@ -1479,10 +1887,13 @@ export function PublicPlazaScreen({
 
                     <View style={styles.timelineFooter}>
                       <View style={styles.timelineAuthor}>
-                        <Feather
-                          size={16}
-                          color={COLORS.inkSecondary}
-                          strokeWidth={1.6}
+                        <UserAvatar
+                          size={22}
+                          avatarUrl={entry.storytellerAvatarUrl}
+                          serverBaseUrl={auth.serverBaseUrl}
+                          displayName={entry.storytellerName}
+                          handle={entry.cleanHandle}
+                          testID={`plaza-timeline-avatar-${entry.id}`}
                         />
                         <Text
                           style={styles.timelineAuthorText}
@@ -1601,6 +2012,26 @@ export function PublicPlazaScreen({
               </Pressable>
             </View>
 
+            {/* Fork / Bookmark feedback strip */}
+            {forkFeedback !== null ? (
+              <View
+                testID="plaza-fork-feedback-banner"
+                style={styles.feedbackStrip}
+              >
+                <Text style={styles.feedbackStripText} numberOfLines={2}>
+                  {forkFeedback}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭提示"
+                  onPress={() => setForkFeedback(null)}
+                  hitSlop={8}
+                >
+                  <X size={15} color={COLORS.klein} strokeWidth={1.6} />
+                </Pressable>
+              </View>
+            ) : null}
+
             {/* Lightweight feedback strip when fetching a live replay fails or is in flight */}
             {openingReplayId !== null ? (
               <View
@@ -1688,66 +2119,100 @@ export function PublicPlazaScreen({
               ) : null}
             </View>
 
-            {/* Dual-segment view mode switch */}
-            <View
-              onLayout={handleSegmentLayout}
-              style={styles.entablatureSegmentShell}
-            >
-              {segmentWidth > 0 ? (
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    styles.segmentActiveSlab,
-                    {
-                      width: segmentWidth / 2,
-                      transform: [{ translateX: indicatorX }],
-                    },
-                  ]}
-                />
-              ) : null}
-              <Pressable
-                testID="plaza-mode-storytellers"
-                accessibilityRole="tab"
-                accessibilityState={{ selected: viewMode === 'storytellers' }}
-                onPress={() => handleChangeViewMode('storytellers')}
-                style={[
-                  styles.segmentBtn,
-                  segmentWidth === 0 && viewMode === 'storytellers'
-                    ? styles.segmentBtnFallbackActive
-                    : null,
-                ]}
+            {/* Dual-segment view mode switch + Bookmarked filter chip */}
+            <View style={styles.modeAndBookmarkRow}>
+              <View
+                onLayout={handleSegmentLayout}
+                style={styles.entablatureSegmentShell}
               >
-                <Text
+                {segmentWidth > 0 ? (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.segmentActiveSlab,
+                      {
+                        width: segmentWidth / 2,
+                        transform: [{ translateX: indicatorX }],
+                      },
+                    ]}
+                  />
+                ) : null}
+                <Pressable
+                  testID="plaza-mode-storytellers"
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: viewMode === 'storytellers' }}
+                  onPress={() => handleChangeViewMode('storytellers')}
                   style={[
-                    styles.segmentLabel,
-                    viewMode === 'storytellers'
-                      ? styles.segmentLabelActive
+                    styles.segmentBtn,
+                    segmentWidth === 0 && viewMode === 'storytellers'
+                      ? styles.segmentBtnFallbackActive
                       : null,
                   ]}
                 >
-                  按说书人
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="plaza-mode-timeline"
-                accessibilityRole="tab"
-                accessibilityState={{ selected: viewMode === 'timeline' }}
-                onPress={() => handleChangeViewMode('timeline')}
-                style={[
-                  styles.segmentBtn,
-                  styles.segmentBtnRightDivider,
-                  segmentWidth === 0 && viewMode === 'timeline'
-                    ? styles.segmentBtnFallbackActive
-                    : null,
-                ]}
-              >
-                <Text
+                  <Text
+                    style={[
+                      styles.segmentLabel,
+                      viewMode === 'storytellers'
+                        ? styles.segmentLabelActive
+                        : null,
+                    ]}
+                  >
+                    按说书人
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID="plaza-mode-timeline"
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: viewMode === 'timeline' }}
+                  onPress={() => handleChangeViewMode('timeline')}
                   style={[
-                    styles.segmentLabel,
-                    viewMode === 'timeline' ? styles.segmentLabelActive : null,
+                    styles.segmentBtn,
+                    styles.segmentBtnRightDivider,
+                    segmentWidth === 0 && viewMode === 'timeline'
+                      ? styles.segmentBtnFallbackActive
+                      : null,
                   ]}
                 >
-                  按时间看
+                  <Text
+                    style={[
+                      styles.segmentLabel,
+                      viewMode === 'timeline' ? styles.segmentLabelActive : null,
+                    ]}
+                  >
+                    按时间看
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Pressable
+                testID="plaza-filter-bookmarked"
+                accessibilityRole="button"
+                accessibilityState={{ selected: bookmarkedOnly }}
+                accessibilityLabel="仅看已收藏说书人"
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setBookmarkedOnly((prev) => !prev);
+                  setVisibleLimit(PLAZA_PAGE_SIZE);
+                }}
+                style={({ pressed }) => [
+                  styles.bookmarkedChip,
+                  bookmarkedOnly ? styles.bookmarkedChipActive : null,
+                  pressed ? styles.rowPressed : null,
+                ]}
+              >
+                <Bookmark
+                  size={13}
+                  strokeWidth={1.6}
+                  color={bookmarkedOnly ? '#FFFFFF' : COLORS.klein}
+                  fill={bookmarkedOnly ? '#FFFFFF' : 'none'}
+                />
+                <Text
+                  style={[
+                    styles.bookmarkedChipText,
+                    bookmarkedOnly ? styles.bookmarkedChipTextActive : null,
+                  ]}
+                >
+                  {bookmarkedCount > 0 ? `已收藏 ${bookmarkedCount}` : '已收藏'}
                 </Text>
               </Pressable>
             </View>
@@ -2010,16 +2475,47 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  // Dual-segment filter bar
+  // Dual-segment filter bar + bookmarked chip
+  modeAndBookmarkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.lg,
+  },
   entablatureSegmentShell: {
+    flex: 1,
     position: 'relative',
     flexDirection: 'row',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.hairline,
     borderRadius: RADII.sm,
-    marginBottom: SPACING.lg,
     overflow: 'hidden',
+  },
+  bookmarkedChip: {
+    height: 38,
+    paddingHorizontal: SPACING.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.kleinHairline,
+    borderRadius: RADII.sm,
+  },
+  bookmarkedChipActive: {
+    backgroundColor: COLORS.klein,
+    borderColor: COLORS.klein,
+  },
+  bookmarkedChipText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.klein,
+  },
+  bookmarkedChipTextActive: {
+    color: '#FFFFFF',
   },
   segmentActiveSlab: {
     position: 'absolute',
@@ -2064,9 +2560,30 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.hairline,
     marginBottom: SPACING.sm,
   },
-  expandedHeaderBtn: {
+  expandedHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: SPACING.sm,
     paddingBottom: SPACING.md,
+  },
+  expandedHeaderBtn: {
+    flex: 1,
+    gap: SPACING.sm,
+  },
+  bookmarkBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surface,
+    flexShrink: 0,
+  },
+  bookmarkBtnActive: {
+    borderColor: COLORS.kleinHairline,
+    backgroundColor: COLORS.kleinTint,
   },
   expandedTitleRow: {
     flexDirection: 'row',
@@ -2135,17 +2652,47 @@ const styles = StyleSheet.create({
   replayList: {
     gap: SPACING.sm,
   },
-  replayCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: SPACING.md,
-    paddingHorizontal: SPACING.md,
-    gap: SPACING.md,
+  replayCardShell: {
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.hairline,
     borderLeftWidth: 3,
+    overflow: 'hidden',
+  },
+  replayCardMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    gap: SPACING.md,
+  },
+  replayCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+    backgroundColor: COLORS.canvas,
+  },
+  forkMatchBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    height: 28,
+    borderWidth: 1,
+    borderColor: COLORS.kleinHairline,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surface,
+  },
+  forkMatchBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.klein,
   },
   factionBarGood: {
     borderLeftColor: COLORS.klein,
@@ -2229,12 +2776,19 @@ const styles = StyleSheet.create({
   },
 
   // Collapsed storyteller rows
-  collapsedRow: {
+  collapsedRowWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: SPACING.md,
+    gap: SPACING.xs,
+    paddingVertical: SPACING.xs,
+  },
+  collapsedRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: SPACING.sm,
     paddingHorizontal: SPACING.xs,
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   collapsedRowDivider: {
     borderTopWidth: 1,

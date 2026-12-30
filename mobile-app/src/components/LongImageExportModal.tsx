@@ -42,6 +42,10 @@ import {
   type RenderedLongImage,
 } from '../export/mobileLongImageRenderer';
 import {
+  mobileSettingsStore,
+  useMobileSettings,
+} from '../storage/mobileSettingsStore';
+import {
   ClocktowerCrestIcon,
   GothicBadge,
   TarotCard,
@@ -78,20 +82,39 @@ function formatByteSize(bytes: number): string {
   return `${(kb / 1024).toFixed(2)} MB`;
 }
 
+function mapExportThemeSetting(
+  settingTheme: 'constructivist' | 'obsidian',
+): MobileLongImageTheme {
+  return settingTheme === 'obsidian' ? 'classic-vellum' : 'gothic-tarot';
+}
+
 function LongImageExportModalContent({
   match,
   onClose,
-  initialTheme = 'gothic-tarot',
+  initialTheme,
   requestCloseRef,
 }: Omit<LongImageExportModalProps, 'visible'> & {
   requestCloseRef: React.MutableRefObject<() => void>;
 }) {
   const insets = useSafeAreaInsets();
-  const [theme, setTheme] = useState<MobileLongImageTheme>(initialTheme);
-  const [showBluffs, setShowBluffs] = useState(true);
-  const [showAwards, setShowAwards] = useState(true);
+  const settings = useMobileSettings(mobileSettingsStore);
+  const [themeOverride, setThemeOverride] =
+    useState<MobileLongImageTheme | null>(null);
+  const [showBluffsOverride, setShowBluffsOverride] = useState<boolean | null>(
+    null,
+  );
+  const [showAwardsOverride, setShowAwardsOverride] = useState<boolean | null>(
+    null,
+  );
   const [maskPlayerNames, setMaskPlayerNames] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
+
+  const theme: MobileLongImageTheme =
+    themeOverride ??
+    initialTheme ??
+    mapExportThemeSetting(settings.exportTheme);
+  const showBluffs: boolean = showBluffsOverride ?? settings.showDemonBluffs;
+  const showAwards: boolean = showAwardsOverride ?? settings.showMatchAwards;
 
   const [previewContainerW, setPreviewContainerW] = useState<number>(() => {
     const winW = Dimensions.get('window').width;
@@ -130,8 +153,19 @@ function LongImageExportModalContent({
       showBluffs,
       showAwards,
       maskPlayerNames,
+      storytellerName: settings.storytellerName,
+      watermarkMode: settings.watermarkMode,
+      watermarkText: settings.watermarkText,
     }),
-    [theme, showBluffs, showAwards, maskPlayerNames],
+    [
+      theme,
+      showBluffs,
+      showAwards,
+      maskPlayerNames,
+      settings.storytellerName,
+      settings.watermarkMode,
+      settings.watermarkText,
+    ],
   );
 
   // Instant pure-TS dimension calculation so header size badge updates without waiting.
@@ -153,7 +187,7 @@ function LongImageExportModalContent({
     [match],
   );
 
-  const renderKey = `${match.id}|${match.updatedAt}|${match.events.length}|${theme}|${showBluffs ? 1 : 0}|${showAwards ? 1 : 0}|${maskPlayerNames ? 1 : 0}|${retryToken}`;
+  const renderKey = `${match.id}|${match.updatedAt}|${match.events.length}|${theme}|${showBluffs ? 1 : 0}|${showAwards ? 1 : 0}|${maskPlayerNames ? 1 : 0}|${settings.storytellerName}|${settings.watermarkMode}|${settings.watermarkText}|${retryToken}`;
   const isRendering = renderState.key !== renderKey;
   const isBusy = isRendering || actionBusy !== null;
 
@@ -444,7 +478,7 @@ function LongImageExportModalContent({
             onPress={() => {
               triggerHaptic('selection');
               setStatusFeedback(null);
-              setTheme('gothic-tarot');
+              setThemeOverride('gothic-tarot');
             }}
             style={({ pressed }) => [
               styles.themeBtn,
@@ -476,7 +510,7 @@ function LongImageExportModalContent({
             onPress={() => {
               triggerHaptic('selection');
               setStatusFeedback(null);
-              setTheme('classic-vellum');
+              setThemeOverride('classic-vellum');
             }}
             style={({ pressed }) => [
               styles.themeBtn,
@@ -506,7 +540,9 @@ function LongImageExportModalContent({
           {toggleChip(
             showBluffs,
             '展示伪装',
-            () => setShowBluffs((prev) => !prev),
+            () => {
+              setShowBluffsOverride(!showBluffs);
+            },
             'export-toggle-bluffs',
             <Flame
               size={14}
@@ -518,7 +554,9 @@ function LongImageExportModalContent({
           {toggleChip(
             showAwards,
             '展示荣誉墙',
-            () => setShowAwards((prev) => !prev),
+            () => {
+              setShowAwardsOverride(!showAwards);
+            },
             'export-toggle-awards',
             <Award
               size={14}
@@ -530,7 +568,9 @@ function LongImageExportModalContent({
           {toggleChip(
             maskPlayerNames,
             '匿名座号',
-            () => setMaskPlayerNames((prev) => !prev),
+            () => {
+              setMaskPlayerNames((prev) => !prev);
+            },
             'export-toggle-mask',
             <EyeOff
               size={14}
@@ -658,7 +698,7 @@ export function LongImageExportModal({
   visible,
   match,
   onClose,
-  initialTheme = 'gothic-tarot',
+  initialTheme,
 }: LongImageExportModalProps) {
   const requestCloseRef = useRef<() => void>(onClose);
   useEffect(() => {

@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image,
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -17,6 +19,7 @@ import {
   Skull,
   Sun,
 } from 'lucide-react-native';
+import type { EventImageAttachment } from '@/domain';
 import {
   localizeRoleName,
   parseLogText,
@@ -24,7 +27,13 @@ import {
   type GameEvent,
   type Phase,
   type RoleDef,
+  type StatusPatch,
 } from '../core/sharedEngine';
+import { resolveImageUri } from '../core/mobileImagePicker';
+import {
+  mobileSettingsStore,
+  useMobileSettings,
+} from '../storage/mobileSettingsStore';
 import { triggerHaptic } from '../motion/haptics';
 import {
   COLORS,
@@ -180,7 +189,12 @@ export interface LogDragListProps {
   roles: readonly RoleDef[];
   isBlind: boolean;
   latestPhaseId?: string;
+  serverBaseUrl?: string;
   onPressEvent: (event: GameEvent) => void;
+  onPressImage?: (
+    images: readonly EventImageAttachment[],
+    index: number,
+  ) => void;
   onBackfillPhase: (phaseId: string) => void;
   onReorderEvent: (
     eventId: string,
@@ -253,16 +267,76 @@ function formatEventClock(iso: string): string {
   return `${h}:${m}`;
 }
 
+function formatStatusPatchTag(patch: StatusPatch): {
+  label: string;
+  color: string;
+  bg: string;
+} | null {
+  const id = patch.statusId;
+  if (id === 'dead') {
+    if (patch.op === 'remove') {
+      return { label: '复活', color: COLORS.outsider, bg: 'rgba(15, 106, 110, 0.10)' };
+    }
+    return { label: '死亡', color: COLORS.crimson, bg: COLORS.crimsonTint };
+  }
+  if (patch.op === 'remove') return null;
+  if (id === 'poisoned') {
+    return { label: '中毒', color: COLORS.poisoned, bg: 'rgba(30, 122, 70, 0.10)' };
+  }
+  if (id === 'drunk') {
+    return { label: '醉酒', color: COLORS.drunk, bg: 'rgba(138, 99, 29, 0.12)' };
+  }
+  if (id === 'mad') {
+    return { label: '疯狂', color: COLORS.loric, bg: 'rgba(91, 56, 166, 0.10)' };
+  }
+  if (id === 'protected') {
+    return { label: '受保护', color: COLORS.outsider, bg: 'rgba(15, 106, 110, 0.10)' };
+  }
+  if (id.startsWith('custom:')) {
+    const customLabel = id.slice('custom:'.length).trim();
+    if (!customLabel) return null;
+    return { label: customLabel, color: COLORS.klein, bg: COLORS.kleinTint };
+  }
+  return null;
+}
+
+function extractMentionedRoles(
+  text: string,
+  players: readonly EffectivePlayer[],
+  roles: readonly RoleDef[],
+): RoleDef[] {
+  if (!text) return [];
+  const segments = parseLogText(text, { players, roles });
+  const seen = new Set<string>();
+  const out: RoleDef[] = [];
+  for (const seg of segments) {
+    const role =
+      seg.kind === 'role'
+        ? seg.role
+        : seg.kind === 'player'
+          ? (seg.overrideRole ?? seg.role)
+          : undefined;
+    if (role && !seen.has(role.id)) {
+      seen.add(role.id);
+      out.push(role);
+      if (out.length >= 4) break;
+    }
+  }
+  return out;
+}
+
 function FormattedLinearLogText({
   text,
   players,
   roles,
   isBlind,
+  compact,
 }: {
   text?: string;
   players: readonly EffectivePlayer[];
   roles: readonly RoleDef[];
   isBlind: boolean;
+  compact: boolean;
 }) {
   const safeText = text ?? '';
 
@@ -325,7 +399,7 @@ function FormattedLinearLogText({
   }, [safeText, players, roles, isBlind]);
 
   return (
-    <Text style={styles.logBodyText}>
+    <Text style={[styles.logBodyText, compact ? styles.logBodyTextCompact : null]}>
       {runs.map((run) => (
         <Text
           key={run.key}
@@ -351,6 +425,10 @@ interface LogDragRowProps {
   players: readonly EffectivePlayer[];
   roles: readonly RoleDef[];
   isBlind: boolean;
+  compact: boolean;
+  showInlineRoleIcons: boolean;
+  showPlayerStatusTags: boolean;
+  serverBaseUrl?: string;
   onDragStart: (
     eventId: string,
     sourcePhaseId: string,
@@ -360,6 +438,10 @@ interface LogDragRowProps {
   onDragEnd: (eventId: string, commit: boolean) => void;
   onMeasure: (eventId: string, layout: LinearRowLayout) => void;
   onPressEvent: (event: GameEvent) => void;
+  onPressImage?: (
+    images: readonly EventImageAttachment[],
+    index: number,
+  ) => void;
 }
 
 function LogDragRow({
@@ -372,12 +454,19 @@ function LogDragRow({
   players,
   roles,
   isBlind,
+  compact,
+  showInlineRoleIcons,
+  showPlayerStatusTags,
+  serverBaseUrl,
   onDragStart,
   onDragMove,
   onDragEnd,
   onMeasure,
   onPressEvent,
+  onPressImage,
 }: LogDragRowProps) {
+  const [failedRoleIds, setFailedRoleIds] = useState<Readonly<Record<string, boolean>>>({});
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -416,6 +505,42 @@ function LogDragRow({
       (s) => s.statusId === 'dead' && s.op === 'add',
     ) ?? false;
 
+  const mentionedRoles = useMemo(
+    () =>
+      !isBlind && showInlineRoleIcons
+        ? extractMentionedRoles(event.text ?? '', players, roles)
+        : [],
+    [event.text, isBlind, players, roles, showInlineRoleIcons],
+  );
+
+  const statusTags = useMemo(() => {
+    if (isBlind || !showPlayerStatusTags || !event.statusApply?.length) {
+      return [];
+    }
+    const seen = new Set<string>();
+    const out: { label: string; color: string; bg: string }[] = [];
+    for (const patch of event.statusApply) {
+      const tag = formatStatusPatchTag(patch);
+      if (tag && !seen.has(tag.label)) {
+        seen.add(tag.label);
+        out.push(tag);
+        if (out.length >= 3) break;
+      }
+    }
+    return out;
+  }, [event.statusApply, isBlind, showPlayerStatusTags]);
+
+  const validImages = useMemo(
+    () =>
+      (event.images ?? []).filter(
+        (img) =>
+          Boolean(img) &&
+          typeof img.dataUrl === 'string' &&
+          img.dataUrl.trim().length > 0,
+      ),
+    [event.images],
+  );
+
   const webHandleStyle: ViewStyle | null =
     Platform.OS === 'web'
       ? ({
@@ -441,6 +566,7 @@ function LogDragRow({
         accessibilityLabel="拖拽调整日志顺序"
         style={[
           styles.dragHandle,
+          compact ? styles.dragHandleCompact : null,
           isDraggingThis ? styles.dragHandleActive : null,
           webHandleStyle,
         ]}
@@ -453,38 +579,140 @@ function LogDragRow({
         />
       </View>
 
-      <Pressable
-        testID={`log-row-${event.id}`}
-        accessibilityRole="button"
-        accessibilityLabel="编辑或删除此日志"
-        disabled={isAnyDragging}
-        onPress={() => {
-          if (isAnyDragging) return;
-          triggerHaptic('selection');
-          onPressEvent(event);
-        }}
-        style={({ pressed }) => [
-          styles.logBodyPressable,
-          pressed && !isAnyDragging ? styles.pressed : null,
-        ]}
-      >
-        <View style={styles.logMetaRow}>
-          <Text style={styles.logSeq}>
-            #{String(indexInPhase + 1).padStart(2, '0')}
-          </Text>
-          <Text style={styles.logTime}>{formatEventClock(event.at)}</Text>
-          {isDeath ? (
-            <Skull size={12} strokeWidth={1.6} color={COLORS.crimson} />
-          ) : null}
-        </View>
+      <View style={styles.logContentCol}>
+        <Pressable
+          testID={`log-row-${event.id}`}
+          accessibilityRole="button"
+          accessibilityLabel="编辑或删除此日志"
+          disabled={isAnyDragging}
+          onPress={() => {
+            if (isAnyDragging) return;
+            triggerHaptic('selection');
+            onPressEvent(event);
+          }}
+          style={({ pressed }) => [
+            styles.logBodyPressable,
+            compact ? styles.logBodyPressableCompact : null,
+            pressed && !isAnyDragging ? styles.pressed : null,
+          ]}
+        >
+          <View style={styles.logMetaRow}>
+            <Text style={styles.logSeq}>
+              #{String(indexInPhase + 1).padStart(2, '0')}
+            </Text>
+            <Text style={styles.logTime}>{formatEventClock(event.at)}</Text>
+            {isDeath ? (
+              <Skull size={12} strokeWidth={1.6} color={COLORS.crimson} />
+            ) : null}
+            {mentionedRoles.length > 0 ? (
+              <View style={styles.inlineRoleIconsWrap}>
+                {mentionedRoles.map((role) => {
+                  const showImg =
+                    Boolean(role.imageUrl) && !failedRoleIds[role.id];
+                  const roleLabel = localizeRoleName(role, 'zh-CN');
+                  return (
+                    <View
+                      key={role.id}
+                      testID={`log-inline-role-icon-${event.id}-${role.id}`}
+                      style={styles.inlineRoleIconCircle}
+                    >
+                      {showImg ? (
+                        <Image
+                          source={{ uri: role.imageUrl }}
+                          resizeMode="cover"
+                          onError={() =>
+                            setFailedRoleIds((prev) => ({
+                              ...prev,
+                              [role.id]: true,
+                            }))
+                          }
+                          style={styles.inlineRoleIconImg}
+                        />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.inlineRoleIconGlyph,
+                            { color: getFactionColor(role.faction) },
+                          ]}
+                        >
+                          {roleLabel.slice(0, 1)}
+                        </Text>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
+            {statusTags.length > 0 ? (
+              <View style={styles.statusTagsWrap}>
+                {statusTags.map((tag, idx) => (
+                  <View
+                    key={`${tag.label}-${idx}`}
+                    testID={`log-status-tag-${event.id}-${idx}`}
+                    style={[styles.statusTagChip, { backgroundColor: tag.bg }]}
+                  >
+                    <Text
+                      style={[styles.statusTagText, { color: tag.color }]}
+                    >
+                      {tag.label}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
 
-        <FormattedLinearLogText
-          text={event.text ?? ''}
-          players={players}
-          roles={roles}
-          isBlind={isBlind}
-        />
-      </Pressable>
+          <FormattedLinearLogText
+            text={event.text ?? ''}
+            players={players}
+            roles={roles}
+            isBlind={isBlind}
+            compact={compact}
+          />
+        </Pressable>
+
+        {validImages.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.thumbStrip,
+              compact ? styles.thumbStripCompact : null,
+            ]}
+          >
+            {validImages.map((img, idx) => {
+              const resolvedUri = resolveImageUri(img.dataUrl, serverBaseUrl);
+              if (!resolvedUri) return null;
+              return (
+                <Pressable
+                  key={`${img.id}-${idx}`}
+                  testID={`log-image-thumb-${event.id}-${idx}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`预览第 ${idx + 1} 张附图`}
+                  disabled={isAnyDragging}
+                  onPress={() => {
+                    if (isAnyDragging) return;
+                    triggerHaptic('selection');
+                    onPressImage?.(validImages, idx);
+                  }}
+                  style={({ pressed }) => [
+                    styles.logThumbBtn,
+                    compact ? styles.logThumbBtnCompact : null,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Image
+                    source={{ uri: resolvedUri }}
+                    resizeMode="cover"
+                    style={styles.logThumbImg}
+                  />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -496,11 +724,15 @@ export function LogDragList({
   roles,
   isBlind,
   latestPhaseId,
+  serverBaseUrl,
   onPressEvent,
+  onPressImage,
   onBackfillPhase,
   onReorderEvent,
   onDragStateChange,
 }: LogDragListProps) {
+  const settings = useMobileSettings(mobileSettingsStore);
+  const isCompact = settings.logDensity === 'compact';
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
   const activeDragRef = useRef<ActiveDragState | null>(null);
 
@@ -646,6 +878,7 @@ export function LogDragList({
               }}
               style={[
                 styles.phaseHeader,
+                isCompact ? styles.phaseHeaderCompact : null,
                 isDropTargetPhase ? styles.phaseHeaderDropActive : null,
               ]}
             >
@@ -738,11 +971,16 @@ export function LogDragList({
                     players={players}
                     roles={roles}
                     isBlind={isBlind}
+                    compact={isCompact}
+                    showInlineRoleIcons={settings.showInlineRoleIcons}
+                    showPlayerStatusTags={settings.showPlayerStatusTags}
+                    serverBaseUrl={serverBaseUrl}
                     onDragStart={handleDragStart}
                     onDragMove={handleDragMove}
                     onDragEnd={handleDragEnd}
                     onMeasure={handleMeasureEvent}
                     onPressEvent={onPressEvent}
+                    onPressImage={onPressImage}
                   />
                 );
               })
@@ -785,6 +1023,10 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderBottomWidth: 1,
     borderColor: COLORS.hairline,
+  },
+  phaseHeaderCompact: {
+    minHeight: 28,
+    paddingVertical: 2,
   },
   phaseHeaderDropActive: {
     backgroundColor: COLORS.kleinTint,
@@ -880,22 +1122,73 @@ const styles = StyleSheet.create({
     borderRightColor: COLORS.hairline,
     backgroundColor: 'transparent',
   },
+  dragHandleCompact: {
+    minHeight: 34,
+  },
   dragHandleActive: {
     backgroundColor: COLORS.kleinTint,
     borderRightColor: COLORS.kleinHairline,
   },
-  logBodyPressable: {
+  logContentCol: {
     flex: 1,
     minWidth: 0,
+  },
+  logBodyPressable: {
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
     gap: 4,
     justifyContent: 'center',
   },
+  logBodyPressableCompact: {
+    paddingVertical: 5,
+    gap: 2,
+  },
   logMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: SPACING.sm,
+  },
+  inlineRoleIconsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  inlineRoleIconCircle: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  inlineRoleIconImg: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  inlineRoleIconGlyph: {
+    fontFamily: FONTS.display,
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  statusTagsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statusTagChip: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: RADII.xs,
+  },
+  statusTagText: {
+    fontFamily: FONTS.body,
+    fontSize: 10,
+    fontWeight: '600',
   },
   logSeq: {
     fontFamily: FONTS.mono,
@@ -916,8 +1209,39 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.ink,
   },
+  logBodyTextCompact: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
   logTokenBold: {
     fontWeight: '600',
+  },
+  thumbStrip: {
+    paddingHorizontal: SPACING.md,
+    paddingBottom: SPACING.sm,
+    gap: SPACING.sm,
+    alignItems: 'center',
+  },
+  thumbStripCompact: {
+    paddingBottom: 6,
+    gap: SPACING.xs,
+  },
+  logThumbBtn: {
+    width: 60,
+    height: 60,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.canvas,
+    overflow: 'hidden',
+  },
+  logThumbBtnCompact: {
+    width: 46,
+    height: 46,
+  },
+  logThumbImg: {
+    width: '100%',
+    height: '100%',
   },
   dropIndicator: {
     position: 'absolute',

@@ -13,6 +13,9 @@ import {
   DEFAULT_MOBILE_SETTINGS,
   MOBILE_SETTINGS_PREF_KEY,
   createMobileSettingsStore,
+  formatDefaultPlayerName,
+  mapCloudAppSettingsToMobilePatch,
+  mapMobileSettingsToCloudAppSettings,
 } from './mobileSettingsStore';
 
 const selectionAsyncMock = vi.fn(async () => {});
@@ -95,6 +98,7 @@ describe('mobileSettingsStore & default-OFF haptics gating', () => {
 
     const persisted = await db1.getPreference(MOBILE_SETTINGS_PREF_KEY);
     expect(persisted).toEqual({
+      ...DEFAULT_MOBILE_SETTINGS,
       hapticsEnabled: true,
       preloadStatsInBackground: false,
       defaultPeriodEnding: false,
@@ -112,6 +116,7 @@ describe('mobileSettingsStore & default-OFF haptics gating', () => {
 
     const hydrated = await store2.initialize();
     expect(hydrated).toEqual({
+      ...DEFAULT_MOBILE_SETTINGS,
       hapticsEnabled: true,
       preloadStatsInBackground: false,
       defaultPeriodEnding: false,
@@ -130,17 +135,113 @@ describe('mobileSettingsStore & default-OFF haptics gating', () => {
       defaultPeriodEnding: false,
       introAnimationMode: 'invalid-mode',
       autoSyncEnabled: null,
+      defaultSeatCount: 99,
+      logDensity: 'unknown',
+      exportTheme: 'invalid',
+      watermarkMode: 'weird',
     });
 
     const store = createMobileSettingsStore({ database: db });
     const hydrated = await store.initialize();
     expect(hydrated).toEqual({
+      ...DEFAULT_MOBILE_SETTINGS,
       hapticsEnabled: false,
       preloadStatsInBackground: true,
       defaultPeriodEnding: false,
       introAnimationMode: 'auto',
       autoSyncEnabled: true,
       initialized: true,
+    });
+  });
+
+  it('persists expanded Web-aligned setup, recording, and export preferences', async () => {
+    const sharedStorage = createMemoryStorage();
+    const store1 = createMobileSettingsStore({
+      database: createWebMobileDatabase(sharedStorage),
+      syncGlobalHaptics: false,
+    });
+    await store1.initialize();
+
+    await store1.update({
+      defaultSeatCount: 15,
+      initialPhaseMode: 'night-1',
+      defaultPlayerNameTemplate: 'seat-suffix',
+      logDensity: 'compact',
+      showInlineRoleIcons: false,
+      showPlayerStatusTags: false,
+      exportTheme: 'obsidian',
+      storytellerName: '  阿林说书人  ',
+      watermarkMode: 'custom',
+      watermarkText: '  钟楼周六团  ',
+      showDemonBluffs: false,
+      showMatchAwards: false,
+    });
+
+    const store2 = createMobileSettingsStore({
+      database: createWebMobileDatabase(sharedStorage),
+      syncGlobalHaptics: false,
+    });
+    const hydrated = await store2.initialize();
+    expect(hydrated).toMatchObject({
+      defaultSeatCount: 15,
+      initialPhaseMode: 'night-1',
+      defaultPlayerNameTemplate: 'seat-suffix',
+      logDensity: 'compact',
+      showInlineRoleIcons: false,
+      showPlayerStatusTags: false,
+      exportTheme: 'obsidian',
+      storytellerName: '阿林说书人',
+      watermarkMode: 'custom',
+      watermarkText: '钟楼周六团',
+      showDemonBluffs: false,
+      showMatchAwards: false,
+      initialized: true,
+    });
+
+    expect(formatDefaultPlayerName(3, 'player-prefix')).toBe('玩家3');
+    expect(formatDefaultPlayerName(3, 'seat-suffix')).toBe('3号玩家');
+  });
+
+  it('maps Web BackupAppSettings and ignores unknown keys cleanly', () => {
+    const mapped = mapCloudAppSettingsToMobilePatch({
+      defaultSeatCount: 10,
+      initialPhaseMode: 'setup-and-night1',
+      defaultPlayerNameTemplate: 'x-hao-player',
+      logDensity: 'compact',
+      showInlineRoleIcons: false,
+      showPlayerStatusTags: true,
+      exportTheme: 'classic',
+      storytellerName: '云端说书人',
+      watermarkMode: 'footer',
+      watermarkText: '测试水印',
+      showDemonBluffs: false,
+      unknownFutureKey: { nested: true },
+      shortcuts: { next: 'Space' },
+    });
+    expect(mapped).toEqual({
+      defaultSeatCount: 10,
+      initialPhaseMode: 'night-1',
+      defaultPlayerNameTemplate: 'seat-suffix',
+      logDensity: 'compact',
+      showInlineRoleIcons: false,
+      showPlayerStatusTags: true,
+      exportTheme: 'obsidian',
+      storytellerName: '云端说书人',
+      watermarkMode: 'custom',
+      watermarkText: '测试水印',
+      showDemonBluffs: false,
+    });
+
+    const cloudPatch = mapMobileSettingsToCloudAppSettings({
+      hapticsEnabled: true,
+      defaultSeatCount: 8,
+      logDensity: 'compact',
+      exportTheme: 'constructivist',
+    });
+    expect(cloudPatch).toEqual({
+      defaultSeatCount: 8,
+      logDensity: 'compact',
+      exportTheme: 'constructivist',
     });
   });
 

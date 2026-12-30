@@ -1,23 +1,32 @@
 import type {
   AuthUser,
+  ProfileVisibility,
   RegistrationMode,
   SiteMaintenanceState,
   UserGroupBadge,
 } from '@/lib/accountContent';
 import type {
+  MyMatchVisibilityItem,
   PublicAuthorSummary,
   PublicMatchWinnerFilter,
   PublicMatchesFeedResponse,
   PublicPlazaTeaserResponse,
   PublicShareMeta,
   PublicStorytellersFeedResponse,
+  ShareRecordSummary,
   ShareViewResponse,
+  SocialItemKind,
+  SocialItemVisibility,
+  StorytellerDirectoryItem,
 } from '@/lib/socialContent';
 import type {
   CloudMatchEnvelope,
+  CloudPreferencesPayload,
   CloudScriptEnvelope,
+  CloudTrashItem,
   CloudUsageSummary,
   SyncBootstrapResponse,
+  SyncTrashKind,
 } from '@/lib/syncContent';
 import type { Match, SavedCustomScript } from '../core/sharedEngine';
 
@@ -86,6 +95,168 @@ export interface RegisterAccountResponse {
 
 export interface LogoutAccountResponse {
   authenticated: false;
+}
+
+export interface UpdateAuthProfileInput {
+  displayName?: string;
+  folioTitle?: string;
+  bio?: string;
+  email?: string | null;
+  profileVisibility?: ProfileVisibility;
+  showStatsOnProfile?: boolean;
+}
+
+export interface UpdateAuthProfileResponse {
+  user: AuthUser;
+}
+
+export interface ChangeAuthPasswordInput {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface RegenerateRecoveryCodesResponse {
+  recoveryCodes: string[];
+}
+
+export type MediaAssetKind = 'avatar' | 'event_image';
+export type MediaAssetStatus = 'pending' | 'confirmed' | 'deleted';
+
+export interface MediaAssetRecord {
+  id: string;
+  userId: string;
+  cosKey: string;
+  kind: MediaAssetKind;
+  mimeType: string;
+  byteSize: number;
+  status: MediaAssetStatus;
+  createdAt: string;
+  confirmedAt: string | null;
+  deletedAt: string | null;
+}
+
+export interface PresignMediaUploadInput {
+  kind: MediaAssetKind;
+  contentType: string;
+  byteSize: number;
+}
+
+export interface PresignMediaUploadResponse {
+  assetId: string;
+  cosKey: string;
+  putUrl: string;
+  publicUrl: string | null;
+  contentType: string;
+  expiresSec: number;
+}
+
+export interface ConfirmMediaUploadResponse {
+  asset: MediaAssetRecord;
+  publicUrl: string | null;
+  usedMediaBytes: number;
+  quotaMediaBytes: number;
+  avatarUrl: string | null;
+}
+
+export interface DeleteUserAvatarResponse {
+  ok: true;
+  avatarUrl: null;
+  usedMediaBytes: number;
+  quotaMediaBytes: number;
+}
+
+export interface UploadMediaViaPresignInput {
+  kind: MediaAssetKind;
+  contentType: string;
+  data: Blob | Uint8Array | ArrayBuffer;
+  byteSize?: number;
+}
+
+export interface UpsertSyncPreferencesResponse {
+  ok: true;
+  version: number;
+  serverUpdatedAt: string;
+  deduped: boolean;
+}
+
+export interface FetchCloudTrashResponse {
+  items: CloudTrashItem[];
+  usage: CloudUsageSummary;
+}
+
+export interface RestoreCloudTrashItemResponse {
+  ok: true;
+  kind: SyncTrashKind;
+  clientId: string;
+  version: number;
+  serverUpdatedAt: string;
+  item: Match | SavedCustomScript;
+  usage: CloudUsageSummary;
+}
+
+export interface PurgeCloudTrashItemResponse {
+  ok: true;
+  usage: CloudUsageSummary;
+}
+
+export interface EmptyCloudTrashResponse {
+  ok: true;
+  deletedMatches: number;
+  deletedScripts: number;
+  usage: CloudUsageSummary;
+}
+
+export interface MyMatchesVisibilityResponse {
+  items: MyMatchVisibilityItem[];
+}
+
+export interface UpdateItemVisibilityResponse {
+  ok: true;
+  kind: SocialItemKind;
+  clientId: string;
+  visibility: SocialItemVisibility;
+}
+
+export interface ListShareLinksFilter {
+  kind?: SocialItemKind;
+  clientId?: string;
+}
+
+export interface ListShareLinksResponse {
+  items: ShareRecordSummary[];
+}
+
+export interface CreateShareLinkInput {
+  kind: SocialItemKind;
+  clientId: string;
+  title?: string | null;
+  passcode?: string | null;
+  defaultBlind?: boolean;
+  allowImport?: boolean;
+  expiresInDays?: number | null;
+  match?: Match | null;
+  script?: SavedCustomScript | null;
+}
+
+export interface UpdateShareLinkInput {
+  passcode?: string | null;
+  defaultBlind?: boolean;
+  allowImport?: boolean;
+  revoked?: boolean;
+}
+
+export interface ShareLinkMutationResponse {
+  share: ShareRecordSummary;
+}
+
+export interface BookmarksListResponse {
+  items: StorytellerDirectoryItem[];
+}
+
+export interface BookmarkMutationResponse {
+  ok: true;
+  handle: string;
+  isBookmarked: boolean;
 }
 
 export interface UpsertCloudMatchResponse {
@@ -357,6 +528,7 @@ export interface MobileSyncConflictParams {
   deletedAt: string | null;
   serverMatch?: Match;
   serverScript?: SavedCustomScript;
+  serverPreferences?: CloudPreferencesPayload;
 }
 
 export class MobileSyncConflictError extends MobileApiError {
@@ -365,6 +537,7 @@ export class MobileSyncConflictError extends MobileApiError {
   deletedAt: string | null;
   serverMatch?: Match;
   serverScript?: SavedCustomScript;
+  serverPreferences?: CloudPreferencesPayload;
 
   constructor(params: MobileSyncConflictParams) {
     super(409, params.message || '云端版本冲突', 'VERSION_CONFLICT');
@@ -374,6 +547,7 @@ export class MobileSyncConflictError extends MobileApiError {
     this.deletedAt = params.deletedAt;
     this.serverMatch = params.serverMatch;
     this.serverScript = params.serverScript;
+    this.serverPreferences = params.serverPreferences;
   }
 }
 
@@ -644,6 +818,7 @@ async function mobileRequest<T>(params: InternalRequestParams): Promise<T> {
       deletedAt?: string | null;
       serverMatch?: Match;
       serverScript?: SavedCustomScript;
+      serverPreferences?: CloudPreferencesPayload;
     };
     throw new MobileSyncConflictError({
       message: obj.error || '云端版本冲突',
@@ -653,6 +828,7 @@ async function mobileRequest<T>(params: InternalRequestParams): Promise<T> {
       deletedAt: obj.deletedAt ?? null,
       serverMatch: obj.serverMatch,
       serverScript: obj.serverScript,
+      serverPreferences: obj.serverPreferences,
     });
   }
 
@@ -900,6 +1076,219 @@ export function logoutAccount(
   });
 }
 
+export function updateAuthProfile(
+  baseUrl: string,
+  token: string,
+  patch: UpdateAuthProfileInput,
+  options?: MobileApiRequestOptions,
+): Promise<UpdateAuthProfileResponse> {
+  return mobileRequest<UpdateAuthProfileResponse>({
+    baseUrl,
+    path: '/api/auth/me',
+    method: 'PATCH',
+    token,
+    body: patch,
+    options,
+  });
+}
+
+export function changeAuthPassword(
+  baseUrl: string,
+  token: string,
+  input: ChangeAuthPasswordInput,
+  options?: MobileApiRequestOptions,
+): Promise<{ ok: true }> {
+  return mobileRequest<{ ok: true }>({
+    baseUrl,
+    path: '/api/auth/change-password',
+    method: 'POST',
+    token,
+    body: {
+      currentPassword: input.currentPassword,
+      newPassword: input.newPassword,
+    },
+    options,
+  });
+}
+
+export function regenerateRecoveryCodes(
+  baseUrl: string,
+  token: string,
+  currentPassword: string,
+  options?: MobileApiRequestOptions,
+): Promise<RegenerateRecoveryCodesResponse> {
+  return mobileRequest<RegenerateRecoveryCodesResponse>({
+    baseUrl,
+    path: '/api/auth/regenerate-recovery-codes',
+    method: 'POST',
+    token,
+    body: { currentPassword },
+    options,
+  });
+}
+
+// ---------- Media Upload (Tencent COS Presign) ----------
+
+export function presignMediaUpload(
+  baseUrl: string,
+  token: string,
+  input: PresignMediaUploadInput,
+  options?: MobileApiRequestOptions,
+): Promise<PresignMediaUploadResponse> {
+  return mobileRequest<PresignMediaUploadResponse>({
+    baseUrl,
+    path: '/api/media/presign',
+    method: 'POST',
+    token,
+    body: {
+      kind: input.kind,
+      contentType: input.contentType,
+      byteSize: Math.floor(input.byteSize),
+    },
+    options,
+  });
+}
+
+export function confirmMediaUpload(
+  baseUrl: string,
+  token: string,
+  assetId: string,
+  options?: MobileApiRequestOptions,
+): Promise<ConfirmMediaUploadResponse> {
+  return mobileRequest<ConfirmMediaUploadResponse>({
+    baseUrl,
+    path: `/api/media/${encodeURIComponent(assetId.trim())}/confirm`,
+    method: 'POST',
+    token,
+    options,
+  });
+}
+
+export function deleteUserAvatar(
+  baseUrl: string,
+  token: string,
+  options?: MobileApiRequestOptions,
+): Promise<DeleteUserAvatarResponse> {
+  return mobileRequest<DeleteUserAvatarResponse>({
+    baseUrl,
+    path: '/api/media/avatar',
+    method: 'DELETE',
+    token,
+    options,
+  });
+}
+
+function resolveBinaryByteSize(
+  data: Blob | Uint8Array | ArrayBuffer,
+  override?: number,
+): number {
+  if (
+    typeof override === 'number' &&
+    Number.isInteger(override) &&
+    override > 0
+  ) {
+    return override;
+  }
+  if (data instanceof Uint8Array) return data.byteLength;
+  if (data instanceof ArrayBuffer) return data.byteLength;
+  if (typeof Blob !== 'undefined' && data instanceof Blob) return data.size;
+  return 0;
+}
+
+export async function uploadMediaViaPresign(
+  baseUrl: string,
+  token: string,
+  input: UploadMediaViaPresignInput,
+  options?: MobileApiRequestOptions,
+): Promise<ConfirmMediaUploadResponse> {
+  const byteSize = resolveBinaryByteSize(input.data, input.byteSize);
+  const presigned = await presignMediaUpload(
+    baseUrl,
+    token,
+    {
+      kind: input.kind,
+      contentType: input.contentType,
+      byteSize,
+    },
+    options,
+  );
+
+  const fetchFn = options?.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchFn !== 'function') {
+    throw new Error('当前运行环境缺少 fetch 实现');
+  }
+
+  const timeoutMs =
+    options?.timeoutMs !== undefined && options.timeoutMs > 0
+      ? options.timeoutMs
+      : SYNC_REQUEST_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  const externalSignal = options?.signal;
+  const handleExternalAbort = () => {
+    try {
+      controller.abort();
+    } catch {
+      // Ignore abort errors on already-settled controllers.
+    }
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      handleExternalAbort();
+    } else {
+      externalSignal.addEventListener('abort', handleExternalAbort, {
+        once: true,
+      });
+    }
+  }
+
+  timerId = setTimeout(() => {
+    timedOut = true;
+    try {
+      controller.abort();
+    } catch {
+      // Ignore abort errors on already-settled controllers.
+    }
+  }, timeoutMs);
+
+  try {
+    const putRes = await fetchFn(presigned.putUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': presigned.contentType || input.contentType,
+      },
+      body: input.data as unknown as BodyInit,
+      signal: controller.signal,
+    });
+    if (!putRes.ok) {
+      throw new MobileApiError(
+        putRes.status,
+        `上传图片到云端存储失败（HTTP ${putRes.status}）`,
+      );
+    }
+  } catch (err) {
+    if (timedOut && !externalSignal?.aborted) {
+      throw new MobileApiError(
+        408,
+        '图片上传超时，请检查网络后重试',
+        'REQUEST_TIMEOUT',
+      );
+    }
+    throw err;
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', handleExternalAbort);
+    }
+  }
+
+  return confirmMediaUpload(baseUrl, token, presigned.assetId, options);
+}
+
 // ---------- Cloud Sync ----------
 
 export async function fetchSyncBootstrap(
@@ -1017,6 +1406,91 @@ export function deleteCloudScript(
   });
 }
 
+export function upsertSyncPreferences(
+  baseUrl: string,
+  token: string,
+  preferences: CloudPreferencesPayload,
+  baseVersion: number | null = null,
+  force = false,
+  options?: MobileApiRequestOptions,
+): Promise<UpsertSyncPreferencesResponse> {
+  return mobileRequest<UpsertSyncPreferencesResponse>({
+    baseUrl,
+    path: '/api/sync/preferences',
+    method: 'PUT',
+    token,
+    body: {
+      preferences,
+      baseVersion,
+      force,
+    },
+    options: {
+      ...options,
+      timeoutMs: options?.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
+    },
+  });
+}
+
+export function fetchCloudTrash(
+  baseUrl: string,
+  token: string,
+  options?: MobileApiRequestOptions,
+): Promise<FetchCloudTrashResponse> {
+  return mobileRequest<FetchCloudTrashResponse>({
+    baseUrl,
+    path: '/api/sync/trash',
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function restoreCloudTrashItem(
+  baseUrl: string,
+  token: string,
+  kind: SyncTrashKind,
+  clientId: string,
+  options?: MobileApiRequestOptions,
+): Promise<RestoreCloudTrashItemResponse> {
+  return mobileRequest<RestoreCloudTrashItemResponse>({
+    baseUrl,
+    path: `/api/sync/trash/${encodeURIComponent(kind)}/${encodeURIComponent(clientId)}/restore`,
+    method: 'POST',
+    token,
+    options,
+  });
+}
+
+export function purgeCloudTrashItem(
+  baseUrl: string,
+  token: string,
+  kind: SyncTrashKind,
+  clientId: string,
+  options?: MobileApiRequestOptions,
+): Promise<PurgeCloudTrashItemResponse> {
+  return mobileRequest<PurgeCloudTrashItemResponse>({
+    baseUrl,
+    path: `/api/sync/trash/${encodeURIComponent(kind)}/${encodeURIComponent(clientId)}`,
+    method: 'DELETE',
+    token,
+    options,
+  });
+}
+
+export function emptyCloudTrash(
+  baseUrl: string,
+  token: string,
+  options?: MobileApiRequestOptions,
+): Promise<EmptyCloudTrashResponse> {
+  return mobileRequest<EmptyCloudTrashResponse>({
+    baseUrl,
+    path: '/api/sync/trash',
+    method: 'DELETE',
+    token,
+    options,
+  });
+}
+
 // ---------- Public Plaza & Profiles ----------
 
 export function fetchPublicTeaser(
@@ -1111,7 +1585,157 @@ export function fetchPublicProfileMatch(
   });
 }
 
+export function fetchMyMatchesVisibility(
+  baseUrl: string,
+  token: string,
+  options?: MobileApiRequestOptions,
+): Promise<MyMatchesVisibilityResponse> {
+  return mobileRequest<MyMatchesVisibilityResponse>({
+    baseUrl,
+    path: '/api/social/my-matches',
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function updateItemVisibility(
+  baseUrl: string,
+  token: string,
+  kind: SocialItemKind,
+  clientId: string,
+  visibility: SocialItemVisibility,
+  options?: MobileApiRequestOptions,
+): Promise<UpdateItemVisibilityResponse> {
+  return mobileRequest<UpdateItemVisibilityResponse>({
+    baseUrl,
+    path: `/api/social/visibility/${encodeURIComponent(kind)}/${encodeURIComponent(clientId)}`,
+    method: 'PATCH',
+    token,
+    body: { visibility },
+    options,
+  });
+}
+
+export function listBookmarks(
+  baseUrl: string,
+  token: string,
+  options?: MobileApiRequestOptions,
+): Promise<BookmarksListResponse> {
+  return mobileRequest<BookmarksListResponse>({
+    baseUrl,
+    path: '/api/bookmarks',
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function addBookmark(
+  baseUrl: string,
+  token: string,
+  handle: string,
+  options?: MobileApiRequestOptions,
+): Promise<BookmarkMutationResponse> {
+  const normalizedHandle = handle.trim().replace(/^@+/, '').toLowerCase();
+  return mobileRequest<BookmarkMutationResponse>({
+    baseUrl,
+    path: `/api/bookmarks/${encodeURIComponent(normalizedHandle)}`,
+    method: 'POST',
+    token,
+    options,
+  });
+}
+
+export function removeBookmark(
+  baseUrl: string,
+  token: string,
+  handle: string,
+  options?: MobileApiRequestOptions,
+): Promise<BookmarkMutationResponse> {
+  const normalizedHandle = handle.trim().replace(/^@+/, '').toLowerCase();
+  return mobileRequest<BookmarkMutationResponse>({
+    baseUrl,
+    path: `/api/bookmarks/${encodeURIComponent(normalizedHandle)}`,
+    method: 'DELETE',
+    token,
+    options,
+  });
+}
+
 // ---------- Shared Links ----------
+
+export function listShareLinks(
+  baseUrl: string,
+  token: string,
+  filter?: ListShareLinksFilter,
+  options?: MobileApiRequestOptions,
+): Promise<ListShareLinksResponse> {
+  const entries: Array<readonly [string, string]> = [];
+  if (filter?.kind) entries.push(['kind', filter.kind]);
+  if (filter?.clientId?.trim()) entries.push(['clientId', filter.clientId.trim()]);
+  const query = buildQueryString(entries);
+  return mobileRequest<ListShareLinksResponse>({
+    baseUrl,
+    path: `/api/shares${query ? `?${query}` : ''}`,
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function createShareLink(
+  baseUrl: string,
+  token: string,
+  input: CreateShareLinkInput,
+  options?: MobileApiRequestOptions,
+): Promise<ShareLinkMutationResponse> {
+  return mobileRequest<ShareLinkMutationResponse>({
+    baseUrl,
+    path: '/api/shares',
+    method: 'POST',
+    token,
+    body: input,
+    options: {
+      ...options,
+      timeoutMs: options?.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
+    },
+  });
+}
+
+export function updateShareLink(
+  baseUrl: string,
+  token: string,
+  slug: string,
+  patch: UpdateShareLinkInput,
+  options?: MobileApiRequestOptions,
+): Promise<ShareLinkMutationResponse> {
+  const cleanSlug = slug.trim();
+  return mobileRequest<ShareLinkMutationResponse>({
+    baseUrl,
+    path: `/api/shares/${encodeURIComponent(cleanSlug)}`,
+    method: 'PATCH',
+    token,
+    body: patch,
+    options,
+  });
+}
+
+export function deleteShareLink(
+  baseUrl: string,
+  token: string,
+  slug: string,
+  options?: MobileApiRequestOptions,
+): Promise<{ ok: true }> {
+  const cleanSlug = slug.trim();
+  return mobileRequest<{ ok: true }>({
+    baseUrl,
+    path: `/api/shares/${encodeURIComponent(cleanSlug)}`,
+    method: 'DELETE',
+    token,
+    options,
+  });
+}
 
 export function fetchSharedLink(
   baseUrl: string,
@@ -1210,6 +1834,22 @@ export function fetchMyStatsContribution(
   });
 }
 
+export function updateGlobalStatsPreferences(
+  baseUrl: string,
+  token: string,
+  statsOptIn: boolean,
+  options?: MobileApiRequestOptions,
+): Promise<MyStatsContributionResponse> {
+  return mobileRequest<MyStatsContributionResponse>({
+    baseUrl,
+    path: '/api/stats/global/preferences',
+    method: 'PATCH',
+    token,
+    body: { statsOptIn },
+    options,
+  });
+}
+
 // ---------- Native App Updates ----------
 
 export interface FetchLatestAppReleaseOptions extends MobileApiRequestOptions {
@@ -1273,14 +1913,23 @@ export function fetchPublicAnnouncements(
 export type {
   AuthUser,
   CloudMatchEnvelope,
+  CloudPreferencesPayload,
   CloudScriptEnvelope,
+  CloudTrashItem,
   CloudUsageSummary,
+  MyMatchVisibilityItem,
+  ProfileVisibility,
   PublicAuthorSummary,
   PublicMatchWinnerFilter,
   PublicMatchesFeedResponse,
   PublicPlazaTeaserResponse,
   PublicShareMeta,
   PublicStorytellersFeedResponse,
+  ShareRecordSummary,
   ShareViewResponse,
+  SocialItemKind,
+  SocialItemVisibility,
+  StorytellerDirectoryItem,
   SyncBootstrapResponse,
+  SyncTrashKind,
 };

@@ -1,7 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   MobileApiError,
+  addBookmark,
+  changeAuthPassword,
+  createShareLink,
+  deleteShareLink,
+  deleteUserAvatar,
+  emptyCloudTrash,
+  fetchCloudTrash,
+  fetchMyMatchesVisibility,
   fetchSyncBootstrap,
+  listBookmarks,
+  listShareLinks,
+  purgeCloudTrashItem,
+  regenerateRecoveryCodes,
+  removeBookmark,
+  restoreCloudTrashItem,
+  updateAuthProfile,
+  updateGlobalStatsPreferences,
+  updateItemVisibility,
+  updateShareLink,
   type AuthUser,
   type GlobalStatsResponse,
 } from '../api/mobileApiClient';
@@ -28,15 +46,27 @@ import {
   DEFAULT_MOBILE_SETTINGS,
   MOBILE_SETTINGS_PREF_KEY,
   createMobileSettingsStore,
+  formatDefaultPlayerName,
+  mapCloudAppSettingsToMobilePatch,
 } from '../storage/mobileSettingsStore';
+import {
+  base64ToUint8Array,
+  resolveImageUri,
+  uploadOrInlineEventImage,
+  uploadUserAvatar,
+  type EventImageAttachment,
+  type PickedImage,
+} from './mobileImagePicker';
 import { aggregateLocalMatchStatsAsync } from './mobileLocalStats';
 import {
+  appendEvent,
   assignRole,
   computeMatchStats,
   createEmptyMatch,
   createSampleMatch,
   officialRoleLibrary,
   setMatchOutcome,
+  updateEvent,
   type Match,
   type SavedCustomScript,
 } from './sharedEngine';
@@ -1291,6 +1321,7 @@ describe('realUserChaos (beta.9): mobileSettingsStore defaults, persistence & ha
 
     const persisted = await db.getPreference(MOBILE_SETTINGS_PREF_KEY);
     expect(persisted).toEqual({
+      ...DEFAULT_MOBILE_SETTINGS,
       hapticsEnabled: true,
       preloadStatsInBackground: false,
       defaultPeriodEnding: false,
@@ -1434,5 +1465,543 @@ describe('realUserChaos (beta.9): statsPreloadCache background prewarm deduplica
     clearAllStatsCaches();
     expect(peekGlobalStats(globalCacheKey, nowMs)).toBeNull();
     expect(peekLocalStats(localCacheKey)).toBeUndefined();
+  });
+});
+
+describe('realUserChaos (beta.10): expanded mobileSettingsStore & cloud preference hydration', () => {
+  it('exposes Web-aligned defaults, hydrates cloud appSettings safely, and pushes preference patches', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    const settingsStore = createMobileSettingsStore({
+      database: db,
+      syncGlobalHaptics: false,
+    });
+    await settingsStore.initialize();
+
+    expect(settingsStore.getSnapshot()).toMatchObject({
+      defaultSeatCount: 12,
+      initialPhaseMode: 'setup-only',
+      defaultPlayerNameTemplate: 'player-prefix',
+      defaultPeriodEnding: true,
+      logDensity: 'comfortable',
+      showInlineRoleIcons: true,
+      showPlayerStatusTags: true,
+      exportTheme: 'constructivist',
+      storytellerName: '',
+      watermarkMode: 'default',
+      watermarkText: '',
+      showDemonBluffs: true,
+      showMatchAwards: true,
+    });
+    expect(formatDefaultPlayerName(3, 'player-prefix')).toBe('玩家3');
+    expect(formatDefaultPlayerName(3, 'seat-suffix')).toBe('3号玩家');
+
+    // Unknown cloud keys & legacy Web values map cleanly without crashing
+    const mapped = mapCloudAppSettingsToMobilePatch({
+      defaultSeatCount: 9, // snaps to nearest valid bucket (8 or 10)
+      initialPhaseMode: 'setup-and-night1',
+      defaultPlayerNameTemplate: 'x-hao-player',
+      logDensity: 'compact',
+      exportTheme: 'classic',
+      watermarkMode: 'footer',
+      watermarkText: '钟楼夜话',
+      unknownFutureFlag: { nested: [1, 2, 3] },
+    });
+    expect(mapped).toMatchObject({
+      initialPhaseMode: 'night-1',
+      defaultPlayerNameTemplate: 'seat-suffix',
+      logDensity: 'compact',
+      exportTheme: 'obsidian',
+      watermarkMode: 'custom',
+      watermarkText: '钟楼夜话',
+    });
+    expect([8, 10]).toContain(mapped.defaultSeatCount);
+
+    // Cloud bootstrap hydration into mobileSettingsStore + pushPreferences + updateCachedUser
+    const user = makeAuthUser({ id: 'u-prefs-10', handle: 'prefs_keeper' });
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_prefs_10');
+    await db.setPreference(CACHED_USER_PREF_KEY, user);
+
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    let pushedPrefBody: Record<string, unknown> | null = null;
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse(makeCapabilitiesPayload(user, true));
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: true,
+          cursor: '2026-12-30T08:00:00.000Z',
+          serverTime: '2026-12-30T08:00:00.000Z',
+          trashCount: 3,
+          usage: { ...EMPTY_USAGE, trashMatches: 3 },
+          matches: [],
+          scripts: [],
+          preferences: {
+            version: 2,
+            serverUpdatedAt: '2026-12-30T07:59:00.000Z',
+            preferences: {
+              appSettings: {
+                defaultSeatCount: 15,
+                logDensity: 'compact',
+                storytellerName: '云端说书人',
+                showDemonBluffs: false,
+                bogusKey: 'ignored',
+              },
+            },
+          },
+        });
+      }
+      if (url.includes('/api/sync/preferences') && method === 'PUT') {
+        pushedPrefBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse({
+          ok: true,
+          version: 3,
+          serverUpdatedAt: '2026-12-30T08:01:00.000Z',
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const authStore = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      settingsStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await authStore.initialize();
+    await authStore.syncNow(matchStore);
+
+    expect(authStore.getSnapshot().trashCount).toBe(3);
+    expect(settingsStore.getSnapshot()).toMatchObject({
+      defaultSeatCount: 15,
+      logDensity: 'compact',
+      storytellerName: '云端说书人',
+      showDemonBluffs: false,
+    });
+
+    const pushed = await authStore.pushPreferences({
+      defaultSeatCount: 10,
+      exportTheme: 'obsidian',
+    });
+    expect(pushed).toBe(true);
+    expect(pushedPrefBody).toMatchObject({
+      preferences: {
+        appSettings: expect.objectContaining({
+          defaultSeatCount: 10,
+          exportTheme: 'obsidian',
+        }),
+      },
+    });
+
+    const updatedUser = makeAuthUser({
+      ...user,
+      displayName: '已更新昵称',
+      avatarUrl: '/media/avatars/u-prefs-10.jpg',
+    });
+    await authStore.updateCachedUser(updatedUser);
+    expect(authStore.getSnapshot().user?.displayName).toBe('已更新昵称');
+    expect(authStore.getSnapshot().user?.avatarUrl).toBe('/media/avatars/u-prefs-10.jpg');
+    expect(await db.getPreference<AuthUser>(CACHED_USER_PREF_KEY)).toMatchObject({
+      displayName: '已更新昵称',
+    });
+
+    authStore.dispose();
+
+    // Guest pushPreferences safely no-ops
+    const guestDb = createWebMobileDatabase(createMemoryStorage());
+    const guestStore = createAuthSyncStore({
+      database: guestDb,
+      secureStore: createMemorySecureStore(),
+      matchStore: createMobileMatchStore({ adapter: guestDb, seedMatches: [] }),
+      settingsStore,
+      fetchImpl: vi.fn(),
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await guestStore.initialize();
+    expect(await guestStore.pushPreferences({ defaultSeatCount: 8 })).toBe(false);
+    guestStore.dispose();
+  });
+});
+
+describe('realUserChaos (beta.10): mobileImagePicker & uploadOrInlineEventImage fallback', () => {
+  const sampleBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const samplePicked: PickedImage = {
+    uri: `data:image/png;base64,${sampleBase64}`,
+    mimeType: 'image/png',
+    width: 640,
+    height: 480,
+    byteSize: 68,
+    base64: sampleBase64,
+    dataUrl: `data:image/png;base64,${sampleBase64}`,
+    fileName: 'grimoire-note.png',
+  };
+
+  it('uploads event image via COS presign -> PUT -> confirm when online & configured, and falls back to inline dataUrl offline', async () => {
+    expect(base64ToUint8Array(sampleBase64).byteLength).toBeGreaterThan(0);
+    expect(resolveImageUri('/media/a.jpg', 'https://botc-replayer.top/')).toBe(
+      'https://botc-replayer.top/media/a.jpg',
+    );
+    expect(resolveImageUri('data:image/png;base64,AAA', 'https://botc-replayer.top')).toBe(
+      'data:image/png;base64,AAA',
+    );
+
+    const calls: Array<{ url: string; method: string }> = [];
+    const presignFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      calls.push({ url, method });
+      if (url.includes('/api/media/presign')) {
+        return jsonResponse(
+          {
+            assetId: 'asset-event-1',
+            cosKey: 'users/u1/event/asset-event-1.png',
+            putUrl: 'https://cos.example.local/upload/asset-event-1',
+            publicUrl: 'https://cdn.example.local/users/u1/event/asset-event-1.png',
+            contentType: 'image/png',
+            expiresSec: 300,
+          },
+          201,
+        );
+      }
+      if (url.startsWith('https://cos.example.local/upload/')) {
+        return new Response('', { status: 200 });
+      }
+      if (url.includes('/api/media/asset-event-1/confirm')) {
+        return jsonResponse({
+          asset: {
+            id: 'asset-event-1',
+            kind: 'event_image',
+            cosKey: 'users/u1/event/asset-event-1.png',
+            contentType: 'image/png',
+            byteSize: 68,
+            status: 'confirmed',
+            createdAt: '2026-12-30T08:00:00.000Z',
+          },
+          publicUrl: 'https://cdn.example.local/users/u1/event/asset-event-1.png',
+          usedMediaBytes: 68,
+          quotaMediaBytes: 50_000_000,
+          avatarUrl: null,
+        });
+      }
+      return jsonResponse({ error: 'unexpected' }, 404);
+    });
+
+    const uploaded = await uploadOrInlineEventImage(
+      samplePicked,
+      {
+        authenticated: true,
+        sessionToken: 'tok_media_1',
+        serverBaseUrl: 'https://botc-replayer.top',
+        cosMediaConfigured: true,
+        fetchImpl: presignFetch,
+      },
+      '首夜板子留档',
+    );
+    expect(calls.map((c) => c.method)).toEqual(['POST', 'PUT', 'POST']);
+    expect(uploaded).toEqual({
+      id: 'asset-event-1',
+      dataUrl: 'https://cdn.example.local/users/u1/event/asset-event-1.png',
+      width: 640,
+      height: 480,
+      caption: '首夜板子留档',
+    });
+
+    // Offline network failure gracefully falls back to inline compressed dataUrl
+    const offlineFetch: typeof fetch = vi.fn(async () => {
+      throw new TypeError('Network request failed');
+    });
+    const inlined = await uploadOrInlineEventImage(
+      samplePicked,
+      {
+        authenticated: true,
+        sessionToken: 'tok_media_1',
+        serverBaseUrl: 'https://botc-replayer.top',
+        cosMediaConfigured: true,
+        fetchImpl: offlineFetch,
+      },
+      '离线留档',
+    );
+    expect(inlined.dataUrl).toBe(samplePicked.dataUrl);
+    expect(inlined.caption).toBe('离线留档');
+    expect(inlined.width).toBe(640);
+    expect(inlined.height).toBe(480);
+
+    // Avatar upload: guest rejected, authenticated presign succeeds
+    const guestAvatar = await uploadUserAvatar(samplePicked, {
+      authenticated: false,
+      sessionToken: null,
+      serverBaseUrl: 'https://botc-replayer.top',
+      fetchImpl: presignFetch,
+    });
+    expect(guestAvatar.ok).toBe(false);
+
+    const avatarFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/media/presign')) {
+        return jsonResponse(
+          {
+            assetId: 'asset-av-1',
+            cosKey: 'users/u1/avatar.png',
+            putUrl: 'https://cos.example.local/upload/avatar',
+            publicUrl: 'https://cdn.example.local/users/u1/avatar.png',
+            contentType: 'image/png',
+            expiresSec: 300,
+          },
+          201,
+        );
+      }
+      if (url.startsWith('https://cos.example.local/upload/')) {
+        return new Response('', { status: 200 });
+      }
+      return jsonResponse({
+        asset: { id: 'asset-av-1', kind: 'avatar', cosKey: 'users/u1/avatar.png', contentType: 'image/png', byteSize: 68, status: 'confirmed', createdAt: '2026-12-30T08:00:00.000Z' },
+        publicUrl: 'https://cdn.example.local/users/u1/avatar.png',
+        avatarUrl: 'https://cdn.example.local/users/u1/avatar.png',
+        usedMediaBytes: 68,
+        quotaMediaBytes: 50_000_000,
+      });
+    });
+    const uploadedAvatar = await uploadUserAvatar(samplePicked, {
+      authenticated: true,
+      sessionToken: 'tok_media_1',
+      serverBaseUrl: 'https://botc-replayer.top',
+      cosMediaConfigured: true,
+      fetchImpl: avatarFetch,
+    });
+    expect(uploadedAvatar.ok).toBe(true);
+    expect(uploadedAvatar.avatarUrl).toBe('https://cdn.example.local/users/u1/avatar.png');
+  });
+});
+
+describe('realUserChaos (beta.10): profile, avatar, trash, visibility, share & bookmark API contracts', () => {
+  it('dispatches exact HTTP methods, paths, and payloads across all new beta.10 API helpers', async () => {
+    const base = 'https://botc-replayer.top';
+    const tok = 'tok_beta10_api';
+    const requests: Array<{ method: string; path: string; body: unknown }> = [];
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const parsed = new URL(String(input));
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      requests.push({ method, path: `${parsed.pathname}${parsed.search}`, body });
+
+      if (parsed.pathname === '/api/auth/me' && method === 'PATCH') {
+        return jsonResponse({ user: makeAuthUser({ displayName: '新说书人' }) });
+      }
+      if (parsed.pathname === '/api/auth/change-password') {
+        return jsonResponse({ ok: true });
+      }
+      if (parsed.pathname === '/api/auth/regenerate-recovery-codes') {
+        return jsonResponse({ recoveryCodes: ['AAAA-1111', 'BBBB-2222'] });
+      }
+      if (parsed.pathname === '/api/stats/global/preferences') {
+        return jsonResponse({ statsOptIn: false, eligibleMatches: 12, excludedMatches: 0, totalCloudMatches: 12 });
+      }
+      if (parsed.pathname === '/api/media/avatar' && method === 'DELETE') {
+        return jsonResponse({ ok: true, avatarUrl: null, usedMediaBytes: 0, quotaMediaBytes: 50_000_000 });
+      }
+      if (parsed.pathname === '/api/sync/trash' && method === 'GET') {
+        return jsonResponse({
+          items: [
+            {
+              kind: 'matches',
+              clientId: 'trash-m-1',
+              title: '被删对局',
+              deletedAt: '2026-12-29T10:00:00.000Z',
+              expiresAt: '2027-01-28T10:00:00.000Z',
+              scriptName: '暗流涌动',
+              playerCount: 10,
+            },
+          ],
+          usage: { ...EMPTY_USAGE, trashMatches: 1 },
+        });
+      }
+      if (parsed.pathname.endsWith('/restore') && method === 'POST') {
+        return jsonResponse({ ok: true, version: 4, serverUpdatedAt: '2026-12-30T08:00:00.000Z', usage: EMPTY_USAGE });
+      }
+      if (parsed.pathname === '/api/sync/trash/matches/trash-m-2' && method === 'DELETE') {
+        return jsonResponse({ ok: true, usage: EMPTY_USAGE });
+      }
+      if (parsed.pathname === '/api/sync/trash' && method === 'DELETE') {
+        return jsonResponse({ ok: true, purgedMatches: 1, purgedScripts: 0, usage: EMPTY_USAGE });
+      }
+      if (parsed.pathname === '/api/social/my-matches') {
+        return jsonResponse({ items: [{ clientId: 'm-1', visibility: 'public', updatedAt: '2026-12-30T08:00:00.000Z' }] });
+      }
+      if (parsed.pathname === '/api/social/visibility/match/m-1' && method === 'PATCH') {
+        return jsonResponse({ ok: true, visibility: 'public', serverUpdatedAt: '2026-12-30T08:00:00.000Z' });
+      }
+      if (parsed.pathname === '/api/shares' && method === 'GET') {
+        return jsonResponse({ items: [] });
+      }
+      if (parsed.pathname === '/api/shares' && method === 'POST') {
+        return jsonResponse(
+          {
+            share: {
+              slug: 'share-abc123',
+              kind: 'match',
+              clientId: 'm-1',
+              title: '分享标题',
+              hasPasscode: true,
+              defaultBlind: false,
+              allowImport: true,
+              viewCount: 0,
+              expiresAt: null,
+              createdAt: '2026-12-30T08:00:00.000Z',
+              updatedAt: '2026-12-30T08:00:00.000Z',
+            },
+          },
+          201,
+        );
+      }
+      if (parsed.pathname === '/api/shares/share-abc123' && method === 'PATCH') {
+        return jsonResponse({
+          share: {
+            slug: 'share-abc123',
+            kind: 'match',
+            clientId: 'm-1',
+            title: '更新后标题',
+            hasPasscode: false,
+            defaultBlind: false,
+            allowImport: true,
+            viewCount: 0,
+            expiresAt: null,
+            createdAt: '2026-12-30T08:00:00.000Z',
+            updatedAt: '2026-12-30T08:01:00.000Z',
+          },
+        });
+      }
+      if (parsed.pathname === '/api/shares/share-abc123' && method === 'DELETE') {
+        return jsonResponse({ ok: true });
+      }
+      if (parsed.pathname === '/api/bookmarks' && method === 'GET') {
+        return jsonResponse({ items: [] });
+      }
+      if (parsed.pathname === '/api/bookmarks/st_astro' && method === 'POST') {
+        return jsonResponse({ ok: true, handle: 'st_astro', isBookmarked: true });
+      }
+      if (parsed.pathname === '/api/bookmarks/st_astro' && method === 'DELETE') {
+        return jsonResponse({ ok: true, handle: 'st_astro', isBookmarked: false });
+      }
+      return jsonResponse({ error: `Unhandled ${method} ${parsed.pathname}` }, 404);
+    });
+
+    const opts = { fetchImpl: mockFetch };
+    expect((await updateAuthProfile(base, tok, { displayName: '新说书人' }, opts)).user.displayName).toBe('新说书人');
+    expect((await changeAuthPassword(base, tok, { currentPassword: 'old', newPassword: 'newPassword123' }, opts)).ok).toBe(true);
+    expect((await regenerateRecoveryCodes(base, tok, 'newPassword123', opts)).recoveryCodes).toHaveLength(2);
+    expect((await updateGlobalStatsPreferences(base, tok, false, opts)).statsOptIn).toBe(false);
+    expect((await deleteUserAvatar(base, tok, opts)).avatarUrl).toBeNull();
+    expect((await fetchCloudTrash(base, tok, opts)).items).toHaveLength(1);
+    expect((await restoreCloudTrashItem(base, tok, 'matches', 'trash-m-1', opts)).ok).toBe(true);
+    expect((await purgeCloudTrashItem(base, tok, 'matches', 'trash-m-2', opts)).ok).toBe(true);
+    expect((await emptyCloudTrash(base, tok, opts)).ok).toBe(true);
+    expect((await fetchMyMatchesVisibility(base, tok, opts)).items[0]?.visibility).toBe('public');
+    expect((await updateItemVisibility(base, tok, 'match', 'm-1', 'public', opts)).visibility).toBe('public');
+    expect((await listShareLinks(base, tok, { kind: 'match', clientId: 'm-1' }, opts)).items).toEqual([]);
+    expect((await createShareLink(base, tok, { kind: 'match', clientId: 'm-1', passcode: '2026' }, opts)).share.slug).toBe('share-abc123');
+    expect((await updateShareLink(base, tok, 'share-abc123', { defaultBlind: true, passcode: null }, opts)).share.hasPasscode).toBe(false);
+    expect((await deleteShareLink(base, tok, 'share-abc123', opts)).ok).toBe(true);
+    expect((await listBookmarks(base, tok, opts)).items).toEqual([]);
+    expect((await addBookmark(base, tok, '@st_astro', opts)).isBookmarked).toBe(true);
+    expect((await removeBookmark(base, tok, '@st_astro', opts)).isBookmarked).toBe(false);
+
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'PATCH /api/auth/me',
+      'POST /api/auth/change-password',
+      'POST /api/auth/regenerate-recovery-codes',
+      'PATCH /api/stats/global/preferences',
+      'DELETE /api/media/avatar',
+      'GET /api/sync/trash',
+      'POST /api/sync/trash/matches/trash-m-1/restore',
+      'DELETE /api/sync/trash/matches/trash-m-2',
+      'DELETE /api/sync/trash',
+      'GET /api/social/my-matches',
+      'PATCH /api/social/visibility/match/m-1',
+      'GET /api/shares?kind=match&clientId=m-1',
+      'POST /api/shares',
+      'PATCH /api/shares/share-abc123',
+      'DELETE /api/shares/share-abc123',
+      'GET /api/bookmarks',
+      'POST /api/bookmarks/st_astro',
+      'DELETE /api/bookmarks/st_astro',
+    ]);
+  });
+});
+
+describe('realUserChaos (beta.10): event.images persistence & backup roundtrip', () => {
+  it('persists event.images through matchStore save/reload, updateEvent edits, and mobileBackup roundtrip', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const store = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await store.ensureSeeded();
+
+    const baseMatch = makeMatch({
+      id: 'match-images-roundtrip',
+      title: '插图持久化测试局',
+      updatedAt: '2026-12-30T08:00:00.000Z',
+    });
+    const phaseId = baseMatch.phases[0]!.id;
+    const img1: EventImageAttachment = {
+      id: 'ev-img-1',
+      dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==',
+      width: 800,
+      height: 600,
+      caption: '首夜魔典拍照',
+    };
+    const img2: EventImageAttachment = {
+      id: 'ev-img-2',
+      dataUrl: 'https://cdn.example.local/users/u1/event/ev-img-2.jpg',
+      width: 1024,
+      height: 768,
+      caption: '白昼投票记录',
+    };
+
+    const withImage = appendEvent(baseMatch, {
+      id: 'ev-img-roundtrip-1',
+      phaseId,
+      typeId: 'custom',
+      at: '2026-12-30T08:00:01.000Z',
+      payload: {},
+      text: '首夜插图备注',
+      images: [img1],
+    });
+    await store.saveMatch(withImage);
+
+    const reloaded1 = await store.getMatch(baseMatch.id);
+    expect(reloaded1?.events).toHaveLength(1);
+    expect(reloaded1?.events[0]?.images).toEqual([img1]);
+
+    // Update event to add a 2nd image and remove the 1st
+    const eventId = reloaded1!.events[0]!.id;
+    const updated = updateEvent(reloaded1!, eventId, {
+      text: '更新后的插图备注',
+      images: [img1, img2],
+    });
+    await store.saveMatch(updated);
+
+    const reloaded2 = await store.getMatch(baseMatch.id);
+    expect(reloaded2?.events[0]?.images).toEqual([img1, img2]);
+
+    // Roundtrip through mobileBackup JSON
+    const backupJson = await buildMobileBackupBundleAsync(
+      [reloaded2!],
+      [],
+      '2026-12-30T08:05:00.000Z',
+    );
+    const parsed = await parseMobileBackupBundleAsync(backupJson);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.matches[0]?.events[0]?.images).toEqual([img1, img2]);
   });
 });

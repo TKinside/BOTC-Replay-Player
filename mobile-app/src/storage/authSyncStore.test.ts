@@ -30,6 +30,7 @@ import {
   type StorageLike,
 } from './mobileDatabase.web';
 import { createMemorySecureStore } from './mobileSecureStore';
+import { createMobileSettingsStore } from './mobileSettingsStore';
 
 function createMemoryStorage(): StorageLike {
   const backing = new Map<string, string>();
@@ -2564,6 +2565,131 @@ describe('authSyncStore', () => {
     store.setAutoSyncEnabled(true);
     await store.syncOnReconnect();
     expect(bootstrapCalls).toBe(2);
+    store.dispose();
+  });
+
+  it('supports updateCachedUser, hydrates bootstrap preferences + trashCount, and safely pushes preferences', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_prefs_001');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+    const settingsStore = createMobileSettingsStore({
+      database: db,
+      syncGlobalHaptics: false,
+    });
+    await settingsStore.initialize();
+
+    const pushedBodies: unknown[] = [];
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: true,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: true,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser({ displayName: '旧昵称' }),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: true,
+          cursor: '2026-12-30T00:00:00.000Z',
+          serverTime: '2026-12-30T00:00:00.000Z',
+          trashCount: 3,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: {
+            version: 4,
+            serverUpdatedAt: '2026-12-30T00:00:00.000Z',
+            preferences: {
+              appSettings: {
+                defaultSeatCount: 15,
+                logDensity: 'compact',
+                storytellerName: '云端阿林',
+                exportTheme: 'classic',
+                unknownWebKey: 'keep-me',
+              },
+            },
+          },
+        });
+      }
+      if (url.endsWith('/api/sync/preferences') && init?.method === 'PUT') {
+        pushedBodies.push(JSON.parse(String(init.body)));
+        return jsonResponse({
+          ok: true,
+          version: 5,
+          serverUpdatedAt: '2026-12-30T00:01:00.000Z',
+          deduped: false,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      settingsStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+
+    // Guest before init -> pushPreferences safely no-ops
+    expect(await store.pushPreferences({ defaultSeatCount: 10 })).toBe(false);
+
+    await store.initialize();
+    await store.syncNow(matchStore);
+
+    // Bootstrap hydrated safe settings & surfaced trashCount
+    expect(store.getSnapshot().trashCount).toBe(3);
+    expect(settingsStore.getSnapshot()).toMatchObject({
+      defaultSeatCount: 15,
+      logDensity: 'compact',
+      storytellerName: '云端阿林',
+      exportTheme: 'obsidian',
+    });
+
+    // updateCachedUser emits immediately and persists to DB
+    const updatedUser = makeAuthUser({
+      displayName: '新昵称',
+      avatarUrl: 'https://cdn.example.com/avatar.jpg',
+    });
+    await store.updateCachedUser(updatedUser);
+    expect(store.getSnapshot().user?.displayName).toBe('新昵称');
+    expect(store.getSnapshot().user?.avatarUrl).toBe(
+      'https://cdn.example.com/avatar.jpg',
+    );
+    const cached = await db.getPreference<AuthUser>(CACHED_USER_PREF_KEY);
+    expect(cached?.displayName).toBe('新昵称');
+
+    // pushPreferences sends PUT /api/sync/preferences preserving unknownWebKey
+    const pushed = await store.pushPreferences({ defaultSeatCount: 10 });
+    expect(pushed).toBe(true);
+    expect(pushedBodies).toHaveLength(1);
+    const sent = pushedBodies[0] as {
+      baseVersion: number;
+      force: boolean;
+      preferences: { appSettings: Record<string, unknown> };
+    };
+    expect(sent.baseVersion).toBe(4);
+    expect(sent.force).toBe(true);
+    expect(sent.preferences.appSettings.defaultSeatCount).toBe(10);
+    expect(sent.preferences.appSettings.unknownWebKey).toBe('keep-me');
+
+    store.setTrashCount(1);
+    expect(store.getSnapshot().trashCount).toBe(1);
     store.dispose();
   });
 });

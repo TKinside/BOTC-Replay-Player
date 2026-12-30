@@ -25,10 +25,12 @@ import {
   EyeOff,
   KeyRound,
   LogOut,
+  Pencil,
   RefreshCw,
   RotateCcw,
   ScrollText,
   ShieldAlert,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react-native';
@@ -36,9 +38,12 @@ import type { GroupBadgeTone } from '@/lib/accountContent';
 import {
   DEFAULT_PRODUCTION_SERVER_BASE_URL,
   normalizeServerBaseUrl,
+  updateGlobalStatsPreferences,
   type MobileAppLatestResponse,
 } from '../api/mobileApiClient';
 import type { Match, SavedCustomScript } from '../core/sharedEngine';
+import { CloudTrashModal } from '../components/CloudTrashModal';
+import { ProfileEditModal } from '../components/ProfileEditModal';
 import {
   ClocktowerCrestIcon,
   GhostActionButton,
@@ -48,6 +53,7 @@ import {
   WaxSealButton,
   type GothicBadgeTone,
 } from '../components/TarotPrimitives';
+import { UserAvatar } from '../components/UserAvatar';
 import { triggerHaptic } from '../motion/haptics';
 import {
   authSyncStore,
@@ -68,6 +74,13 @@ import {
 import {
   useMobileSettings,
   type IntroAnimationMode,
+  type MobileDefaultSeatCount,
+  type MobileExportTheme,
+  type MobileInitialPhaseMode,
+  type MobileLogDensity,
+  type MobilePlayerNameTemplate,
+  type MobileSettings,
+  type MobileWatermarkMode,
 } from '../storage/mobileSettingsStore';
 import {
   COLORS,
@@ -253,6 +266,59 @@ const INTRO_MODE_OPTIONS: ReadonlyArray<{
   { value: 'off', label: '关闭' },
 ];
 
+const SEAT_COUNT_OPTIONS: ReadonlyArray<{
+  value: MobileDefaultSeatCount;
+  label: string;
+}> = [
+  { value: 8, label: '8 人' },
+  { value: 10, label: '10 人' },
+  { value: 12, label: '12 人' },
+  { value: 15, label: '15 人' },
+];
+
+const INITIAL_PHASE_OPTIONS: ReadonlyArray<{
+  value: MobileInitialPhaseMode;
+  label: string;
+}> = [
+  { value: 'setup-only', label: '仅准备阶段' },
+  { value: 'night-1', label: '含首夜' },
+];
+
+const PLAYER_NAME_TEMPLATE_OPTIONS: ReadonlyArray<{
+  value: MobilePlayerNameTemplate;
+  label: string;
+}> = [
+  { value: 'player-prefix', label: '玩家1' },
+  { value: 'seat-suffix', label: '1号玩家' },
+];
+
+const LOG_DENSITY_OPTIONS: ReadonlyArray<{
+  value: MobileLogDensity;
+  label: string;
+}> = [
+  { value: 'comfortable', label: '舒适' },
+  { value: 'compact', label: '紧凑' },
+];
+
+const EXPORT_THEME_OPTIONS: ReadonlyArray<{
+  value: MobileExportTheme;
+  label: string;
+}> = [
+  { value: 'constructivist', label: '构成白' },
+  { value: 'obsidian', label: '曜石暗' },
+];
+
+const WATERMARK_MODE_OPTIONS: ReadonlyArray<{
+  value: MobileWatermarkMode;
+  label: string;
+}> = [
+  { value: 'default', label: '默认' },
+  { value: 'custom', label: '自定义' },
+  { value: 'none', label: '无水印' },
+];
+
+type SettingsGroupKey = 'startup' | 'setup' | 'export' | 'privacy';
+
 interface SettingToggleRowProps {
   testID: string;
   title: string;
@@ -260,6 +326,7 @@ interface SettingToggleRowProps {
   value: boolean;
   onToggle: () => void;
   bordered?: boolean;
+  disabled?: boolean;
 }
 
 function SettingToggleRow({
@@ -269,18 +336,21 @@ function SettingToggleRow({
   value,
   onToggle,
   bordered = true,
+  disabled = false,
 }: SettingToggleRowProps) {
   return (
     <Pressable
       testID={testID}
       accessibilityRole="switch"
       accessibilityLabel={title}
-      accessibilityState={{ checked: value }}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
       onPress={onToggle}
       style={({ pressed }) => [
         styles.settingRow,
         bordered ? styles.actionRowBorder : null,
-        pressed ? styles.rowPressed : null,
+        disabled ? styles.settingRowDisabled : null,
+        pressed && !disabled ? styles.rowPressed : null,
       ]}
     >
       <View style={styles.settingRowMain}>
@@ -301,6 +371,51 @@ function SettingToggleRow({
         />
       </View>
     </Pressable>
+  );
+}
+
+interface SettingsGroupBlockProps {
+  testID: string;
+  title: string;
+  subtitle: string;
+  expanded: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}
+
+function SettingsGroupBlock({
+  testID,
+  title,
+  subtitle,
+  expanded,
+  onToggle,
+  children,
+}: SettingsGroupBlockProps) {
+  return (
+    <View testID={testID} style={styles.settingsGroupCard}>
+      <Pressable
+        testID={`${testID}-toggle`}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={onToggle}
+        style={({ pressed }) => [
+          styles.settingsGroupHeader,
+          expanded ? styles.actionRowBorder : null,
+          pressed ? styles.rowPressed : null,
+        ]}
+      >
+        <View style={styles.settingsGroupHeaderMain}>
+          <Text style={styles.settingsGroupTitle}>{title}</Text>
+          <Text style={styles.settingsGroupSubtitle}>{subtitle}</Text>
+        </View>
+        {expanded ? (
+          <ChevronUp size={16} strokeWidth={1.6} color={COLORS.inkMuted} />
+        ) : (
+          <ChevronDown size={16} strokeWidth={1.6} color={COLORS.inkMuted} />
+        )}
+      </Pressable>
+      {expanded ? <View>{children}</View> : null}
+    </View>
   );
 }
 
@@ -351,6 +466,34 @@ export function ProfileSettingsScreen({
   const [syncActionError, setSyncActionError] = useState<string | null>(null);
   const [pullRefreshing, setPullRefreshing] = useState<boolean>(false);
   const [loggingOut, setLoggingOut] = useState<boolean>(false);
+
+  // Profile edit & cloud trash modal state
+  const [profileEditVisible, setProfileEditVisible] = useState<boolean>(false);
+  const [cloudTrashVisible, setCloudTrashVisible] = useState<boolean>(false);
+
+  // Collapsible settings groups (all expanded by default for immediate discoverability)
+  const [expandedGroups, setExpandedGroups] = useState<
+    Record<SettingsGroupKey, boolean>
+  >({
+    startup: true,
+    setup: true,
+    export: true,
+    privacy: true,
+  });
+
+  // Export text drafts synchronized with settings store without cascading effect renders
+  const [storytellerNameDraft, setStorytellerNameDraft] = useState<
+    string | null
+  >(null);
+  const [watermarkTextDraft, setWatermarkTextDraft] = useState<string | null>(
+    null,
+  );
+  const [statsOptInBusy, setStatsOptInBusy] = useState<boolean>(false);
+  const [statsOptInError, setStatsOptInError] = useState<string | null>(null);
+
+  const displayedStorytellerName =
+    storytellerNameDraft ?? settings.storytellerName;
+  const displayedWatermarkText = watermarkTextDraft ?? settings.watermarkText;
 
   // Destructive confirmation dialog state
   const [pendingConfirm, setPendingConfirm] =
@@ -507,6 +650,16 @@ export function ProfileSettingsScreen({
     authSync.cancelSync();
   };
 
+  const updateSyncedSettings = (patch: Partial<MobileSettings>) => {
+    void settings.update(patch);
+    void authSync.pushPreferences(patch);
+  };
+
+  const toggleSettingsGroup = (key: SettingsGroupKey) => {
+    triggerHaptic('selection');
+    setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const handleToggleHaptics = () => {
     const next = !settings.hapticsEnabled;
     void settings.update({ hapticsEnabled: next });
@@ -531,7 +684,7 @@ export function ProfileSettingsScreen({
 
   const handleTogglePeriodEnding = () => {
     triggerHaptic('selection');
-    void settings.update({
+    updateSyncedSettings({
       defaultPeriodEnding: !settings.defaultPeriodEnding,
     });
   };
@@ -539,7 +692,44 @@ export function ProfileSettingsScreen({
   const handleSelectIntroMode = (mode: IntroAnimationMode) => {
     if (settings.introAnimationMode === mode) return;
     triggerHaptic('selection');
-    void settings.update({ introAnimationMode: mode });
+    updateSyncedSettings({ introAnimationMode: mode });
+  };
+
+  const handleToggleStatsOptIn = async () => {
+    if (
+      statsOptInBusy ||
+      !authSync.authenticated ||
+      !authSync.sessionToken ||
+      !authSync.user
+    ) {
+      return;
+    }
+    triggerHaptic('selection');
+    const next = !(authSync.user.statsOptIn ?? true);
+    setStatsOptInBusy(true);
+    setStatsOptInError(null);
+    try {
+      const res = await updateGlobalStatsPreferences(
+        authSync.serverBaseUrl,
+        authSync.sessionToken,
+        next,
+      );
+      if (!mountedRef.current) return;
+      await authSync.updateCachedUser({
+        ...authSync.user,
+        statsOptIn: res.statsOptIn,
+      });
+    } catch (err) {
+      if (!mountedRef.current) return;
+      triggerHaptic('warning');
+      setStatsOptInError(
+        err instanceof Error ? err.message : '更新统计隐私偏好失败',
+      );
+    } finally {
+      if (mountedRef.current) {
+        setStatsOptInBusy(false);
+      }
+    }
   };
 
   const handleRequestLogout = () => {
@@ -958,9 +1148,29 @@ export function ProfileSettingsScreen({
               <View pointerEvents="none" style={styles.datumBarKlein} />
               <View style={styles.blockInner}>
                 <View style={styles.identityRow}>
-                  <View style={styles.crestSeal}>
-                    <ClocktowerCrestIcon size={24} color={COLORS.ink} />
-                  </View>
+                  <Pressable
+                    testID="profile-avatar-edit-trigger"
+                    accessibilityRole="button"
+                    accessibilityLabel="编辑头像与个人资料"
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setProfileEditVisible(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.avatarTriggerWrap,
+                      pressed ? styles.rowPressed : null,
+                    ]}
+                  >
+                    <UserAvatar
+                      testID="profile-user-avatar"
+                      size={48}
+                      avatarUrl={authSync.user.avatarUrl}
+                      serverBaseUrl={authSync.serverBaseUrl}
+                      displayName={authSync.user.displayName}
+                      handle={authSync.user.handle}
+                      borderColor={COLORS.lineStrong}
+                    />
+                  </Pressable>
                   <View style={styles.identityMain}>
                     <View style={styles.identityNameRow}>
                       <Text style={styles.identityName} numberOfLines={1}>
@@ -982,8 +1192,22 @@ export function ProfileSettingsScreen({
                     </View>
                     <Text style={styles.identityHandle} numberOfLines={1}>
                       @{authSync.user.handle}
+                      {authSync.user.folioTitle
+                        ? ` · ${authSync.user.folioTitle}`
+                        : ''}
                     </Text>
                   </View>
+                  <GhostActionButton
+                    testID="profile-edit-btn"
+                    label="编辑资料"
+                    tone="klein"
+                    size="sm"
+                    icon={<Pencil size={13} strokeWidth={1.6} color={COLORS.klein} />}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setProfileEditVisible(true);
+                    }}
+                  />
                 </View>
 
                 <View style={styles.syncMetaRow}>
@@ -1137,6 +1361,33 @@ export function ProfileSettingsScreen({
                     onPress={handleRequestLogout}
                   />
                 </View>
+
+                <Pressable
+                  testID="profile-cloud-trash-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="云端回收站"
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setCloudTrashVisible(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.cloudTrashRow,
+                    pressed ? styles.rowPressed : null,
+                  ]}
+                >
+                  <Trash2 size={15} strokeWidth={1.6} color={COLORS.inkSecondary} />
+                  <View style={styles.actionRowMain}>
+                    <Text style={styles.actionRowTitle}>云端回收站</Text>
+                    <Text style={styles.actionRowMeta}>
+                      30 天保留 · 当前 {authSync.trashCount} 项已删除记录
+                    </Text>
+                  </View>
+                  <ChevronRight
+                    size={16}
+                    strokeWidth={1.6}
+                    color={COLORS.inkMuted}
+                  />
+                </Pressable>
               </View>
             </View>
           ) : (
@@ -1354,82 +1605,545 @@ export function ProfileSettingsScreen({
         <View testID="settings-section" style={styles.section}>
           <SectionHeader title="设置" meta="偏好配置" />
 
-          <View style={styles.actionList}>
-            <SettingToggleRow
-              testID="setting-toggle-haptics"
-              title="触感振动反馈"
-              description="按钮与记录操作时提供轻触振动反馈（默认关闭）"
-              value={settings.hapticsEnabled}
-              onToggle={handleToggleHaptics}
-            />
+          <View style={styles.settingsGroupsStack}>
+            {/* Group 1: 手感与启动 */}
+            <SettingsGroupBlock
+              testID="settings-group-startup"
+              title="手感与启动"
+              subtitle="触感反馈、预热加载、同步与开场动画"
+              expanded={expandedGroups.startup}
+              onToggle={() => toggleSettingsGroup('startup')}
+            >
+              <SettingToggleRow
+                testID="setting-toggle-haptics"
+                title="触感振动反馈"
+                description="按钮与记录操作时提供轻触振动反馈（默认关闭）"
+                value={settings.hapticsEnabled}
+                onToggle={handleToggleHaptics}
+              />
 
-            <SettingToggleRow
-              testID="setting-toggle-preload-stats"
-              title="启动时后台预加载大榜"
-              description="进入应用后在后台预热全站大榜与个人统计"
-              value={settings.preloadStatsInBackground}
-              onToggle={handleTogglePreloadStats}
-            />
+              <SettingToggleRow
+                testID="setting-toggle-preload-stats"
+                title="启动时后台预加载大榜"
+                description="进入应用后在后台预热全站大榜与个人统计"
+                value={settings.preloadStatsInBackground}
+                onToggle={handleTogglePreloadStats}
+              />
 
-            <SettingToggleRow
-              testID="setting-toggle-autosync"
-              title="自动云端同步"
-              description="登录、编辑对局或恢复联网时自动双向同步"
-              value={settings.autoSyncEnabled}
-              onToggle={handleToggleAutoSync}
-            />
+              <SettingToggleRow
+                testID="setting-toggle-autosync"
+                title="自动云端同步"
+                description="登录、编辑对局或恢复联网时自动双向同步"
+                value={settings.autoSyncEnabled}
+                onToggle={handleToggleAutoSync}
+              />
 
-            <SettingToggleRow
-              testID="setting-toggle-period"
-              title="记录默认句号结尾"
-              description="添加复盘记录时默认勾选自动补全中文句号"
-              value={settings.defaultPeriodEnding}
-              onToggle={handleTogglePeriodEnding}
-            />
-
-            <View style={styles.settingSegmentBlock}>
-              <View style={styles.settingRowMain}>
-                <Text style={styles.actionRowTitle}>开场动画模式</Text>
-                <Text style={styles.actionRowMeta}>
-                  控制启动月蚀过场动画的播放速度
-                </Text>
-              </View>
-              <View
-                testID="setting-intro-mode"
-                accessibilityRole="radiogroup"
-                accessibilityLabel="开场动画模式"
-                style={styles.segmentRow}
-              >
-                {INTRO_MODE_OPTIONS.map((option, index) => {
-                  const selected = settings.introAnimationMode === option.value;
-                  const isLast = index === INTRO_MODE_OPTIONS.length - 1;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      testID={`setting-intro-mode-${option.value}`}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`开场动画：${option.label}`}
-                      accessibilityState={{ selected }}
-                      onPress={() => handleSelectIntroMode(option.value)}
-                      style={[
-                        styles.segmentBtn,
-                        !isLast ? styles.segmentBtnDivider : null,
-                        selected ? styles.segmentBtnActive : null,
-                      ]}
-                    >
-                      <Text
+              <View style={styles.settingSegmentBlock}>
+                <View style={styles.settingRowMain}>
+                  <Text style={styles.actionRowTitle}>开场动画模式</Text>
+                  <Text style={styles.actionRowMeta}>
+                    控制启动月蚀过场动画的播放速度
+                  </Text>
+                </View>
+                <View
+                  testID="setting-intro-mode"
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel="开场动画模式"
+                  style={styles.segmentRow}
+                >
+                  {INTRO_MODE_OPTIONS.map((option, index) => {
+                    const selected =
+                      settings.introAnimationMode === option.value;
+                    const isLast = index === INTRO_MODE_OPTIONS.length - 1;
+                    return (
+                      <Pressable
+                        key={option.value}
+                        testID={`setting-intro-mode-${option.value}`}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`开场动画：${option.label}`}
+                        accessibilityState={{ selected }}
+                        onPress={() => handleSelectIntroMode(option.value)}
                         style={[
-                          styles.segmentBtnText,
-                          selected ? styles.segmentBtnTextActive : null,
+                          styles.segmentBtn,
+                          !isLast ? styles.segmentBtnDivider : null,
+                          selected ? styles.segmentBtnActive : null,
                         ]}
                       >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            selected ? styles.segmentBtnTextActive : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
+            </SettingsGroupBlock>
+
+            {/* Group 2: 建桌与记录 */}
+            <SettingsGroupBlock
+              testID="settings-group-setup"
+              title="建桌与记录"
+              subtitle="默认座位数、初始阶段与时间线展示"
+              expanded={expandedGroups.setup}
+              onToggle={() => toggleSettingsGroup('setup')}
+            >
+              <View
+                style={[styles.settingSegmentBlock, styles.actionRowBorder]}
+              >
+                <View style={styles.settingRowMain}>
+                  <Text style={styles.actionRowTitle}>默认开局人数</Text>
+                  <Text style={styles.actionRowMeta}>
+                    新建魔典对局时的默认座位数
+                  </Text>
+                </View>
+                <View
+                  testID="setting-default-seat-count"
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel="默认开局人数"
+                  style={styles.segmentRow}
+                >
+                  {SEAT_COUNT_OPTIONS.map((option, index) => {
+                    const selected = settings.defaultSeatCount === option.value;
+                    const isLast = index === SEAT_COUNT_OPTIONS.length - 1;
+                    return (
+                      <Pressable
+                        key={option.value}
+                        testID={`setting-seat-count-${option.value}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          if (selected) return;
+                          triggerHaptic('selection');
+                          updateSyncedSettings({
+                            defaultSeatCount: option.value,
+                          });
+                        }}
+                        style={[
+                          styles.segmentBtn,
+                          !isLast ? styles.segmentBtnDivider : null,
+                          selected ? styles.segmentBtnActive : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            selected ? styles.segmentBtnTextActive : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View
+                style={[styles.settingSegmentBlock, styles.actionRowBorder]}
+              >
+                <View style={styles.settingRowMain}>
+                  <Text style={styles.actionRowTitle}>建桌初始阶段</Text>
+                  <Text style={styles.actionRowMeta}>
+                    新建对局时自动生成的起始时间轴阶段
+                  </Text>
+                </View>
+                <View
+                  testID="setting-initial-phase-mode"
+                  accessibilityRole="radiogroup"
+                  style={styles.segmentRow}
+                >
+                  {INITIAL_PHASE_OPTIONS.map((option, index) => {
+                    const selected = settings.initialPhaseMode === option.value;
+                    const isLast = index === INITIAL_PHASE_OPTIONS.length - 1;
+                    return (
+                      <Pressable
+                        key={option.value}
+                        testID={`setting-phase-mode-${option.value}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          if (selected) return;
+                          triggerHaptic('selection');
+                          updateSyncedSettings({
+                            initialPhaseMode: option.value,
+                          });
+                        }}
+                        style={[
+                          styles.segmentBtn,
+                          !isLast ? styles.segmentBtnDivider : null,
+                          selected ? styles.segmentBtnActive : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            selected ? styles.segmentBtnTextActive : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View
+                style={[styles.settingSegmentBlock, styles.actionRowBorder]}
+              >
+                <View style={styles.settingRowMain}>
+                  <Text style={styles.actionRowTitle}>默认玩家命名格式</Text>
+                  <Text style={styles.actionRowMeta}>
+                    快速填充空白座位的默认名称样式
+                  </Text>
+                </View>
+                <View
+                  testID="setting-name-template"
+                  accessibilityRole="radiogroup"
+                  style={styles.segmentRow}
+                >
+                  {PLAYER_NAME_TEMPLATE_OPTIONS.map((option, index) => {
+                    const selected =
+                      settings.defaultPlayerNameTemplate === option.value;
+                    const isLast =
+                      index === PLAYER_NAME_TEMPLATE_OPTIONS.length - 1;
+                    return (
+                      <Pressable
+                        key={option.value}
+                        testID={`setting-name-template-${option.value}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          if (selected) return;
+                          triggerHaptic('selection');
+                          updateSyncedSettings({
+                            defaultPlayerNameTemplate: option.value,
+                          });
+                        }}
+                        style={[
+                          styles.segmentBtn,
+                          !isLast ? styles.segmentBtnDivider : null,
+                          selected ? styles.segmentBtnActive : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            selected ? styles.segmentBtnTextActive : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <SettingToggleRow
+                testID="setting-toggle-period"
+                title="记录默认句号结尾"
+                description="添加复盘记录时默认勾选自动补全中文句号"
+                value={settings.defaultPeriodEnding}
+                onToggle={handleTogglePeriodEnding}
+              />
+
+              <View
+                style={[styles.settingSegmentBlock, styles.actionRowBorder]}
+              >
+                <View style={styles.settingRowMain}>
+                  <Text style={styles.actionRowTitle}>日志排布密度</Text>
+                  <Text style={styles.actionRowMeta}>
+                    控制时间线日志条目的行间距与留白
+                  </Text>
+                </View>
+                <View
+                  testID="setting-log-density"
+                  accessibilityRole="radiogroup"
+                  style={styles.segmentRow}
+                >
+                  {LOG_DENSITY_OPTIONS.map((option, index) => {
+                    const selected = settings.logDensity === option.value;
+                    const isLast = index === LOG_DENSITY_OPTIONS.length - 1;
+                    return (
+                      <Pressable
+                        key={option.value}
+                        testID={`setting-log-density-${option.value}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          if (selected) return;
+                          triggerHaptic('selection');
+                          updateSyncedSettings({ logDensity: option.value });
+                        }}
+                        style={[
+                          styles.segmentBtn,
+                          !isLast ? styles.segmentBtnDivider : null,
+                          selected ? styles.segmentBtnActive : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            selected ? styles.segmentBtnTextActive : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <SettingToggleRow
+                testID="setting-toggle-inline-icons"
+                title="日志行内显示角色标记"
+                description="在复盘日志条目中展示涉及角色的阵营色点与标签"
+                value={settings.showInlineRoleIcons}
+                onToggle={() => {
+                  triggerHaptic('selection');
+                  updateSyncedSettings({
+                    showInlineRoleIcons: !settings.showInlineRoleIcons,
+                  });
+                }}
+              />
+
+              <SettingToggleRow
+                testID="setting-toggle-status-tags"
+                title="日志显示状态变更标签"
+                description="在条目下方展示中毒、醉酒、死亡等状态徽记"
+                value={settings.showPlayerStatusTags}
+                onToggle={() => {
+                  triggerHaptic('selection');
+                  updateSyncedSettings({
+                    showPlayerStatusTags: !settings.showPlayerStatusTags,
+                  });
+                }}
+                bordered={false}
+              />
+            </SettingsGroupBlock>
+
+            {/* Group 3: 长图导出 */}
+            <SettingsGroupBlock
+              testID="settings-group-export"
+              title="长图导出"
+              subtitle="默认导出风格、说书人署名、水印与板块"
+              expanded={expandedGroups.export}
+              onToggle={() => toggleSettingsGroup('export')}
+            >
+              <View
+                style={[styles.settingSegmentBlock, styles.actionRowBorder]}
+              >
+                <View style={styles.settingRowMain}>
+                  <Text style={styles.actionRowTitle}>默认导出配色</Text>
+                  <Text style={styles.actionRowMeta}>
+                    长图导出弹窗打开时的默认版式主题
+                  </Text>
+                </View>
+                <View
+                  testID="setting-export-theme"
+                  accessibilityRole="radiogroup"
+                  style={styles.segmentRow}
+                >
+                  {EXPORT_THEME_OPTIONS.map((option, index) => {
+                    const selected = settings.exportTheme === option.value;
+                    const isLast = index === EXPORT_THEME_OPTIONS.length - 1;
+                    return (
+                      <Pressable
+                        key={option.value}
+                        testID={`setting-export-theme-${option.value}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          if (selected) return;
+                          triggerHaptic('selection');
+                          updateSyncedSettings({ exportTheme: option.value });
+                        }}
+                        style={[
+                          styles.segmentBtn,
+                          !isLast ? styles.segmentBtnDivider : null,
+                          selected ? styles.segmentBtnActive : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            selected ? styles.segmentBtnTextActive : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View
+                style={[styles.settingSegmentBlock, styles.actionRowBorder]}
+              >
+                <View style={styles.settingRowMain}>
+                  <Text style={styles.actionRowTitle}>默认说书人署名</Text>
+                  <Text style={styles.actionRowMeta}>
+                    导出复盘长图时预填的说书人称呼（留空则不显示）
+                  </Text>
+                </View>
+                <TextInput
+                  testID="setting-storyteller-name-input"
+                  value={displayedStorytellerName}
+                  onChangeText={setStorytellerNameDraft}
+                  onEndEditing={() => {
+                    const clean = displayedStorytellerName.trim();
+                    setStorytellerNameDraft(null);
+                    if (clean !== settings.storytellerName) {
+                      updateSyncedSettings({ storytellerName: clean });
+                    }
+                  }}
+                  maxLength={32}
+                  placeholder="例如：阿林 / 钟楼老说书人"
+                  placeholderTextColor={COLORS.inkMuted}
+                  style={styles.settingTextInput}
+                />
+              </View>
+
+              <View
+                style={[styles.settingSegmentBlock, styles.actionRowBorder]}
+              >
+                <View style={styles.settingRowMain}>
+                  <Text style={styles.actionRowTitle}>长图水印样式</Text>
+                  <Text style={styles.actionRowMeta}>
+                    控制导出长图底栏与角标的水印展示
+                  </Text>
+                </View>
+                <View
+                  testID="setting-watermark-mode"
+                  accessibilityRole="radiogroup"
+                  style={styles.segmentRow}
+                >
+                  {WATERMARK_MODE_OPTIONS.map((option, index) => {
+                    const selected = settings.watermarkMode === option.value;
+                    const isLast = index === WATERMARK_MODE_OPTIONS.length - 1;
+                    return (
+                      <Pressable
+                        key={option.value}
+                        testID={`setting-watermark-mode-${option.value}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          if (selected) return;
+                          triggerHaptic('selection');
+                          updateSyncedSettings({ watermarkMode: option.value });
+                        }}
+                        style={[
+                          styles.segmentBtn,
+                          !isLast ? styles.segmentBtnDivider : null,
+                          selected ? styles.segmentBtnActive : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            selected ? styles.segmentBtnTextActive : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {settings.watermarkMode === 'custom' ? (
+                  <TextInput
+                    testID="setting-watermark-text-input"
+                    value={displayedWatermarkText}
+                    onChangeText={setWatermarkTextDraft}
+                    onEndEditing={() => {
+                      const clean = displayedWatermarkText.trim();
+                      setWatermarkTextDraft(null);
+                      if (clean !== settings.watermarkText) {
+                        updateSyncedSettings({ watermarkText: clean });
+                      }
+                    }}
+                    maxLength={64}
+                    placeholder="输入自定义水印文案…"
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.settingTextInput}
+                  />
+                ) : null}
+              </View>
+
+              <SettingToggleRow
+                testID="setting-toggle-demon-bluffs"
+                title="长图默认包含恶魔伪装"
+                description="导出长图时自动附带本局记录的三张恶魔伪装身份"
+                value={settings.showDemonBluffs}
+                onToggle={() => {
+                  triggerHaptic('selection');
+                  updateSyncedSettings({
+                    showDemonBluffs: !settings.showDemonBluffs,
+                  });
+                }}
+              />
+
+              <SettingToggleRow
+                testID="setting-toggle-match-awards"
+                title="长图默认包含本局奖项"
+                description="导出长图时展示 MVP、整蛊王等对局颁发的奖项"
+                value={settings.showMatchAwards}
+                onToggle={() => {
+                  triggerHaptic('selection');
+                  updateSyncedSettings({
+                    showMatchAwards: !settings.showMatchAwards,
+                  });
+                }}
+                bordered={false}
+              />
+            </SettingsGroupBlock>
+
+            {/* Group 4: 隐私与统计 */}
+            <SettingsGroupBlock
+              testID="settings-group-privacy"
+              title="隐私与统计"
+              subtitle="全站匿名统计参与开关"
+              expanded={expandedGroups.privacy}
+              onToggle={() => toggleSettingsGroup('privacy')}
+            >
+              <SettingToggleRow
+                testID="setting-toggle-stats-optin"
+                title="参与全站匿名统计"
+                description={
+                  authSync.authenticated && authSync.user
+                    ? '允许将已同步对局以匿名形式计入全站剧本与角色胜率大榜'
+                    : '登录云端账号后可配置全站统计参与状态'
+                }
+                value={Boolean(authSync.user?.statsOptIn ?? true)}
+                disabled={
+                  !authSync.authenticated || !authSync.user || statsOptInBusy
+                }
+                onToggle={() => void handleToggleStatsOptIn()}
+                bordered={Boolean(statsOptInError)}
+              />
+              {statsOptInError ? (
+                <View style={styles.privacyErrorWrap}>
+                  <View style={styles.inlineErrorBox}>
+                    <ShieldAlert
+                      size={15}
+                      strokeWidth={1.6}
+                      color={COLORS.crimson}
+                    />
+                    <Text style={styles.inlineErrorText}>
+                      {statsOptInError}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+            </SettingsGroupBlock>
           </View>
         </View>
 
@@ -1896,6 +2610,31 @@ export function ProfileSettingsScreen({
         </View>
       </ScrollView>
 
+      {/* Profile Edit Modal */}
+      {authSync.authenticated && authSync.user && authSync.sessionToken ? (
+        <ProfileEditModal
+          visible={profileEditVisible}
+          user={authSync.user}
+          serverBaseUrl={authSync.serverBaseUrl}
+          sessionToken={authSync.sessionToken}
+          cosMediaConfigured={authSync.capabilities?.cosMediaConfigured ?? true}
+          onClose={() => setProfileEditVisible(false)}
+        />
+      ) : null}
+
+      {/* Cloud 30-Day Trash Modal */}
+      {authSync.authenticated && authSync.sessionToken ? (
+        <CloudTrashModal
+          visible={cloudTrashVisible}
+          serverBaseUrl={authSync.serverBaseUrl}
+          sessionToken={authSync.sessionToken}
+          onClose={() => setCloudTrashVisible(false)}
+          onRestored={() => {
+            onBackupRestored?.();
+          }}
+        />
+      ) : null}
+
       {/* Destructive Action Confirmation Modal */}
       <Modal
         visible={pendingConfirm !== null}
@@ -2105,15 +2844,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.md,
   },
-  crestSeal: {
-    width: 44,
-    height: 44,
+  avatarTriggerWrap: {
     borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.hairline,
-    backgroundColor: COLORS.canvas,
+  },
+  cloudTrashRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+    minHeight: 48,
   },
   identityMain: {
     flex: 1,
@@ -2395,6 +3136,60 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.md,
     minHeight: 58,
+  },
+  settingRowDisabled: {
+    opacity: 0.55,
+  },
+  settingsGroupsStack: {
+    gap: SPACING.md,
+  },
+  settingsGroupCard: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+    overflow: 'hidden',
+  },
+  settingsGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    backgroundColor: COLORS.canvas,
+    minHeight: 52,
+  },
+  settingsGroupHeaderMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  settingsGroupTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  settingsGroupSubtitle: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.inkMuted,
+  },
+  settingTextInput: {
+    minHeight: 40,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.canvas,
+    paddingHorizontal: SPACING.md,
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: COLORS.ink,
+  },
+  privacyErrorWrap: {
+    paddingHorizontal: SPACING.md,
+    paddingBottom: SPACING.md,
   },
   settingRowMain: {
     flex: 1,

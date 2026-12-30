@@ -5,8 +5,8 @@
  * Serves `mobile-app/dist` over a local 127.0.0.1 HTTP server, launches headless
  * msedge.exe / chrome.exe at 390x844 via raw Chrome DevTools Protocol (CDP),
  * intercepts API calls via `Fetch.enable` (zero test backdoors in app code),
- * executes all 17 real-user chaos scenarios (12 core + 5 beta.9 UX/sync),
- * captures 11 key screenshots, and exits non-zero on any assertion failure,
+ * executes all 22 real-user chaos scenarios (12 core + 5 beta.9 UX/sync + 5 beta.10 parity),
+ * captures 17 key screenshots, and exits non-zero on any assertion failure,
  * console error, page error, or horizontal overflow (`scrollWidth > clientWidth`).
  *
  * CLI flags:
@@ -21,6 +21,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,6 +111,105 @@ function assert(condition, message) {
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Procedural Constructivist PNG Fixtures (zero external network fetches)     */
+/* -------------------------------------------------------------------------- */
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function createConstructivistPng(width, height, variant = 'avatar') {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowOff = y * (width * 4 + 1);
+    raw[rowOff] = 0; // filter: None
+    for (let x = 0; x < width; x += 1) {
+      const px = rowOff + 1 + x * 4;
+      // Constructivist marble (#F6F6F3), ink (#0B0C10), Klein (#1434EA), crimson (#C81D2B)
+      let r = 246;
+      let g = 246;
+      let b = 243;
+      const border = x < 3 || y < 3 || x >= width - 3 || y >= height - 3;
+      if (border) {
+        r = 11; g = 12; b = 16;
+      } else if (variant === 'avatar') {
+        const dx = x - width / 2;
+        const dy = y - height / 2;
+        const dist = Math.hypot(dx, dy);
+        if (dist < width * 0.28) {
+          r = 20; g = 52; b = 234; // Klein blue core disc
+        } else if (Math.abs(dx) < 2 || Math.abs(dy) < 2) {
+          r = 11; g = 12; b = 16; // Crosshair
+        } else if (x > width * 0.65 && y < height * 0.35) {
+          r = 200; g = 29; b = 43; // Crimson corner block
+        }
+      } else {
+        // Grimoire note image fixture: bold architectural blocks + crimson seal
+        if (y < height * 0.24) {
+          r = 11; g = 12; b = 16;
+        } else if (x > width * 0.12 && x < width * 0.52 && y > height * 0.34 && y < height * 0.82) {
+          r = 20; g = 52; b = 234;
+        } else if (Math.hypot(x - width * 0.74, y - height * 0.58) < height * 0.18) {
+          r = 200; g = 29; b = 43;
+        }
+      }
+      raw[px] = r;
+      raw[px + 1] = g;
+      raw[px + 2] = b;
+      raw[px + 3] = 255;
+    }
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const idat = zlib.deflateSync(raw);
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const CHAOS_AVATAR_PNG = createConstructivistPng(64, 64, 'avatar');
+const CHAOS_EVENT_NOTE_PNG = createConstructivistPng(240, 160, 'note');
+const CHAOS_EVENT_NOTE_BASE64 = CHAOS_EVENT_NOTE_PNG.toString('base64');
+
 function startStaticServer(distDir) {
   const indexHtmlPath = path.join(distDir, 'index.html');
   if (!fs.existsSync(indexHtmlPath)) {
@@ -128,6 +228,26 @@ function startStaticServer(distDir) {
       if (pathname === '/__chaos_seed') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end('<!doctype html><html><head><meta charset="utf-8"></head><body>seed</body></html>');
+        return;
+      }
+
+      if (pathname === '/__chaos_img/avatar.png') {
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(CHAOS_AVATAR_PNG);
+        return;
+      }
+
+      if (pathname === '/__chaos_img/event-note.png') {
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(CHAOS_EVENT_NOTE_PNG);
         return;
       }
 
@@ -564,16 +684,16 @@ function makeGlobalStatsResponse(labelPrefix = '全站') {
       storytellerCount: 18,
       goodWins: 66,
       evilWins: 54,
-      goodRate: 0.55,
-      evilRate: 0.45,
+      goodRate: 55.0,
+      evilRate: 45.0,
       avgPlayers: 10.2,
       qualifiedScriptsCount: 2,
       playerBuckets: [
-        { bucket: '7-9', matches: 40, goodWins: 22, evilWins: 18, goodRate: 0.55 },
-        { bucket: '10-12', matches: 80, goodWins: 44, evilWins: 36, goodRate: 0.55 },
+        { bucket: '7-9', matches: 40, goodWins: 22, evilWins: 18, goodRate: 55.0 },
+        { bucket: '10-12', matches: 80, goodWins: 44, evilWins: 36, goodRate: 55.0 },
       ],
       monthlyTrend: [
-        { month: '2026-12', matches: 120, goodWins: 66, evilWins: 54, goodRate: 0.55 },
+        { month: '2026-12', matches: 120, goodWins: 66, evilWins: 54, goodRate: 55.0 },
       ],
     },
     scripts: [
@@ -586,7 +706,7 @@ function makeGlobalStatsResponse(labelPrefix = '全站') {
         storytellerCount: 12,
         goodWins: 44,
         evilWins: 36,
-        goodRate: 0.55,
+        goodRate: 55.0,
         avgPlayers: 9.8,
         lowDiversity: false,
       },
@@ -599,7 +719,7 @@ function makeGlobalStatsResponse(labelPrefix = '全站') {
         storytellerCount: 8,
         goodWins: 22,
         evilWins: 18,
-        goodRate: 0.55,
+        goodRate: 55.0,
         avgPlayers: 11.0,
         lowDiversity: false,
       },
@@ -612,13 +732,13 @@ function makeGlobalStatsResponse(labelPrefix = '全站') {
         faction: 'townsfolk',
         isOfficial: true,
         appearances: 74,
-        pickRate: 0.62,
+        pickRate: 62.0,
         storytellerCount: 12,
         decidedGames: 74,
         wins: 42,
-        winRate: 0.568,
+        winRate: 56.8,
         survivedCount: 30,
-        survivalRate: 0.405,
+        survivalRate: 40.5,
         lowDiversity: false,
       },
     ],
@@ -629,7 +749,7 @@ function makeGlobalStatsResponse(labelPrefix = '全站') {
         avatarUrl: null,
         groupBadge: null,
         eligibleMatches: 42,
-        goodRate: 0.57,
+        goodRate: 57.0,
       },
     ],
     availableScripts: [
@@ -783,7 +903,7 @@ class ChaosDriver {
     const corsHeaders = [
       { name: 'Access-Control-Allow-Origin', value: '*' },
       { name: 'Access-Control-Allow-Headers', value: 'Content-Type, Authorization, X-Botc-Client' },
-      { name: 'Access-Control-Allow-Methods', value: 'GET, POST, PUT, DELETE, OPTIONS' },
+      { name: 'Access-Control-Allow-Methods', value: 'GET, POST, PUT, PATCH, DELETE, OPTIONS' },
     ];
 
     if (method === 'OPTIONS') {
@@ -886,8 +1006,8 @@ class ChaosDriver {
           scriptCount: 4,
           goodWins: 66,
           evilWins: 54,
-          goodRate: 0.55,
-          evilRate: 0.45,
+          goodRate: 55.0,
+          evilRate: 45.0,
           topScripts: [
             {
               scriptKey: 'tb',
@@ -895,8 +1015,8 @@ class ChaosDriver {
               nameEn: 'Trouble Brewing',
               isOfficial: true,
               matches: 80,
-              goodRate: 0.55,
-              evilRate: 0.45,
+              goodRate: 55.0,
+              evilRate: 45.0,
             },
           ],
           generatedAt: '2026-12-29T12:00:00.000Z',
@@ -918,6 +1038,34 @@ class ChaosDriver {
           preferences: null,
         },
       };
+    }
+    if (urlStr.includes('/api/sync/trash')) {
+      return {
+        status: 200,
+        body: {
+          items: [],
+          usage: { usedMatches: 0, quotaMatches: 500, usedScripts: 0, quotaScripts: 200, trashMatches: 0, trashScripts: 0 },
+        },
+      };
+    }
+    if (urlStr.includes('/api/sync/preferences')) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          version: 1,
+          serverUpdatedAt: '2026-12-30T08:00:00.000Z',
+        },
+      };
+    }
+    if (urlStr.includes('/api/social/my-matches')) {
+      return { status: 200, body: { items: [] } };
+    }
+    if (urlStr.includes('/api/bookmarks')) {
+      return { status: 200, body: { items: [] } };
+    }
+    if (urlStr.includes('/api/shares')) {
+      return { status: 200, body: { items: [] } };
     }
     return { status: 200, body: { ok: true } };
   }
@@ -1023,6 +1171,25 @@ class ChaosDriver {
       `!document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)})`,
       { ...opts, label: `testID="${testId}" removed` },
     );
+  }
+
+  async waitForModalSettled(testId, settleMs = 360) {
+    await this.waitForTestId(testId, { timeoutMs: 5000 });
+    await this.waitFor(
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)});
+        if (!el) return false;
+        let node = el;
+        while (node && node !== document.body) {
+          const op = parseFloat(window.getComputedStyle(node).opacity);
+          if (Number.isFinite(op) && op < 0.99) return false;
+          node = node.parentElement;
+        }
+        return true;
+      })()`,
+      { timeoutMs: 3500, pollMs: 25, label: `modal "${testId}" full opacity` },
+    );
+    await delay(settleMs);
   }
 
   async hasTestId(testId) {
@@ -2925,6 +3092,1030 @@ async function scenario17WebParityQuickLogAndPlayerRecordModals(driver) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Beta.10 Permanent Regression Scenarios (18 - 22)                           */
+/* -------------------------------------------------------------------------- */
+
+async function scenario18Intro1000msAndInstantTapFastForward(driver) {
+  driver.setRouteHandler(null);
+  await driver.cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+  });
+
+  // Part A: Tap anywhere via mousePressed (onPressIn) -> < 200ms instant skip with zero 150ms fade stall
+  await driver.resetOriginStorage({
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+    },
+  });
+  await driver.navigate(driver.appUrl({ intro: '1' }));
+  await driver.waitForTestId('horological-intro-curtain', { timeoutMs: 6000 });
+  await delay(140);
+
+  const pressT0 = performance.now();
+  await driver.cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: 195,
+    y: 422,
+  });
+  await driver.cdp.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: 195,
+    y: 422,
+    button: 'left',
+    buttons: 1,
+    clickCount: 1,
+  });
+  await driver.waitForTestIdGone('horological-intro-curtain', {
+    timeoutMs: 1200,
+    pollMs: 10,
+  });
+  await driver.waitForTestId('gothic-bottom-bar', {
+    timeoutMs: 1200,
+    pollMs: 10,
+  });
+  const skipElapsedMs = performance.now() - pressT0;
+  await driver.cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: 195,
+    y: 422,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  });
+
+  assert(
+    skipElapsedMs < 200,
+    `Intro instant tap-anywhere fast-forward took ${skipElapsedMs.toFixed(1)}ms (>= 200ms — possible 150ms fade stall)`,
+  );
+  await driver.assertHealthyViewport('S18-intro-instant-skip');
+
+  // Part B: Untapped full intro finishes cleanly around 1000ms (well within 1850ms failsafe window)
+  await driver.resetOriginStorage({
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+    },
+  });
+  await driver.navigate(driver.appUrl({ intro: '1' }));
+  await driver.waitForTestId('horological-intro-curtain', { timeoutMs: 6000 });
+  const autoT0 = performance.now();
+  await driver.waitForTestIdGone('horological-intro-curtain', {
+    timeoutMs: 2500,
+    pollMs: 20,
+  });
+  const autoElapsedMs = performance.now() - autoT0;
+  assert(
+    autoElapsedMs < 1850,
+    `Intro 1000ms auto-completion took ${autoElapsedMs.toFixed(1)}ms (>= 1850ms)`,
+  );
+  await driver.waitForTestId('gothic-bottom-bar', { timeoutMs: 3000 });
+  await driver.assertHealthyViewport('S18-intro-auto-1000ms');
+}
+
+async function scenario19EditorInsertImageAndLightbox(driver) {
+  const user = makeAuthUser({
+    id: 'user-s19-media',
+    handle: 'media_keeper',
+    displayName: '插图验收员',
+    avatarUrl: '/__chaos_img/avatar.png',
+  });
+  const mediaUploadSteps = [];
+  const publicEventImageUrl = `${driver.origin}/__chaos_img/event-note.png`;
+
+  driver.setRouteHandler(({ url, method }) => {
+    if (url.includes('/api/capabilities')) {
+      return {
+        status: 200,
+        body: {
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: true,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: true,
+          maintenance: null,
+          authenticated: true,
+          user,
+        },
+      };
+    }
+    if (url.includes('/api/media/presign') && method === 'POST') {
+      mediaUploadSteps.push('presign');
+      return {
+        status: 201,
+        body: {
+          assetId: 'asset-s19-note',
+          cosKey: 'users/media_keeper/event/asset-s19-note.jpg',
+          putUrl: `${driver.origin}/api/mock-cos-upload/asset-s19-note`,
+          publicUrl: publicEventImageUrl,
+          contentType: 'image/jpeg',
+          expiresSec: 300,
+        },
+      };
+    }
+    if (url.includes('/api/mock-cos-upload/asset-s19-note') && method === 'PUT') {
+      mediaUploadSteps.push('put');
+      return { status: 200, body: {} };
+    }
+    if (url.includes('/api/media/asset-s19-note/confirm') && method === 'POST') {
+      mediaUploadSteps.push('confirm');
+      return {
+        status: 200,
+        body: {
+          asset: {
+            id: 'asset-s19-note',
+            kind: 'event_image',
+            cosKey: 'users/media_keeper/event/asset-s19-note.jpg',
+            contentType: 'image/jpeg',
+            byteSize: 2048,
+            status: 'confirmed',
+            createdAt: '2026-12-30T08:00:00.000Z',
+          },
+          publicUrl: publicEventImageUrl,
+          usedMediaBytes: 2048,
+          quotaMediaBytes: 52_428_800,
+          avatarUrl: null,
+        },
+      };
+    }
+    return null;
+  });
+
+  const { match, summary } = buildMatchAndSummary({
+    id: 'chaos-s19-media-match',
+    title: '日志插图与灯箱验收局',
+    playerCount: 8,
+    winner: null,
+    eventCount: 2,
+    singlePhaseEventCount: 1,
+  });
+
+  await driver.resetOriginStorage({
+    [SESSION_TOKEN_KEY]: 'tok_s19_media',
+    [`${STORAGE_PREFIX}matchSummaries`]: { [match.id]: summary },
+    [`${STORAGE_PREFIX}match:${match.id}`]: match,
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'mobile.activeMatchId.v1': match.id,
+      'authSync.cachedUser.v1': user,
+    },
+  });
+
+  await driver.navigate(driver.appUrl({ screen: 'home' }));
+  await driver.dismissIntroIfPresent();
+  await driver.waitForTestId('home-continue-match', { timeoutMs: 8000 });
+  await driver.clickTestId('home-continue-match');
+  await driver.waitForTestId('grimoire-round-table', { timeoutMs: 6000 });
+
+  await driver.clickTestId('drawer-snap-expanded');
+  await driver.waitForTestId('editor-insert-image-btn', { timeoutMs: 4000 });
+  assert(
+    !(await driver.hasTestId('thumb-storyteller-btn')),
+    'Replaced 说书人 button (thumb-storyteller-btn) must not exist in MatchGrimoireScreen',
+  );
+  const insertBtnText = await driver.getTextByTestId('editor-insert-image-btn');
+  assert(
+    insertBtnText && insertBtnText.includes('插入图片'),
+    `Expected editor-insert-image-btn to read "插入图片", got "${insertBtnText}"`,
+  );
+
+  // Intercept Web <input type="file"> triggered by pickMultipleImages so the real FileReader + canvas pipeline runs cleanly
+  await driver.eval(`(() => {
+    const b64 = ${JSON.stringify(CHAOS_EVENT_NOTE_BASE64)};
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    const origClick = HTMLInputElement.prototype.click;
+    window.__chaosOrigFileClick = origClick;
+    HTMLInputElement.prototype.click = function(...args) {
+      if (this.type === 'file') {
+        const dt = new DataTransfer();
+        const file = new File([bytes], 'grimoire-note.png', { type: 'image/png' });
+        dt.items.add(file);
+        Object.defineProperty(this, 'files', { value: dt.files, configurable: true });
+        setTimeout(() => {
+          this.dispatchEvent(new Event('change', { bubbles: true }));
+        }, 10);
+        return;
+      }
+      return origClick.apply(this, args);
+    };
+  })()`);
+
+  await driver.clickTestId('editor-insert-image-btn');
+  await driver.waitForModalSettled('image-insert-modal');
+
+  // Pick a photo and enter caption
+  await driver.clickTestId('image-insert-pick-btn');
+  await driver.waitForTestId('image-insert-thumb-0', { timeoutMs: 6000 });
+  await driver.fillTestId('image-insert-caption-input', '首夜魔典实拍留档');
+  await delay(180);
+
+  await driver.saveScreenshot('14-editor-insert-image.png');
+  await driver.assertHealthyViewport('S19-editor-insert-image-modal');
+
+  // Commit image event (triggers COS presign -> PUT -> confirm)
+  await driver.clickTestId('image-insert-commit-btn');
+  await driver.waitForTestIdGone('image-insert-modal', { timeoutMs: 6000 });
+  await delay(200);
+
+  assert(
+    mediaUploadSteps.join('>') === 'presign>put>confirm',
+    `Expected COS upload sequence presign>put>confirm, got ${JSON.stringify(mediaUploadSteps)}`,
+  );
+
+  // Thumbnail renders in LogDragList
+  await driver.waitFor(
+    `Boolean(document.querySelector('[data-testid^="log-image-thumb-"]'))`,
+    { timeoutMs: 5000, label: 'log-image-thumb rendered in LogDragList' },
+  );
+  const logThumbId = await driver.eval(
+    `document.querySelector('[data-testid^="log-image-thumb-"]')?.getAttribute('data-testid') || null`,
+  );
+  assert(logThumbId, 'Missing log-image-thumb-* element after committing image event');
+
+  // Tap thumbnail -> opens ImageLightboxModal
+  await driver.clickTestId(logThumbId, { useDomClick: true });
+  await driver.waitForModalSettled('image-lightbox-modal');
+  await driver.waitForTestId('image-lightbox-active-img', { timeoutMs: 4000 });
+  await driver.waitForTestId('image-lightbox-close', { timeoutMs: 4000 });
+  const lightboxCaption = await driver.getTextByTestId('image-lightbox-caption');
+  assert(
+    lightboxCaption && lightboxCaption.includes('首夜魔典实拍留档'),
+    `Expected lightbox caption to contain "首夜魔典实拍留档", got "${lightboxCaption}"`,
+  );
+
+  await driver.saveScreenshot('15-image-lightbox.png');
+  await driver.assertHealthyViewport('S19-image-lightbox');
+
+  await driver.clickTestId('image-lightbox-close');
+  await driver.waitForTestIdGone('image-lightbox-modal', { timeoutMs: 3000 });
+
+  // Verify thumbnail ALSO renders in ReplayGrimoireScreen (both active bubble & phase log) and opens ImageLightboxModal
+  await driver.navigate(driver.appUrl({ screen: 'home' }));
+  await driver.dismissIntroIfPresent();
+  await driver.waitForTestId('home-open-replay', { timeoutMs: 8000 });
+  await driver.clickTestId('home-open-replay');
+  await driver.waitForTestId('replay-grimoire-screen', { timeoutMs: 6000 });
+
+  // Step forward to the newly inserted image event in phase-d1 (step 3/3)
+  await driver.clickTestId('replay-phase-anchor-phase-d1', { useDomClick: true });
+  await driver.clickTestId('replay-next-btn', { useDomClick: true });
+  await driver.waitForTestId('replay-bubble-images', { timeoutMs: 4000 });
+  await driver.waitFor(
+    `Boolean(document.querySelector('[data-testid^="replay-log-image-thumb-"]'))`,
+    { timeoutMs: 6000, label: 'replay-log-image-thumb rendered in ReplayGrimoireScreen' },
+  );
+  const replayThumbId = await driver.eval(
+    `document.querySelector('[data-testid^="replay-log-image-thumb-"]')?.getAttribute('data-testid') || null`,
+  );
+  assert(replayThumbId, 'Missing replay-log-image-thumb-* in ReplayGrimoireScreen');
+  await driver.clickTestId(replayThumbId, { useDomClick: true });
+  await driver.waitForModalSettled('image-lightbox-modal');
+  await driver.clickTestId('image-lightbox-close');
+  await driver.waitForTestIdGone('image-lightbox-modal', { timeoutMs: 3000 });
+  await driver.assertHealthyViewport('S19-replay-image-lightbox');
+}
+
+async function scenario20ProfileEditAvatarSettingsAndTrash(driver) {
+  let currentUser = makeAuthUser({
+    id: 'user-s20-profile',
+    handle: 'profile_keeper',
+    displayName: '初始说书人',
+    folioTitle: '初始魔典手札',
+    bio: '初始简介',
+    avatarUrl: '/__chaos_img/avatar.png',
+    statsOptIn: true,
+  });
+
+  const { match: trashedMatch } = buildMatchAndSummary({
+    id: 'trash-match-s20',
+    title: '回收站测试暗流局',
+    playerCount: 10,
+    winner: 'good',
+    eventCount: 2,
+  });
+
+  let trashItems = [
+    {
+      kind: 'matches',
+      clientId: trashedMatch.id,
+      title: trashedMatch.title,
+      deletedAt: '2026-12-29T18:00:00.000Z',
+      expiresAt: '2027-01-28T18:00:00.000Z',
+      scriptName: '暗流涌动',
+      playerCount: 10,
+    },
+  ];
+  let profilePatchPayload = null;
+  let statsOptInPatchPayload = null;
+  let restoredTrashId = null;
+
+  driver.setRouteHandler(({ url, method, postData }) => {
+    if (url.includes('/api/capabilities')) {
+      return {
+        status: 200,
+        body: {
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: true,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: true,
+          maintenance: null,
+          authenticated: true,
+          user: currentUser,
+        },
+      };
+    }
+    if (url.includes('/api/auth/me') && method === 'PATCH') {
+      profilePatchPayload = postData ? JSON.parse(postData) : {};
+      currentUser = {
+        ...currentUser,
+        ...(profilePatchPayload.displayName !== undefined ? { displayName: profilePatchPayload.displayName } : {}),
+        ...(profilePatchPayload.folioTitle !== undefined ? { folioTitle: profilePatchPayload.folioTitle } : {}),
+        ...(profilePatchPayload.bio !== undefined ? { bio: profilePatchPayload.bio } : {}),
+        ...(profilePatchPayload.profileVisibility !== undefined ? { profileVisibility: profilePatchPayload.profileVisibility } : {}),
+      };
+      return { status: 200, body: { user: currentUser } };
+    }
+    if (url.includes('/api/stats/global/preferences') && method === 'PATCH') {
+      statsOptInPatchPayload = postData ? JSON.parse(postData) : {};
+      currentUser = {
+        ...currentUser,
+        statsOptIn: Boolean(statsOptInPatchPayload.statsOptIn),
+      };
+      return {
+        status: 200,
+        body: {
+          statsOptIn: currentUser.statsOptIn,
+          statsExcluded: !currentUser.statsOptIn,
+          totalCloudMatches: 5,
+          includedMatches: currentUser.statsOptIn ? 5 : 0,
+          eligibleIncludedMatches: currentUser.statsOptIn ? 5 : 0,
+          unincludedEligibleMatches: currentUser.statsOptIn ? 0 : 5,
+          matches: [],
+        },
+      };
+    }
+    if (url.includes('/api/sync/bootstrap')) {
+      return {
+        status: 200,
+        body: {
+          incremental: false,
+          hasCloudData: restoredTrashId !== null,
+          cursor: '2026-12-30T08:10:00.000Z',
+          serverTime: '2026-12-30T08:10:00.000Z',
+          trashCount: trashItems.length,
+          usage: {
+            usedMatches: restoredTrashId ? 1 : 0,
+            quotaMatches: 500,
+            usedScripts: 0,
+            quotaScripts: 200,
+            trashMatches: trashItems.length,
+            trashScripts: 0,
+          },
+          matches: restoredTrashId
+            ? [
+                {
+                  clientId: trashedMatch.id,
+                  version: 3,
+                  serverUpdatedAt: '2026-12-30T08:10:00.000Z',
+                  deletedAt: null,
+                  match: trashedMatch,
+                },
+              ]
+            : [],
+          scripts: [],
+          preferences: null,
+        },
+      };
+    }
+    if (url.includes('/api/sync/trash/matches/trash-match-s20/restore') && method === 'POST') {
+      restoredTrashId = 'trash-match-s20';
+      trashItems = [];
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          version: 3,
+          serverUpdatedAt: '2026-12-30T08:10:00.000Z',
+          usage: { usedMatches: 1, quotaMatches: 500, usedScripts: 0, quotaScripts: 200, trashMatches: 0, trashScripts: 0 },
+        },
+      };
+    }
+    if (url.includes('/api/sync/trash') && method === 'GET') {
+      return {
+        status: 200,
+        body: {
+          items: trashItems,
+          usage: { usedMatches: 0, quotaMatches: 500, usedScripts: 0, quotaScripts: 200, trashMatches: trashItems.length, trashScripts: 0 },
+        },
+      };
+    }
+    return null;
+  });
+
+  await driver.resetOriginStorage({
+    [SESSION_TOKEN_KEY]: 'tok_s20_profile',
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'authSync.cachedUser.v1': currentUser,
+    },
+  });
+
+  await driver.navigate(driver.appUrl({ screen: 'profile' }));
+  await driver.waitForTestId('profile-user-avatar', { timeoutMs: 8000 });
+  await driver.waitForTestId('profile-edit-btn', { timeoutMs: 8000 });
+
+  // Verify UserAvatar actually loaded our real PNG image (relative URL resolved cleanly)
+  await driver.waitFor(
+    `(() => {
+      const container = document.querySelector('[data-testid="profile-user-avatar"]');
+      if (!container) return false;
+      const img = container.querySelector('img');
+      return Boolean(img && img.complete && img.naturalWidth > 0);
+    })()`,
+    { timeoutMs: 5000, label: 'profile UserAvatar img loaded' },
+  );
+
+  // Open ProfileEditModal, edit displayName & bio, capture settled screenshot, save via PATCH /api/auth/me
+  await driver.clickTestId('profile-edit-btn');
+  await driver.waitForModalSettled('profile-edit-modal');
+  await driver.fillTestId('profile-edit-displayname-input', '克莱因说书人');
+  await driver.fillTestId('profile-edit-bio-input', '构成几何复盘档案');
+  await delay(150);
+
+  await driver.saveScreenshot('12-profile-edit-avatar.png');
+  await driver.assertHealthyViewport('S20-profile-edit-modal');
+
+  await driver.clickTestId('profile-edit-save-btn');
+  await driver.waitForTestIdGone('profile-edit-modal', { timeoutMs: 5000 });
+  assert(
+    profilePatchPayload && profilePatchPayload.displayName === '克莱因说书人',
+    `Expected PATCH /api/auth/me with displayName="克莱因说书人", got ${JSON.stringify(profilePatchPayload)}`,
+  );
+  await driver.waitFor(
+    `(document.body.innerText || '').includes('克莱因说书人')`,
+    { timeoutMs: 4000, label: 'updated displayName visible on profile screen' },
+  );
+
+  // Grouped Settings: verify all 4 groups, switch defaultSeatCount=15, logDensity=compact, toggle statsOptIn=false
+  for (const grp of ['settings-group-startup', 'settings-group-setup', 'settings-group-export', 'settings-group-privacy']) {
+    await driver.waitForTestId(grp, { timeoutMs: 4000 });
+  }
+  await driver.clickTestId('setting-seat-count-15', { useDomClick: true });
+  await driver.clickTestId('setting-log-density-compact', { useDomClick: true });
+  await driver.clickTestId('setting-toggle-stats-optin', { useDomClick: true });
+
+  await driver.waitFor(
+    `(() => {
+      const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}preferences`)});
+      const parsed = raw ? JSON.parse(raw) : {};
+      const s = parsed['mobileSettings.v1'];
+      return Boolean(s && s.defaultSeatCount === 15 && s.logDensity === 'compact');
+    })()`,
+    { timeoutMs: 4000, label: 'defaultSeatCount=15 and logDensity=compact saved' },
+  );
+  await delay(250);
+  assert(
+    statsOptInPatchPayload && statsOptInPatchPayload.statsOptIn === false,
+    `Expected PATCH /api/stats/global/preferences with statsOptIn=false, got ${JSON.stringify(statsOptInPatchPayload)}`,
+  );
+
+  // CloudTrashModal restore
+  await driver.clickTestId('profile-cloud-trash-btn', { useDomClick: true });
+  await driver.waitForModalSettled('cloud-trash-modal');
+  await driver.waitForTestId('trash-restore-trash-match-s20', { timeoutMs: 5000 });
+  await driver.clickTestId('trash-restore-trash-match-s20', { useDomClick: true });
+  await driver.waitForTestIdGone('trash-item-trash-match-s20', { timeoutMs: 5000 });
+  assert(restoredTrashId === 'trash-match-s20', 'CloudTrashModal restore endpoint was not called');
+  await driver.clickTestId('cloud-trash-close-btn');
+  await driver.waitForTestIdGone('cloud-trash-modal', { timeoutMs: 3000 });
+
+  // Verify defaultSeatCount=15 propagated into NewMatchModal!
+  await driver.clickTestId('tab-new');
+  await driver.waitForModalSettled('new-match-modal');
+  const newMatchText = await driver.getTextByTestId('new-match-modal');
+  assert(
+    newMatchText && newMatchText.includes('15 人'),
+    `Expected defaultSeatCount=15 to propagate into NewMatchModal, got snippet="${(newMatchText || '').slice(0, 160)}"`,
+  );
+  await driver.clickTestId('new-match-close');
+  await driver.waitForTestIdGone('new-match-modal', { timeoutMs: 3000 });
+  await driver.assertHealthyViewport('S20-profile-settings-trash-newmatch');
+}
+
+async function scenario21HomeSearchFilter25AndMatchInfoShare(driver) {
+  const user = makeAuthUser({
+    id: 'user-s21-home',
+    handle: 'home_keeper',
+    displayName: '首页手札员',
+    avatarUrl: '/__chaos_img/avatar.png',
+  });
+
+  // Seed 25 matches: 1 featured ongoing + 12 finished + 12 ongoing
+  const summaries = {};
+  const seed = {
+    [SESSION_TOKEN_KEY]: 'tok_s21_home',
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'authSync.cachedUser.v1': user,
+    },
+  };
+  const baseMs = Date.parse('2026-12-30T08:00:00.000Z');
+  for (let i = 1; i <= 25; i += 1) {
+    const id = `m21-${String(i).padStart(2, '0')}`;
+    const ts = new Date(baseMs - i * 3600_000).toISOString();
+    const isOngoing = i === 1 || i >= 14;
+    const title =
+      i === 1
+        ? '暗流旗舰进行局'
+        : isOngoing
+          ? `梦陨夜话进行局 #${i}`
+          : `黯月终局复盘 #${i}`;
+    const { match, summary } = buildMatchAndSummary({
+      id,
+      title,
+      playerCount: 10,
+      winner: isOngoing ? null : i % 2 === 0 ? 'good' : 'evil',
+      createdAt: ts,
+      updatedAt: ts,
+      eventCount: 2,
+    });
+    summaries[id] = summary;
+    seed[`${STORAGE_PREFIX}match:${id}`] = match;
+  }
+  seed[`${STORAGE_PREFIX}matchSummaries`] = summaries;
+
+  const visibilityMap = new Map([
+    ['m21-02', 'public'],
+    ['m21-03', 'public'],
+  ]);
+  const createdShares = [];
+  let visibilityPatchCall = null;
+  let shareCreatePayload = null;
+
+  driver.setRouteHandler(({ url, method, postData }) => {
+    if (url.includes('/api/capabilities')) {
+      return {
+        status: 200,
+        body: {
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: true,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: true,
+          maintenance: null,
+          authenticated: true,
+          user,
+        },
+      };
+    }
+    if (url.includes('/api/social/my-matches')) {
+      return {
+        status: 200,
+        body: {
+          items: Array.from(visibilityMap.entries()).map(([clientId, visibility]) => ({
+            clientId,
+            visibility,
+            updatedAt: '2026-12-30T08:00:00.000Z',
+          })),
+        },
+      };
+    }
+    if (url.includes('/api/social/visibility/match/') && method === 'PATCH') {
+      const clientId = decodeURIComponent(url.split('/api/social/visibility/match/')[1].split('?')[0]);
+      const body = postData ? JSON.parse(postData) : {};
+      visibilityMap.set(clientId, body.visibility);
+      visibilityPatchCall = { clientId, visibility: body.visibility };
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          visibility: body.visibility,
+          serverUpdatedAt: '2026-12-30T08:05:00.000Z',
+        },
+      };
+    }
+    if (url.includes('/api/shares') && method === 'GET') {
+      return { status: 200, body: { items: createdShares } };
+    }
+    if (url.includes('/api/shares') && method === 'POST') {
+      shareCreatePayload = postData ? JSON.parse(postData) : {};
+      const share = {
+        slug: 'beta10-share-xyz',
+        kind: 'match',
+        clientId: shareCreatePayload.clientId || 'm21-01',
+        title: '暗流旗舰已重命名局',
+        hasPasscode: Boolean(shareCreatePayload.passcode),
+        defaultBlind: false,
+        allowImport: true,
+        viewCount: 0,
+        expiresAt: null,
+        createdAt: '2026-12-30T08:06:00.000Z',
+        updatedAt: '2026-12-30T08:06:00.000Z',
+      };
+      createdShares.push(share);
+      return { status: 201, body: { share } };
+    }
+    if (url.includes('/api/sync/matches/') && method === 'PUT') {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          clientId: 'm21-01',
+          version: 2,
+          serverUpdatedAt: '2026-12-30T08:05:00.000Z',
+          created: false,
+          deduped: false,
+          usage: { usedMatches: 25, quotaMatches: 500, usedScripts: 0, quotaScripts: 200, trashMatches: 0, trashScripts: 0 },
+        },
+      };
+    }
+    return null;
+  });
+
+  await driver.resetOriginStorage(seed);
+  await driver.navigate(driver.appUrl({ screen: 'home' }));
+  await driver.dismissIntroIfPresent();
+  await driver.waitForTestId('home-archive-search', { timeoutMs: 8000 });
+  await driver.waitForTestId('home-filter-all', { timeoutMs: 4000 });
+  await driver.waitForTestId('home-filter-ongoing', { timeoutMs: 4000 });
+  await driver.waitForTestId('home-filter-finished', { timeoutMs: 4000 });
+  await driver.waitForTestId('home-filter-public', { timeoutMs: 4000 });
+
+  // Wait for silent visibility fetch to settle
+  await delay(250);
+
+  // Filter: public -> only 2 public matches
+  await driver.clickTestId('home-filter-public', { useDomClick: true });
+  await driver.waitFor(
+    `(document.body.innerText || '').includes('黯月终局复盘 #2') && !(document.body.innerText || '').includes('梦陨夜话进行局 #20')`,
+    { timeoutMs: 4000, label: 'home-filter-public filters to public matches' },
+  );
+
+  // Filter: ongoing -> shows ongoing, excludes finished
+  await driver.clickTestId('home-filter-ongoing', { useDomClick: true });
+  await driver.waitFor(
+    `(document.body.innerText || '').includes('梦陨夜话进行局 #14') && !(document.body.innerText || '').includes('黯月终局复盘 #2')`,
+    { timeoutMs: 4000, label: 'home-filter-ongoing filters ongoing matches' },
+  );
+
+  // Filter: finished -> shows finished
+  await driver.clickTestId('home-filter-finished', { useDomClick: true });
+  await driver.waitFor(
+    `(document.body.innerText || '').includes('黯月终局复盘 #2')`,
+    { timeoutMs: 4000, label: 'home-filter-finished filters finished matches' },
+  );
+
+  // Filter: all + search across 25 matches
+  await driver.clickTestId('home-filter-all', { useDomClick: true });
+  await driver.fillTestId('home-archive-search', '梦陨夜话进行局 #20');
+  await driver.waitFor(
+    `(document.body.innerText || '').includes('梦陨夜话进行局 #20') && !(document.body.innerText || '').includes('黯月终局复盘 #2')`,
+    { timeoutMs: 4000, label: 'home-archive-search narrows 25 matches' },
+  );
+  await driver.fillTestId('home-archive-search', '');
+  await delay(150);
+
+  // Open MatchInfoShareModal from featured card
+  await driver.clickTestId('home-featured-share-btn', { useDomClick: true });
+  await driver.waitForModalSettled('match-info-share-modal');
+
+  // 1) Edit title & save
+  await driver.fillTestId('match-info-title-input', '暗流旗舰已重命名局');
+  await driver.clickTestId('match-info-save-title-btn');
+  await delay(200);
+
+  // 2) Toggle public visibility
+  await driver.clickTestId('match-info-visibility-toggle', { useDomClick: true });
+  await driver.waitFor(
+    `true`,
+    { timeoutMs: 100 },
+  );
+  await delay(250);
+  assert(
+    visibilityPatchCall &&
+      visibilityPatchCall.clientId === 'm21-01' &&
+      visibilityPatchCall.visibility === 'public',
+    `Expected visibility PATCH to public for m21-01, got ${JSON.stringify(visibilityPatchCall)}`,
+  );
+
+  // 3) Create share link with passcode
+  await driver.fillTestId('match-share-passcode-input', '2026');
+  await driver.clickTestId('match-share-create-btn', { useDomClick: true });
+  await driver.waitForTestId('match-share-copy-beta10-share-xyz', { timeoutMs: 5000 });
+  assert(
+    shareCreatePayload && shareCreatePayload.passcode === '2026',
+    `Expected POST /api/shares with passcode="2026", got ${JSON.stringify(shareCreatePayload)}`,
+  );
+
+  await driver.saveScreenshot('13-home-search-share.png');
+  await driver.assertHealthyViewport('S21-match-info-share-modal');
+
+  await driver.clickTestId('match-info-close');
+  await driver.waitForTestIdGone('match-info-share-modal', { timeoutMs: 3000 });
+
+  await driver.waitFor(
+    `(document.body.innerText || '').includes('暗流旗舰已重命名局')`,
+    { timeoutMs: 4000, label: 'renamed title visible on Home' },
+  );
+  await driver.assertHealthyViewport('S21-home-after-share');
+}
+
+async function scenario22PlazaAvatarsBookmarksForkAndStatsDrilldown(driver) {
+  const user = makeAuthUser({
+    id: 'user-s22-social',
+    handle: 'social_keeper',
+    displayName: '广场大榜验收员',
+    avatarUrl: '/__chaos_img/avatar.png',
+  });
+
+  const { match: forkSourceMatch } = buildMatchAndSummary({
+    id: 'plaza-fork-m1',
+    title: '克莱因经典暗流局',
+    playerCount: 10,
+    winner: 'good',
+    eventCount: 4,
+  });
+
+  const storytellersPayload = {
+    items: [
+      {
+        handle: 'st_klein',
+        displayName: '克莱因大师',
+        folioTitle: '克莱因钟楼卷宗',
+        bio: '几何复盘精选',
+        avatarUrl: '/__chaos_img/avatar.png',
+        groupBadge: null,
+        isBookmarked: false,
+        publicMatchCount: 28,
+        matchingMatchCount: 28,
+        goodWins: 16,
+        evilWins: 12,
+        otherCount: 0,
+        latestUpdatedAt: '2026-12-30T08:00:00.000Z',
+        topScripts: [{ scriptName: '暗流涌动', count: 18 }],
+        previewMatches: [
+          {
+            clientId: 'plaza-fork-m1',
+            title: '克莱因经典暗流局',
+            scriptName: '暗流涌动',
+            scriptVersion: null,
+            playerCount: 10,
+            eventCount: 24,
+            winner: 'good',
+            updatedAt: '2026-12-30T08:00:00.000Z',
+          },
+        ],
+      },
+      {
+        handle: 'st_obsidian',
+        displayName: '曜石说书人',
+        folioTitle: '曜石夜话集',
+        bio: '深夜暗流合集',
+        avatarUrl: '/__chaos_img/avatar.png',
+        groupBadge: null,
+        isBookmarked: false,
+        publicMatchCount: 14,
+        matchingMatchCount: 14,
+        goodWins: 7,
+        evilWins: 7,
+        otherCount: 0,
+        latestUpdatedAt: '2026-12-29T20:00:00.000Z',
+        topScripts: [{ scriptName: '黯月初升', count: 14 }],
+        previewMatches: [
+          {
+            clientId: 'plaza-obs-m1',
+            title: '曜石黯月夜话',
+            scriptName: '黯月初升',
+            scriptVersion: null,
+            playerCount: 12,
+            eventCount: 30,
+            winner: 'evil',
+            updatedAt: '2026-12-29T20:00:00.000Z',
+          },
+        ],
+      },
+    ],
+    totalStorytellers: 2,
+    totalMatchingMatches: 42,
+    availableScripts: [
+      { scriptName: '暗流涌动', count: 28 },
+      { scriptName: '黯月初升', count: 14 },
+    ],
+  };
+
+  let bookmarkPostCalled = false;
+  const globalStatsWithAvatar = makeGlobalStatsResponse('大榜');
+  globalStatsWithAvatar.contributors = [
+    {
+      handle: 'st_klein',
+      displayName: '克莱因大师',
+      avatarUrl: '/__chaos_img/avatar.png',
+      groupBadge: null,
+      eligibleMatches: 42,
+      goodRate: 57.0,
+    },
+  ];
+
+  driver.setRouteHandler(({ url, method }) => {
+    if (url.includes('/api/capabilities')) {
+      return {
+        status: 200,
+        body: {
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: true,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: true,
+          maintenance: null,
+          authenticated: true,
+          user,
+        },
+      };
+    }
+    if (url.includes('/api/social/public-storytellers')) {
+      return { status: 200, body: storytellersPayload };
+    }
+    if (url.includes('/api/social/public-matches')) {
+      return {
+        status: 200,
+        body: {
+          items: [
+            {
+              clientId: 'plaza-fork-m1',
+              title: '克莱因经典暗流局',
+              scriptName: '暗流涌动',
+              scriptVersion: null,
+              playerCount: 10,
+              eventCount: 24,
+              winner: 'good',
+              createdAt: '2026-12-30T08:00:00.000Z',
+              updatedAt: '2026-12-30T08:00:00.000Z',
+              author: {
+                handle: 'st_klein',
+                displayName: '克莱因大师',
+                avatarUrl: '/__chaos_img/avatar.png',
+                groupBadge: null,
+              },
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 40,
+          availableScripts: [{ scriptName: '暗流涌动', count: 1 }],
+        },
+      };
+    }
+    if (url.includes('/api/bookmarks/st_klein') && method === 'POST') {
+      bookmarkPostCalled = true;
+      return { status: 200, body: { ok: true, handle: 'st_klein', isBookmarked: true } };
+    }
+    if (url.includes('/api/bookmarks/st_klein') && method === 'DELETE') {
+      return { status: 200, body: { ok: true, handle: 'st_klein', isBookmarked: false } };
+    }
+    if (url.includes('/api/profiles/st_klein/matches/plaza-fork-m1')) {
+      return {
+        status: 200,
+        body: {
+          author: {
+            handle: 'st_klein',
+            displayName: '克莱因大师',
+            avatarUrl: '/__chaos_img/avatar.png',
+            profileVisibility: 'public',
+          },
+          match: forkSourceMatch,
+        },
+      };
+    }
+    if (url.includes('/api/stats/global') && !url.includes('/teaser')) {
+      return { status: 200, body: globalStatsWithAvatar };
+    }
+    return null;
+  });
+
+  // Seed 2 local matches so we can verify fork increments local count cleanly
+  const { match: localM1, summary: localS1 } = buildMatchAndSummary({
+    id: 'local-s22-1',
+    title: '本地已有暗流局',
+    playerCount: 8,
+    winner: 'good',
+    eventCount: 2,
+  });
+
+  await driver.resetOriginStorage({
+    [SESSION_TOKEN_KEY]: 'tok_s22_social',
+    [`${STORAGE_PREFIX}matchSummaries`]: { [localM1.id]: localS1 },
+    [`${STORAGE_PREFIX}match:${localM1.id}`]: localM1,
+    [`${STORAGE_PREFIX}preferences`]: {
+      'mobile.seeded.v1': true,
+      'mobile.cleanedPreviewSeeds.v1': true,
+      'authSync.cachedUser.v1': user,
+    },
+  });
+
+  await driver.navigate(driver.appUrl({ screen: 'plaza' }));
+  await driver.waitForTestId('plaza-avatar-st_klein', { timeoutMs: 8000 });
+  await driver.waitForTestId('plaza-bookmark-st_klein', { timeoutMs: 4000 });
+
+  // Verify real UserAvatar loaded inside Plaza
+  await driver.waitFor(
+    `(() => {
+      const av = document.querySelector('[data-testid="plaza-avatar-st_klein"]');
+      const img = av ? av.querySelector('img') : null;
+      return Boolean(img && img.complete && img.naturalWidth > 0);
+    })()`,
+    { timeoutMs: 5000, label: 'Plaza UserAvatar image loaded' },
+  );
+
+  // Toggle bookmark ON for st_klein
+  await driver.clickTestId('plaza-bookmark-st_klein', { useDomClick: true });
+  await driver.waitFor(
+    `(() => {
+      const btn = document.querySelector('[data-testid="plaza-bookmark-st_klein"]');
+      const label = btn?.getAttribute('aria-label') || '';
+      const chip = document.querySelector('[data-testid="plaza-filter-bookmarked"]')?.innerText || '';
+      return label.includes('取消收藏') || chip.includes('1');
+    })()`,
+    { timeoutMs: 4000, label: 'plaza bookmark toggled ON' },
+  );
+  assert(bookmarkPostCalled, 'Expected POST /api/bookmarks/st_klein to be called');
+
+  // Expand st_klein storyteller card to reveal plaza-fork-match-btn
+  const firstSpineId = await driver.eval(
+    `document.querySelector('[data-testid^="plaza-storyteller-spine-"]')?.getAttribute('data-testid') || null`,
+  );
+  assert(firstSpineId, 'Missing storyteller spine button in Plaza');
+  await driver.clickTestId(firstSpineId, { useDomClick: true });
+  await driver.waitForTestId('plaza-fork-match-btn', { timeoutMs: 4000 });
+  await delay(180);
+
+  await driver.saveScreenshot('16-plaza-avatars-bookmarks.png');
+  await driver.assertHealthyViewport('S22-plaza-avatars-bookmarks');
+
+  // Fork match into local folio -> verify feedback banner & local match count grows from 1 -> 2
+  const localCountBefore = await driver.eval(`(() => {
+    const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}matchSummaries`)});
+    return raw ? Object.keys(JSON.parse(raw)).length : 0;
+  })()`);
+  await driver.clickTestId('plaza-fork-match-btn', { useDomClick: true });
+  await driver.waitForTestId('plaza-fork-feedback-banner', { timeoutMs: 6000 });
+  const localCountAfter = await driver.eval(`(() => {
+    const raw = localStorage.getItem(${JSON.stringify(`${STORAGE_PREFIX}matchSummaries`)});
+    return raw ? Object.keys(JSON.parse(raw)).length : 0;
+  })()`);
+  assert(
+    localCountAfter === localCountBefore + 1,
+    `Expected forking public match to add 1 local copy (before=${localCountBefore}, after=${localCountAfter})`,
+  );
+
+  // Switch to Stats -> verify stats-optin-toggle & tap script row to open stats-detail-modal
+  await driver.clickTestId('tab-leaderboard');
+  await driver.waitForTestId('stats-list-scripts', { timeoutMs: 8000 });
+  await driver.waitForTestId('stats-optin-toggle', { timeoutMs: 4000 });
+
+  const firstScriptRowId = await driver.eval(
+    `document.querySelector('[data-testid^="stats-script-row-"]')?.getAttribute('data-testid') || null`,
+  );
+  assert(firstScriptRowId, 'Missing stats-script-row-* in global stats leaderboard');
+  await driver.clickTestId(firstScriptRowId, { useDomClick: true });
+  await driver.waitForModalSettled('stats-detail-modal');
+  await driver.waitForTestId('stats-detail-close', { timeoutMs: 3000 });
+  const detailText = await driver.getTextByTestId('stats-detail-modal');
+  assert(
+    detailText && detailText.includes('暗流涌动') && detailText.includes('80'),
+    `Expected stats-detail-modal to show script breakdown, got "${(detailText || '').slice(0, 160)}"`,
+  );
+
+  await driver.saveScreenshot('17-stats-drilldown.png');
+  await driver.assertHealthyViewport('S22-stats-drilldown');
+
+  await driver.clickTestId('stats-detail-close');
+  await driver.waitForTestIdGone('stats-detail-modal', { timeoutMs: 3000 });
+  await driver.assertHealthyViewport('S22-stats-drilldown-closed');
+}
+
+/* -------------------------------------------------------------------------- */
 /* Main Runner                                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -2955,6 +4146,11 @@ async function main() {
     ['15 Background stats preload renders 大榜 immediately (beta.9 C)', scenario15StatsBackgroundPreloadInstantOpen],
     ['16 Linear timeline + historical +补录 + edit modal + drag reorder (beta.9 D)', scenario16LinearTimelineBackfillEditAndDrag],
     ['17 Web-parity QuickLogModal + PlayerRecordModal free actions (beta.9 E)', scenario17WebParityQuickLogAndPlayerRecordModals],
+    ['18 Intro 1000ms + instant tap-anywhere fast-forward <200ms (beta.10)', scenario18Intro1000msAndInstantTapFastForward],
+    ['19 Insert Image replaces 说书人 + COS upload + LogDragList/Replay/Lightbox (beta.10)', scenario19EditorInsertImageAndLightbox],
+    ['20 Profile UserAvatar + ProfileEditModal + grouped Settings + CloudTrash restore (beta.10)', scenario20ProfileEditAvatarSettingsAndTrash],
+    ['21 Home 25-match search/filters + MatchInfoShareModal title/visibility/passcode share (beta.10)', scenario21HomeSearchFilter25AndMatchInfoShare],
+    ['22 Plaza UserAvatar + bookmark + fork copy + Stats drilldown modal (beta.10)', scenario22PlazaAvatarsBookmarksForkAndStatsDrilldown],
   ];
 
   const results = [];

@@ -24,12 +24,16 @@ import {
 } from '../core/sharedEngine';
 
 export type MobileLongImageTheme = 'gothic-tarot' | 'classic-vellum';
+export type MobileLongImageWatermarkMode = 'default' | 'custom' | 'none';
 
 export interface MobileLongImageOptions {
   theme: MobileLongImageTheme;
   showBluffs?: boolean;
   showAwards?: boolean;
   maskPlayerNames?: boolean;
+  storytellerName?: string;
+  watermarkMode?: MobileLongImageWatermarkMode;
+  watermarkText?: string;
 }
 
 export const MOBILE_LONG_IMAGE_WIDTH = 1080;
@@ -798,6 +802,9 @@ function buildEventRichRuns(
 ): RichTextRun[] {
   const rawText = (event.text ?? '').trim();
   if (!rawText) {
+    if (Array.isArray(event.images) && event.images.length > 0) {
+      return [{ text: '（附图记录）', color: palette.inkSecondary }];
+    }
     return [{ text: '（无记录正文）', color: palette.inkMuted }];
   }
 
@@ -1061,6 +1068,10 @@ export function buildMobileLongImagePlan(
   const showBluffs = options.showBluffs !== false;
   const showAwards = options.showAwards !== false;
   const maskPlayerNames = options.maskPlayerNames === true;
+  const storytellerName = (options.storytellerName ?? '').trim();
+  const watermarkMode: MobileLongImageWatermarkMode =
+    options.watermarkMode ?? 'default';
+  const watermarkText = (options.watermarkText ?? '').trim();
   const palette = MOBILE_LONG_IMAGE_PALETTES[theme];
 
   const width = MOBILE_LONG_IMAGE_WIDTH;
@@ -1195,7 +1206,8 @@ export function buildMobileLongImagePlan(
 
   // Metadata summary row
   const dateLabel = formatDateLabel(match.updatedAt || match.createdAt);
-  const metaLine = `${sortedPlayers.length} 人局  ·  ${dateLabel}  ·  ${match.phases.length} 个阶段  ·  ${match.events.length} 条日志`;
+  const storytellerPart = storytellerName ? `  ·  说书人：${storytellerName}` : '';
+  const metaLine = `${sortedPlayers.length} 人局  ·  ${dateLabel}${storytellerPart}  ·  ${match.phases.length} 个阶段  ·  ${match.events.length} 条日志`;
   bodyCommands.push({
     kind: 'text',
     text: metaLine,
@@ -2091,8 +2103,41 @@ export function buildMobileLongImagePlan(
           ? wrappedLines
           : [[{ text: '（空记录）', color: palette.inkMuted }]];
 
+      const validImages = Array.isArray(ev.images)
+        ? ev.images
+            .filter(
+              (img) =>
+                Boolean(img) &&
+                typeof img.dataUrl === 'string' &&
+                img.dataUrl.trim().length > 0,
+            )
+            .slice(0, 3)
+        : [];
+      const hasImageCaption = validImages.some(
+        (img) => typeof img.caption === 'string' && img.caption.trim().length > 0,
+      );
+      const thumbGap = 12;
+      const thumbTopGap = 10;
+      const thumbCount = validImages.length;
+      const thumbW =
+        thumbCount > 0
+          ? Math.min(
+              240,
+              Math.floor(
+                (eventTextMaxW - thumbGap * Math.max(0, thumbCount - 1)) /
+                  thumbCount,
+              ),
+            )
+          : 0;
+      const thumbH = thumbCount === 1 ? 156 : thumbCount > 1 ? 144 : 0;
+      const imageStripH =
+        thumbCount > 0 ? thumbTopGap + thumbH + (hasImageCaption ? 24 : 0) : 0;
+
       const rowPadY = 14;
-      const rowH = Math.max(54, safeLines.length * eventLineH + rowPadY * 2);
+      const rowH = Math.max(
+        54,
+        safeLines.length * eventLineH + imageStripH + rowPadY * 2,
+      );
 
       if (cursorY + rowH > maxContentBottomY) {
         truncated = true;
@@ -2155,6 +2200,56 @@ export function buildMobileLongImagePlan(
           eventId: ev.id,
           section: 'timeline',
         });
+      }
+
+      if (thumbCount > 0) {
+        const thumbStartY =
+          cursorY + rowPadY + safeLines.length * eventLineH + thumbTopGap;
+        for (let ti = 0; ti < validImages.length; ti += 1) {
+          const att = validImages[ti]!;
+          const tx = eventTextX + ti * (thumbW + thumbGap);
+          bodyCommands.push({
+            kind: 'roundRect',
+            x: tx,
+            y: thumbStartY,
+            width: thumbW,
+            height: thumbH,
+            radius: isArchitectural ? 2 : 8,
+            fill: palette.surfaceAlt,
+            stroke: palette.border,
+            strokeWidth: 1,
+            section: 'timeline',
+          });
+          bodyCommands.push({
+            kind: 'image',
+            uri: att.dataUrl.trim(),
+            x: tx + 2,
+            y: thumbStartY + 2,
+            width: Math.max(16, thumbW - 4),
+            height: Math.max(16, thumbH - 4),
+            circular: false,
+            fallbackText: '附图',
+            fallbackColor: palette.inkMuted,
+            fallbackBg: palette.surfaceAlt,
+            section: 'timeline',
+          });
+          const caption = (att.caption ?? '').trim();
+          if (caption) {
+            bodyCommands.push({
+              kind: 'text',
+              text: truncateToWidth(caption, thumbW, 14),
+              x: tx,
+              y: thumbStartY + thumbH + 5,
+              fontSize: 14,
+              fontWeight: 'normal',
+              fontFamily: 'sans',
+              color: palette.inkMuted,
+              align: 'left',
+              maxWidth: thumbW,
+              section: 'timeline',
+            });
+          }
+        }
       }
 
       renderedEventIds.push(ev.id);
@@ -2225,33 +2320,39 @@ export function buildMobileLongImagePlan(
     section: 'footer',
   });
 
-  bodyCommands.push({
-    kind: 'text',
-    text: '《说书人手札》',
-    x: width / 2,
-    y: footerTopY + 22,
-    fontSize: 26,
-    fontWeight: 'bold',
-    fontFamily: 'serif',
-    color: palette.goldBright,
-    align: 'center',
-    section: 'footer',
-  });
-
   const themeTag = isArchitectural ? '建筑结构白版' : '暖羊皮纸版';
-  bodyCommands.push({
-    kind: 'text',
-    text: `血染钟楼复盘长图 · ${themeTag} · ${dateLabel}`,
-    x: width / 2,
-    y: footerTopY + 58,
-    fontSize: 16,
-    fontWeight: 'normal',
-    fontFamily: 'sans',
-    tabularNums: true,
-    color: palette.inkMuted,
-    align: 'center',
-    section: 'footer',
-  });
+  if (watermarkMode !== 'none') {
+    const brandTitle =
+      watermarkMode === 'custom' && watermarkText
+        ? watermarkText
+        : '《说书人手札》';
+    bodyCommands.push({
+      kind: 'text',
+      text: brandTitle,
+      x: width / 2,
+      y: footerTopY + 22,
+      fontSize: 26,
+      fontWeight: 'bold',
+      fontFamily: 'serif',
+      color: palette.goldBright,
+      align: 'center',
+      section: 'footer',
+    });
+
+    bodyCommands.push({
+      kind: 'text',
+      text: `血染钟楼复盘长图 · ${themeTag} · ${dateLabel}`,
+      x: width / 2,
+      y: footerTopY + 58,
+      fontSize: 16,
+      fontWeight: 'normal',
+      fontFamily: 'sans',
+      tabularNums: true,
+      color: palette.inkMuted,
+      align: 'center',
+      section: 'footer',
+    });
+  }
 
   const frameCommands = buildFrameCommands(width, finalHeight, theme, palette);
   const commands = [...frameCommands, ...bodyCommands];

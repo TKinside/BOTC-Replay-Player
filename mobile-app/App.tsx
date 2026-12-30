@@ -23,7 +23,7 @@ import {
   useSafeAreaInsets,
   type Metrics,
 } from 'react-native-safe-area-context';
-import { KeyRound, ShieldAlert, X } from 'lucide-react-native';
+import { Check, KeyRound, ShieldAlert, X } from 'lucide-react-native';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
 import {
   fetchSharedLink,
@@ -39,10 +39,12 @@ import {
   clearAllStatsCaches,
   prewarmStatsInBackground,
 } from './src/core/statsPreloadCache';
-import type {
-  Match,
-  SavedCustomScript,
-  ScriptSnapshot,
+import {
+  SAMPLE_MATCH_META_KEY,
+  localizeScriptName,
+  type Match,
+  type SavedCustomScript,
+  type ScriptSnapshot,
 } from './src/core/sharedEngine';
 import {
   CelestialBackdrop,
@@ -113,8 +115,31 @@ interface InitialLocationState {
 }
 
 interface DeepLinkBannerState {
-  kind: 'loading' | 'error';
+  kind: 'loading' | 'success' | 'error';
   message: string;
+}
+
+function cloneMatchForLocalFolio(source: Match): Match {
+  const now = new Date().toISOString();
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cloned = JSON.parse(JSON.stringify(source)) as Match;
+  const baseTitle =
+    cloned.title?.trim() || localizeScriptName(cloned.script, 'zh-CN');
+  const nextTitle = baseTitle.endsWith('（副本）')
+    ? baseTitle
+    : `${baseTitle}（副本）`;
+  const nextMeta = cloned.meta ? { ...cloned.meta } : undefined;
+  if (nextMeta && SAMPLE_MATCH_META_KEY in nextMeta) {
+    delete nextMeta[SAMPLE_MATCH_META_KEY];
+  }
+  return {
+    ...cloned,
+    id: `match-copy-${suffix}`,
+    title: nextTitle,
+    createdAt: now,
+    updatedAt: now,
+    ...(nextMeta ? { meta: nextMeta } : {}),
+  };
 }
 
 interface SharePasscodeModalState {
@@ -935,6 +960,30 @@ function MobileAppShell({
     setScriptLibraryOpen(true);
   };
 
+  const handleSaveMatchCopy = useCallback(async (sourceMatch: Match) => {
+    try {
+      const cloned = cloneMatchForLocalFolio(sourceMatch);
+      await mobileMatchStore.saveMatch(cloned);
+      setDeepLinkBanner({
+        kind: 'success',
+        message: `已存为本地副本：${cloned.title ?? cloned.script.name}`,
+      });
+    } catch (err) {
+      setDeepLinkBanner({
+        kind: 'error',
+        message:
+          err instanceof Error ? err.message : '存为本地副本失败，请稍后重试。',
+      });
+    }
+  }, []);
+
+  const handleHomeMatchUpdated = useCallback((updated: Match) => {
+    setActiveMatch((prev) => (prev && prev.id === updated.id ? updated : prev));
+    setEditorMatch((prev) => (prev && prev.id === updated.id ? updated : prev));
+    setReplayMatch((prev) => (prev && prev.id === updated.id ? updated : prev));
+    setExportMatch((prev) => (prev && prev.id === updated.id ? updated : prev));
+  }, []);
+
   const handleEditorMatchChange = (next: Match) => {
     setEditorMatch(next);
     setExportMatch(next);
@@ -1148,6 +1197,7 @@ function MobileAppShell({
                 match={replayMatch}
                 onBack={handleNavigateBack}
                 onOpenExport={() => openExportForMatch(replayMatch)}
+                onSaveCopy={(m) => void handleSaveMatchCopy(m)}
                 testID="replay-grimoire-screen"
               />
             </SafeAreaView>
@@ -1213,6 +1263,8 @@ function MobileAppShell({
                   }}
                   onOpenAiImport={() => setAiImportOpen(true)}
                   onOpenScriptLibrary={() => openScriptLibrary('custom')}
+                  onRequireLogin={() => setRoute('profile')}
+                  onMatchUpdated={handleHomeMatchUpdated}
                 />
               )}
             </SafeAreaView>
@@ -1315,6 +1367,8 @@ function MobileAppShell({
         >
           {deepLinkBanner.kind === 'loading' ? (
             <ActivityIndicator size="small" color={COLORS.klein} />
+          ) : deepLinkBanner.kind === 'success' ? (
+            <Check size={16} strokeWidth={1.8} color={COLORS.klein} />
           ) : (
             <ShieldAlert size={16} strokeWidth={1.6} color={COLORS.crimson} />
           )}
@@ -1329,7 +1383,7 @@ function MobileAppShell({
           >
             {deepLinkBanner.message}
           </Text>
-          {deepLinkBanner.kind === 'error' ? (
+          {deepLinkBanner.kind !== 'loading' ? (
             <Pressable
               testID="deeplink-banner-dismiss-btn"
               accessibilityRole="button"

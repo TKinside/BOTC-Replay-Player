@@ -489,21 +489,12 @@ export function HorologicalIntroCurtain({
     onDoneRef.current();
   }, []);
 
-  const triggerSkipFade = useCallback(() => {
+  const triggerSkipInstant = useCallback(() => {
     if (isForced || dismissingRef.current || doneCalledRef.current) return;
     dismissingRef.current = true;
     animRef.current?.stop();
-
-    const fade = Animated.timing(curtainOpacity, {
-      toValue: 0,
-      duration: HOROLOGY_DURATION.introQuick,
-      easing: HOROLOGY_EASE_IN,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    });
-    animRef.current = fade;
-    fade.start(() => {
-      finishOnce();
-    });
+    curtainOpacity.setValue(0);
+    finishOnce();
   }, [curtainOpacity, finishOnce, isForced]);
 
   useEffect(() => {
@@ -563,7 +554,7 @@ export function HorologicalIntroCurtain({
       };
     }
 
-    // Full architectural calibration choreography (840ms = 690ms calibration + 150ms fade-out)
+    // Full architectural calibration choreography (1000ms = 850ms calibration + 150ms fade-out)
     const calibrationDuration = Math.max(
       420,
       HOROLOGY_DURATION.introFull - HOROLOGY_DURATION.introQuick,
@@ -620,7 +611,7 @@ export function HorologicalIntroCurtain({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        triggerSkipFade();
+        triggerSkipInstant();
       }
     };
 
@@ -628,7 +619,7 @@ export function HorologicalIntroCurtain({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [effectiveMode, isForced, triggerSkipFade, visible]);
+  }, [effectiveMode, isForced, triggerSkipInstant, visible]);
 
   if (!isForced && (!visible || effectiveMode === 'instant')) {
     return null;
@@ -755,7 +746,6 @@ export function HorologicalIntroCurtain({
 
   return (
     <Animated.View
-      testID="horological-intro-curtain"
       onLayout={handleLayout}
       style={[
         StyleSheet.absoluteFill,
@@ -763,6 +753,14 @@ export function HorologicalIntroCurtain({
         { opacity: curtainOpacity },
       ]}
     >
+      <Pressable
+        testID="horological-intro-curtain"
+        accessibilityRole="button"
+        accessibilityLabel="跳过开场校准动画"
+        onPressIn={triggerSkipInstant}
+        onPress={triggerSkipInstant}
+        style={StyleSheet.absoluteFill}
+      >
       {/* Layer 1: Full-bleed structural geometric drafting frame, datum rails, guide axes & halftone matrices */}
       <Animated.View
         pointerEvents="none"
@@ -1636,14 +1634,7 @@ export function HorologicalIntroCurtain({
 
         <Text style={styles.subtitleText}>血染钟楼离线魔典</Text>
       </Animated.View>
-
-      {/* Fullscreen interactive hit layer for immediate tap-to-skip */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="跳过开场校准动画"
-        onPress={triggerSkipFade}
-        style={StyleSheet.absoluteFill}
-      />
+      </Pressable>
     </Animated.View>
   );
 }

@@ -26,6 +26,12 @@ import {
   useMobileMatches,
   type MobileMatchStore,
 } from '../storage/matchStore';
+import {
+  formatDefaultPlayerName,
+  mobileSettingsStore,
+  useMobileSettings,
+  type DefaultPlayerNameTemplate,
+} from '../storage/mobileSettingsStore';
 import { triggerHaptic } from '../motion/haptics';
 import {
   ClocktowerCrestIcon,
@@ -103,10 +109,20 @@ function getStandardSetupHint(count: number): string {
     : `${townsfolk} 镇民 · ${outsider} 外来者 · ${minion} 爪牙 · ${demon} 恶魔`;
 }
 
-function resizeSeatNames(prev: readonly string[], nextCount: number): string[] {
+function mapSettingPhaseMode(
+  mode: 'setup-only' | 'night-1',
+): MatchInitialPhaseMode {
+  return mode === 'night-1' ? 'night1-only' : 'setup-only';
+}
+
+function resizeSeatNames(
+  prev: readonly string[],
+  nextCount: number,
+  template: DefaultPlayerNameTemplate,
+): string[] {
   const out: string[] = [];
   for (let i = 0; i < nextCount; i += 1) {
-    out.push(prev[i] ?? `玩家${i + 1}`);
+    out.push(prev[i] ?? formatDefaultPlayerName(i + 1, template));
   }
   return out;
 }
@@ -117,7 +133,7 @@ function NewMatchModalContent({
   customScripts: customScriptsProp,
   initialScriptId = 'tb',
   initialSelectedScript = null,
-  initialPlayerCount = 12,
+  initialPlayerCount,
   onOpenScriptLibrary,
   store = mobileMatchStore,
   requestCloseRef,
@@ -126,6 +142,7 @@ function NewMatchModalContent({
 }) {
   const insets = useSafeAreaInsets();
   const { customScripts: storeCustomScripts } = useMobileMatches(store);
+  const settings = useMobileSettings(mobileSettingsStore);
   const customScripts = customScriptsProp ?? storeCustomScripts;
 
   const { scriptChoices, resolvedInitialId } = useMemo<{
@@ -213,21 +230,50 @@ function NewMatchModalContent({
     manualSelection && manualSelection.forInitial === initialSelectedScript
       ? manualSelection.scriptId
       : resolvedInitialId;
-  const [playerCount, setPlayerCount] = useState<number>(() =>
-    clampPlayerCount(initialPlayerCount),
+  const resolvedDefaultCount = clampPlayerCount(
+    initialPlayerCount ?? settings.defaultSeatCount,
   );
+  const nameTemplate = settings.defaultPlayerNameTemplate;
+  const [playerCount, setPlayerCount] = useState<number>(resolvedDefaultCount);
   const [title, setTitle] = useState<string>('');
   const [seatNames, setSeatNames] = useState<string[]>(() =>
-    resizeSeatNames([], clampPlayerCount(initialPlayerCount)),
+    resizeSeatNames([], resolvedDefaultCount, nameTemplate),
   );
-  const [phaseMode, setPhaseMode] = useState<MatchInitialPhaseMode>('setup-only');
+  const [phaseMode, setPhaseMode] = useState<MatchInitialPhaseMode>(() =>
+    mapSettingPhaseMode(settings.initialPhaseMode),
+  );
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
 
+  const userModifiedDefaultsRef = useRef<boolean>(false);
+  const hydratedAppliedRef = useRef<boolean>(settings.initialized);
   const submittingRef = useRef<boolean>(false);
   const mountedRef = useRef<boolean>(true);
   const submitTokenRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (
+      !settings.initialized ||
+      hydratedAppliedRef.current ||
+      userModifiedDefaultsRef.current
+    ) {
+      return;
+    }
+    hydratedAppliedRef.current = true;
+    const nextCount = clampPlayerCount(
+      initialPlayerCount ?? settings.defaultSeatCount,
+    );
+    setPlayerCount(nextCount);
+    setSeatNames(resizeSeatNames([], nextCount, settings.defaultPlayerNameTemplate));
+    setPhaseMode(mapSettingPhaseMode(settings.initialPhaseMode));
+  }, [
+    initialPlayerCount,
+    settings.defaultPlayerNameTemplate,
+    settings.defaultSeatCount,
+    settings.initialPhaseMode,
+    settings.initialized,
+  ]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -245,12 +291,13 @@ function NewMatchModalContent({
   const isDirty = useMemo(() => {
     if (title.trim().length > 0) return true;
     for (let i = 0; i < playerCount; i += 1) {
-      if ((seatNames[i] ?? `玩家${i + 1}`) !== `玩家${i + 1}`) {
+      const expected = formatDefaultPlayerName(i + 1, nameTemplate);
+      if ((seatNames[i] ?? expected) !== expected) {
         return true;
       }
     }
     return false;
-  }, [playerCount, seatNames, title]);
+  }, [nameTemplate, playerCount, seatNames, title]);
 
   const forceClose = useCallback(() => {
     submitTokenRef.current += 1;
@@ -283,15 +330,17 @@ function NewMatchModalContent({
   }, [handleRequestClose, requestCloseRef]);
 
   const updatePlayerCount = (next: number) => {
+    userModifiedDefaultsRef.current = true;
     const clamped = clampPlayerCount(next);
     if (clamped !== playerCount) {
       triggerHaptic('selection');
     }
     setPlayerCount(clamped);
-    setSeatNames((prev) => resizeSeatNames(prev, clamped));
+    setSeatNames((prev) => resizeSeatNames(prev, clamped, nameTemplate));
   };
 
   const handleSeatNameChange = (index: number, value: string) => {
+    userModifiedDefaultsRef.current = true;
     setShowDiscardConfirm(false);
     setSeatNames((prev) => {
       const next = prev.slice();
@@ -323,7 +372,9 @@ function NewMatchModalContent({
 
       const finalNames = seatNames.slice(0, playerCount).map((raw, idx) => {
         const cleaned = raw.trim();
-        return cleaned.length > 0 ? cleaned : `玩家${idx + 1}`;
+        return cleaned.length > 0
+          ? cleaned
+          : formatDefaultPlayerName(idx + 1, nameTemplate);
       });
       const resolvedTitle =
         title.trim() || `${selectedScript.name} ${playerCount} 人局`;
@@ -638,6 +689,7 @@ function NewMatchModalContent({
                 accessibilityRole="radio"
                 accessibilityState={{ selected: phaseMode === 'setup-only' }}
                 onPress={() => {
+                  userModifiedDefaultsRef.current = true;
                   triggerHaptic('selection');
                   setPhaseMode('setup-only');
                 }}
@@ -667,6 +719,7 @@ function NewMatchModalContent({
                 accessibilityRole="radio"
                 accessibilityState={{ selected: phaseMode === 'night1-only' }}
                 onPress={() => {
+                  userModifiedDefaultsRef.current = true;
                   triggerHaptic('selection');
                   setPhaseMode('night1-only');
                 }}
@@ -718,7 +771,7 @@ function NewMatchModalContent({
                     testID={`new-match-seat-input-${idx + 1}`}
                     value={name}
                     onChangeText={(text) => handleSeatNameChange(idx, text)}
-                    placeholder={`玩家${idx + 1}`}
+                    placeholder={formatDefaultPlayerName(idx + 1, nameTemplate)}
                     placeholderTextColor={COLORS.inkMuted}
                     style={styles.seatInput}
                     maxLength={18}

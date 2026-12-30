@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,19 +19,21 @@ import Svg, { Circle, Ellipse, Line, Polygon } from 'react-native-svg';
 import {
   ArrowDown,
   ArrowUp,
-  BookOpen,
   ChevronLeft,
   Download,
   Eye,
   EyeOff,
   FastForward,
+  ImagePlus,
   Play,
   Plus,
   RotateCcw,
   ScrollText,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react-native';
+import type { EventImageAttachment } from '@/domain';
 import {
   advancePhase,
   appendEvent,
@@ -65,6 +69,15 @@ import {
   type QuickLogInitialSection,
 } from '../components/QuickLogModal';
 import { PlayerRecordModal } from '../components/PlayerRecordModal';
+import { ImageInsertModal } from '../components/ImageInsertModal';
+import { ImageLightboxModal } from '../components/ImageLightboxModal';
+import { MatchInfoShareModal } from '../components/MatchInfoShareModal';
+import {
+  pickMultipleImages,
+  resolveImageUri,
+  uploadOrInlineEventImage,
+} from '../core/mobileImagePicker';
+import { authSyncStore, useAuthSync } from '../storage/authSyncStore';
 import { triggerHaptic } from '../motion/haptics';
 import {
   HOROLOGY_DURATION,
@@ -118,6 +131,7 @@ interface UndoDeleteSnapshot {
 
 const MAX_UNDO_STACK = 5;
 const UNDO_WINDOW_MS = 6000;
+const MAX_EDIT_IMAGES = 3;
 const HIT_SLOP_SM = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 const HIT_SLOP_MD = { top: 8, bottom: 8, left: 8, right: 8 } as const;
 
@@ -143,6 +157,7 @@ export function MatchGrimoireScreen({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotionPref();
+  const authSync = useAuthSync(authSyncStore);
   const [drawerSnap, setDrawerSnap] = useState<DrawerSnap>(initialDrawerSnap);
   const [selectedSeatId, setSelectedSeatId] = useState<string | null>(
     initialSelectedSeatId,
@@ -164,11 +179,22 @@ export function MatchGrimoireScreen({
     open: false,
     initialSection: 'main',
   });
+  const [imageInsertOpen, setImageInsertOpen] = useState<boolean>(false);
+  const [matchInfoModalOpen, setMatchInfoModalOpen] = useState<boolean>(false);
+  const [lightboxState, setLightboxState] = useState<{
+    images: readonly EventImageAttachment[];
+    index: number;
+  } | null>(null);
 
   // Log edit / delete modal & 6-second multi-item undo stack (up to 5)
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [editingDraftText, setEditingDraftText] = useState<string>('');
   const [editingPhaseId, setEditingPhaseId] = useState<string>('');
+  const [editingImages, setEditingImages] = useState<EventImageAttachment[]>([]);
+  const [editingUploadingImage, setEditingUploadingImage] =
+    useState<boolean>(false);
+  const editingUploadAbortRef = useRef<AbortController | null>(null);
+  const editingOpTokenRef = useRef<number>(0);
   const [undoStack, setUndoStack] = useState<UndoDeleteSnapshot[]>([]);
   const undoStackRef = useRef<UndoDeleteSnapshot[]>([]);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -230,6 +256,8 @@ export function MatchGrimoireScreen({
       if (undoTimerRef.current) {
         clearTimeout(undoTimerRef.current);
       }
+      editingUploadAbortRef.current?.abort();
+      editingUploadAbortRef.current = null;
       handSpringRef.current?.stop();
       drawerAnimRef.current?.stop();
     };
@@ -511,35 +539,112 @@ export function MatchGrimoireScreen({
   );
 
   const handleOpenLogEditModal = useCallback((ev: GameEvent) => {
+    editingOpTokenRef.current += 1;
+    editingUploadAbortRef.current?.abort();
+    editingUploadAbortRef.current = null;
+    setEditingUploadingImage(false);
     setEditingEventId(ev.id);
     setEditingDraftText(ev.text ?? '');
     setEditingPhaseId(ev.phaseId);
+    setEditingImages(ev.images ? [...ev.images] : []);
   }, []);
 
   const handleCloseLogEditModal = useCallback(() => {
     triggerHaptic('selection');
+    editingOpTokenRef.current += 1;
+    editingUploadAbortRef.current?.abort();
+    editingUploadAbortRef.current = null;
+    setEditingUploadingImage(false);
     setEditingEventId(null);
     setEditingDraftText('');
     setEditingPhaseId('');
+    setEditingImages([]);
   }, []);
 
+  const handleRemoveEditingImage = useCallback((index: number) => {
+    triggerHaptic('selection');
+    setEditingImages((prev) => prev.filter((_, idx) => idx !== index));
+  }, []);
+
+  const handleAddEditingImages = useCallback(async () => {
+    if (editingUploadingImage) return;
+    const remaining = Math.max(0, MAX_EDIT_IMAGES - editingImages.length);
+    if (remaining <= 0) return;
+
+    const token = ++editingOpTokenRef.current;
+    editingUploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    editingUploadAbortRef.current = controller;
+    setEditingUploadingImage(true);
+    try {
+      const picked = await pickMultipleImages(remaining);
+      if (editingOpTokenRef.current !== token || controller.signal.aborted) {
+        return;
+      }
+      if (picked.length === 0) return;
+
+      const authSnap = authSyncStore.getSnapshot();
+      const uploaded: EventImageAttachment[] = [];
+      for (const item of picked) {
+        const attachment = await uploadOrInlineEventImage(item, {
+          authenticated: authSnap.authenticated,
+          sessionToken: authSnap.sessionToken,
+          serverBaseUrl: authSnap.serverBaseUrl,
+          cosMediaConfigured: authSnap.capabilities?.cosMediaConfigured,
+          signal: controller.signal,
+        });
+        if (editingOpTokenRef.current !== token || controller.signal.aborted) {
+          return;
+        }
+        uploaded.push(attachment);
+      }
+
+      if (editingOpTokenRef.current !== token || controller.signal.aborted) {
+        return;
+      }
+      triggerHaptic('light');
+      setEditingImages((prev) =>
+        [...prev, ...uploaded].slice(0, MAX_EDIT_IMAGES),
+      );
+    } catch {
+      // Errors or aborts keep existing draft intact
+    } finally {
+      if (editingUploadAbortRef.current === controller) {
+        editingUploadAbortRef.current = null;
+      }
+      if (editingOpTokenRef.current === token) {
+        setEditingUploadingImage(false);
+      }
+    }
+  }, [editingImages.length, editingUploadingImage]);
+
   const handleSaveEditModal = useCallback(() => {
-    if (!editingEvent) return;
+    if (!editingEvent || editingUploadingImage) return;
     const clean = editingDraftText.trim();
-    if (!clean) return;
+    if (!clean && editingImages.length === 0) return;
     triggerHaptic('light');
     const targetPhaseId = editingPhaseId || editingEvent.phaseId;
+    const finalText = clean || `插入了 ${editingImages.length} 张图片`;
     commitMatch(
       updateEvent(matchRef.current, editingEvent.id, {
-        text: clean,
+        text: finalText,
         phaseId: targetPhaseId,
+        images: editingImages,
       }),
     );
     setEditingEventId(null);
     setEditingDraftText('');
     setEditingPhaseId('');
+    setEditingImages([]);
     setToastText('日志已更新');
-  }, [commitMatch, editingDraftText, editingEvent, editingPhaseId]);
+  }, [
+    commitMatch,
+    editingDraftText,
+    editingEvent,
+    editingImages,
+    editingPhaseId,
+    editingUploadingImage,
+  ]);
 
   const handleMoveEditingEvent = useCallback(
     (dir: 'up' | 'down') => {
@@ -1198,6 +1303,27 @@ export function MatchGrimoireScreen({
             <Download size={14} strokeWidth={1.6} color={COLORS.silver} />
             <Text style={styles.topActionText}>导出</Text>
           </Pressable>
+          <View style={styles.topActionSep} />
+          <Pressable
+            testID="editor-match-info-btn"
+            accessibilityRole="button"
+            accessibilityLabel="对局设置与分享"
+            hitSlop={HIT_SLOP_SM}
+            onPress={() => {
+              triggerHaptic('selection');
+              setMatchInfoModalOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.topActionIconBtn,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <SlidersHorizontal
+              size={15}
+              strokeWidth={1.7}
+              color={COLORS.ink}
+            />
+          </Pressable>
         </View>
       </View>
 
@@ -1459,19 +1585,20 @@ export function MatchGrimoireScreen({
           {/* One-Hand Thumb Action Bar */}
           <View style={styles.thumbActionBar}>
             <Pressable
-              testID="thumb-storyteller-btn"
+              testID="editor-insert-image-btn"
               accessibilityRole="button"
+              accessibilityLabel="插入图片"
               onPress={() => {
                 triggerHaptic('light');
-                openQuickLog('storyteller', latestPhase.id);
+                setImageInsertOpen(true);
               }}
               style={({ pressed }) => [
                 styles.thumbBtn,
                 pressed ? styles.pressed : null,
               ]}
             >
-              <BookOpen size={14} strokeWidth={1.6} color={COLORS.silver} />
-              <Text style={styles.thumbBtnText}>说书人</Text>
+              <ImagePlus size={14} strokeWidth={1.7} color={COLORS.klein} />
+              <Text style={styles.thumbBtnText}>插入图片</Text>
             </Pressable>
 
             <Pressable
@@ -1534,7 +1661,11 @@ export function MatchGrimoireScreen({
                 roles={match.script.roles}
                 isBlind={isBlind}
                 latestPhaseId={latestPhase.id}
+                serverBaseUrl={authSync.serverBaseUrl}
                 onPressEvent={handleOpenLogEditModal}
+                onPressImage={(images, index) =>
+                  setLightboxState({ images, index })
+                }
                 onBackfillPhase={handleBackfillPhase}
                 onReorderEvent={handleReorderEvent}
                 onDragStateChange={setIsDraggingLog}
@@ -1643,6 +1774,90 @@ export function MatchGrimoireScreen({
                     })}
                   </ScrollView>
 
+                  <View style={styles.editImagesHeaderRow}>
+                    <Text style={TYPOGRAPHY.overline}>
+                      附图（{editingImages.length}/{MAX_EDIT_IMAGES}）
+                    </Text>
+                    <Pressable
+                      testID="log-edit-add-image-btn"
+                      accessibilityRole="button"
+                      accessibilityLabel="添加图片"
+                      disabled={
+                        editingUploadingImage ||
+                        editingImages.length >= MAX_EDIT_IMAGES
+                      }
+                      hitSlop={HIT_SLOP_SM}
+                      onPress={() => {
+                        void handleAddEditingImages();
+                      }}
+                      style={({ pressed }) => [
+                        styles.editAddImageBtn,
+                        editingUploadingImage ||
+                        editingImages.length >= MAX_EDIT_IMAGES
+                          ? styles.editBtnDisabled
+                          : null,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      {editingUploadingImage ? (
+                        <ActivityIndicator size="small" color={COLORS.klein} />
+                      ) : (
+                        <ImagePlus
+                          size={13}
+                          strokeWidth={1.7}
+                          color={COLORS.klein}
+                        />
+                      )}
+                      <Text style={styles.editAddImageBtnText}>
+                        {editingUploadingImage ? '处理中…' : '+ 添加图片'}
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {editingImages.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerStyle={styles.editImageStrip}
+                    >
+                      {editingImages.map((img, idx) => {
+                        const uri = resolveImageUri(
+                          img.dataUrl,
+                          authSync.serverBaseUrl,
+                        );
+                        return (
+                          <View
+                            key={`${img.id}-${idx}`}
+                            testID={`log-edit-image-thumb-${idx}`}
+                            style={styles.editImageThumbCard}
+                          >
+                            {uri ? (
+                              <Image
+                                source={{ uri }}
+                                resizeMode="cover"
+                                style={styles.editImageThumbImg}
+                              />
+                            ) : null}
+                            <Pressable
+                              testID={`log-edit-image-remove-${idx}`}
+                              accessibilityRole="button"
+                              accessibilityLabel={`删除第 ${idx + 1} 张附图`}
+                              hitSlop={HIT_SLOP_SM}
+                              onPress={() => handleRemoveEditingImage(idx)}
+                              style={({ pressed }) => [
+                                styles.editImageRemoveBtn,
+                                pressed ? styles.pressed : null,
+                              ]}
+                            >
+                              <X size={12} strokeWidth={1.8} color="#FFFFFF" />
+                            </Pressable>
+                          </View>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : null}
+
                   <View style={styles.editOrderRow}>
                     <Text style={TYPOGRAPHY.overline}>快捷调序</Text>
                     <View style={styles.editOrderBtns}>
@@ -1725,15 +1940,24 @@ export function MatchGrimoireScreen({
                     <Pressable
                       testID="log-edit-save-btn"
                       accessibilityRole="button"
-                      disabled={editingDraftText.trim().length === 0}
+                      disabled={
+                        editingUploadingImage ||
+                        (editingDraftText.trim().length === 0 &&
+                          editingImages.length === 0)
+                      }
                       hitSlop={HIT_SLOP_SM}
                       onPress={handleSaveEditModal}
                       style={({ pressed }) => [
                         styles.editSaveBtn,
-                        editingDraftText.trim().length === 0
+                        editingUploadingImage ||
+                        (editingDraftText.trim().length === 0 &&
+                          editingImages.length === 0)
                           ? styles.editBtnDisabled
                           : null,
-                        pressed && editingDraftText.trim().length > 0
+                        pressed &&
+                        !editingUploadingImage &&
+                        (editingDraftText.trim().length > 0 ||
+                          editingImages.length > 0)
                           ? styles.pressed
                           : null,
                       ]}
@@ -1835,6 +2059,37 @@ export function MatchGrimoireScreen({
           setSeatManageTargetId(playerId);
         }}
       />
+      {/* Image Insert Modal */}
+      <ImageInsertModal
+        visible={imageInsertOpen}
+        phases={match.phases}
+        initialPhaseId={latestPhase.id}
+        onClose={() => setImageInsertOpen(false)}
+        onCommitEvent={(ev) => {
+          handleCommitStructuredEvent(ev);
+          setImageInsertOpen(false);
+        }}
+      />
+
+      {/* Full-Screen Image Lightbox */}
+      <ImageLightboxModal
+        visible={lightboxState !== null}
+        images={lightboxState?.images ?? []}
+        initialIndex={lightboxState?.index ?? 0}
+        serverBaseUrl={authSync.serverBaseUrl}
+        onClose={() => setLightboxState(null)}
+      />
+
+      {/* Match Title, Visibility & Share Link Modal */}
+      <MatchInfoShareModal
+        visible={matchInfoModalOpen}
+        match={match}
+        onClose={() => setMatchInfoModalOpen(false)}
+        onSaveTitle={(_nextTitle, updatedMatch) => {
+          commitMatch(updatedMatch);
+          setToastText('对局标题已更新');
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -1890,11 +2145,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.sm,
-    minHeight: 44,
-    minWidth: 44,
+    gap: 4,
+    paddingHorizontal: 6,
+    minHeight: 40,
+    minWidth: 40,
     borderRadius: RADII.sm,
+  },
+  topActionIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   topActionSep: {
     width: 1,
@@ -2417,6 +2682,59 @@ const styles = StyleSheet.create({
   editPhaseChipTextActive: {
     color: COLORS.klein,
     fontWeight: '600',
+  },
+  editImagesHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: SPACING.xs,
+  },
+  editAddImageBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 30,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.kleinTint,
+    borderWidth: 1,
+    borderColor: COLORS.kleinHairline,
+  },
+  editAddImageBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.klein,
+  },
+  editImageStrip: {
+    gap: SPACING.sm,
+    paddingVertical: 2,
+  },
+  editImageThumbCard: {
+    width: 68,
+    height: 68,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.canvas,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  editImageThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  editImageRemoveBtn: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 20,
+    height: 20,
+    borderRadius: RADII.xs,
+    backgroundColor: 'rgba(11, 12, 16, 0.86)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   editOrderRow: {
     flexDirection: 'row',

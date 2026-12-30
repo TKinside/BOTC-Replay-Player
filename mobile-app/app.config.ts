@@ -72,7 +72,16 @@ const config: ExpoConfig = {
     bundler: 'metro',
     output: 'single',
   },
-  plugins: ['expo-secure-store', 'expo-sqlite'],
+  plugins: [
+    'expo-secure-store',
+    'expo-sqlite',
+    [
+      'expo-image-picker',
+      {
+        photosPermission: '允许访问相册以插入复盘图片、更换头像或导入战绩截图',
+      },
+    ],
+  ],
 };
 
 export default config;

@@ -16,7 +16,7 @@ export const HOROLOGY_DURATION = {
   exit: 150,
   enter: 220,
   page: 150,
-  introFull: 840,
+  introFull: 1000,
   introQuick: 150,
 } as const;
 

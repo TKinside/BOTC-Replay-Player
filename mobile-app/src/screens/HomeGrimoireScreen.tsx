@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import Svg, { Circle, Line, Polygon } from 'react-native-svg';
@@ -17,14 +18,19 @@ import {
   Play,
   Plus,
   ScrollText,
+  Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react-native';
 import {
+  fetchMyMatchesVisibility,
   fetchPublicAnnouncements,
   type PublicAnnouncementDocNode,
   type PublicAnnouncementRecord,
 } from '../api/mobileApiClient';
+import type { SocialItemVisibility } from '@/lib/socialContent';
+import { MatchInfoShareModal } from '../components/MatchInfoShareModal';
 import {
   deriveLivePlayerStatuses,
   derivePlayerTimeline,
@@ -52,6 +58,7 @@ import {
 } from '../theme/gothicTarot';
 
 const READ_ANNOUNCEMENT_IDS_PREF_KEY = 'mobile.readAnnouncementIds.v1';
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
 function collectInlineText(
   node: PublicAnnouncementDocNode | null | undefined,
@@ -123,10 +130,25 @@ export interface HomeGrimoireScreenProps {
   onCreateMatch?: () => void;
   onOpenAiImport?: () => void;
   onOpenScriptLibrary?: () => void;
+  onRequireLogin?: () => void;
+  onMatchUpdated?: (match: Match) => void;
   customScriptCount?: number;
   syncStatusLabel?: string;
   testID?: string;
 }
+
+type HomeArchiveFilter = 'all' | 'ongoing' | 'finished' | 'public';
+
+const HOME_FILTER_OPTIONS: ReadonlyArray<{
+  key: HomeArchiveFilter;
+  label: string;
+  testID: string;
+}> = [
+  { key: 'all', label: '全部', testID: 'home-filter-all' },
+  { key: 'ongoing', label: '进行中', testID: 'home-filter-ongoing' },
+  { key: 'finished', label: '已完结', testID: 'home-filter-finished' },
+  { key: 'public', label: '已公开', testID: 'home-filter-public' },
+];
 
 const MINI_DIAL_SIZE = 108;
 const MINI_DIAL_CENTER = MINI_DIAL_SIZE / 2;
@@ -364,6 +386,8 @@ export function HomeGrimoireScreen({
   onCreateMatch,
   onOpenAiImport,
   onOpenScriptLibrary,
+  onRequireLogin,
+  onMatchUpdated,
   customScriptCount,
   syncStatusLabel,
   testID = 'home-grimoire-screen',
@@ -389,6 +413,13 @@ export function HomeGrimoireScreen({
   const [pendingDelete, setPendingDelete] = useState<MatchSummary | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [archiveQuery, setArchiveQuery] = useState<string>('');
+  const [archiveFilter, setArchiveFilter] = useState<HomeArchiveFilter>('all');
+  const [publicMatchIdsState, setPublicMatchIdsState] = useState<{
+    authKey: string | null;
+    ids: ReadonlySet<string>;
+  }>({ authKey: null, ids: EMPTY_STRING_SET });
+  const [shareModalMatch, setShareModalMatch] = useState<Match | null>(null);
   const openSeqRef = useRef<number>(0);
   const openingSummaryIdRef = useRef<string | null>(null);
   const featuredTapLockUntilRef = useRef<number>(0);
@@ -463,6 +494,58 @@ export function HomeGrimoireScreen({
     };
   }, [authSync.serverBaseUrl]);
 
+  const currentAuthKey =
+    authSync.authenticated && authSync.sessionToken
+      ? `${authSync.serverBaseUrl}::${authSync.user?.id ?? 'authed'}`
+      : null;
+  const publicMatchIds =
+    currentAuthKey !== null && publicMatchIdsState.authKey === currentAuthKey
+      ? publicMatchIdsState.ids
+      : EMPTY_STRING_SET;
+
+  // Fetch public visibility IDs when signed in (fail silently offline).
+  useEffect(() => {
+    if (!currentAuthKey || !authSync.sessionToken) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    const scopeKey = currentAuthKey;
+    void fetchMyMatchesVisibility(
+      authSync.serverBaseUrl,
+      authSync.sessionToken,
+      { signal: controller.signal },
+    )
+      .then((res) => {
+        if (cancelled) return;
+        const next = new Set<string>();
+        if (Array.isArray(res.items)) {
+          for (const item of res.items) {
+            if (item.visibility === 'public' && typeof item.clientId === 'string') {
+              next.add(item.clientId);
+            }
+          }
+        }
+        setPublicMatchIdsState({ authKey: scopeKey, ids: next });
+      })
+      .catch(() => {
+        // Offline or unavailable: silently keep current set.
+      });
+    return () => {
+      cancelled = true;
+      try {
+        controller.abort();
+      } catch {
+        // Ignore abort errors.
+      }
+    };
+  }, [
+    authSync.serverBaseUrl,
+    authSync.sessionToken,
+    authSync.lastSyncedAt,
+    currentAuthKey,
+  ]);
+
   const unreadCount = useMemo(() => {
     if (!readIdsLoaded || announcements.length === 0) return 0;
     const readSet = new Set(readAnnouncementIds);
@@ -480,13 +563,42 @@ export function HomeGrimoireScreen({
     () => summaries.find((s) => !s.isFinished) ?? summaries[0] ?? null,
     [summaries],
   );
-  const archiveSummaries = useMemo(
-    () =>
-      featuredSummary
+  const normalizedArchiveQuery = archiveQuery.trim().toLowerCase();
+  const isFilteringArchive =
+    normalizedArchiveQuery.length > 0 || archiveFilter !== 'all';
+  const archiveSummaries = useMemo(() => {
+    const basePool = isFilteringArchive
+      ? summaries
+      : featuredSummary
         ? summaries.filter((s) => s.id !== featuredSummary.id)
-        : [],
-    [summaries, featuredSummary],
-  );
+        : [];
+    return basePool.filter((summary) => {
+      if (archiveFilter === 'ongoing' && summary.isFinished) return false;
+      if (archiveFilter === 'finished' && !summary.isFinished) return false;
+      if (archiveFilter === 'public' && !publicMatchIds.has(summary.id)) {
+        return false;
+      }
+      if (!normalizedArchiveQuery) return true;
+      const haystack = [
+        summary.title ?? '',
+        summary.scriptName,
+        summary.scriptNameZh,
+        summary.scriptNameEn,
+        summary.searchText ?? '',
+        ...(Array.isArray(summary.playerNames) ? summary.playerNames : []),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(normalizedArchiveQuery);
+    });
+  }, [
+    archiveFilter,
+    featuredSummary,
+    isFilteringArchive,
+    normalizedArchiveQuery,
+    publicMatchIds,
+    summaries,
+  ]);
 
   // Sync full featured Match object whenever target summary changes; clear when empty.
   const featuredSummaryId = featuredSummary?.id ?? null;
@@ -654,6 +766,59 @@ export function HomeGrimoireScreen({
     }
   };
 
+  const handleOpenShareModalForSummary = useCallback(
+    async (summary: MatchSummary) => {
+      triggerHaptic('selection');
+      try {
+        const loaded = await getMatch(summary.id);
+        if (!mountedRef.current) return;
+        if (!loaded) {
+          setUtilityNote('未能从本地手札加载该对局。');
+          return;
+        }
+        setShareModalMatch(loaded);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setUtilityNote(
+          err instanceof Error ? err.message : '加载对局信息失败，请稍后重试。',
+        );
+      }
+    },
+    [getMatch],
+  );
+
+  const handleSaveShareModalTitle = useCallback(
+    async (_nextTitle: string, updatedMatch: Match) => {
+      await mobileMatchStore.saveMatch(updatedMatch);
+      if (!mountedRef.current) return;
+      setFeaturedMatch((prev) =>
+        prev && prev.id === updatedMatch.id ? updatedMatch : prev,
+      );
+      setShareModalMatch((prev) =>
+        prev && prev.id === updatedMatch.id ? updatedMatch : prev,
+      );
+      onMatchUpdated?.(updatedMatch);
+    },
+    [onMatchUpdated],
+  );
+
+  const handleVisibilityChanged = useCallback(
+    (matchId: string, nextVisibility: SocialItemVisibility) => {
+      setPublicMatchIdsState((prev) => {
+        const base =
+          prev.authKey === currentAuthKey ? prev.ids : EMPTY_STRING_SET;
+        const next = new Set(base);
+        if (nextVisibility === 'public') {
+          next.add(matchId);
+        } else {
+          next.delete(matchId);
+        }
+        return { authKey: currentAuthKey, ids: next };
+      });
+    },
+    [currentAuthKey],
+  );
+
   const handleRequestDelete = (summary: MatchSummary) => {
     triggerHaptic('selection');
     setDeleteError(null);
@@ -810,9 +975,19 @@ export function HomeGrimoireScreen({
             <View style={styles.heroCardContent}>
               <View style={styles.heroTopSplit}>
                 <View style={styles.heroLeftCol}>
-                  <Text style={styles.heroScriptName} numberOfLines={1}>
-                    {activeStats.scriptName}
-                  </Text>
+                  <View style={styles.heroTitleBadgeRow}>
+                    <Text style={styles.heroScriptName} numberOfLines={1}>
+                      {activeStats.scriptName}
+                    </Text>
+                    {publicMatchIds.has(featuredSummary.id) ? (
+                      <Text
+                        testID="home-featured-public-badge"
+                        style={styles.publicQuietTag}
+                      >
+                        公开
+                      </Text>
+                    ) : null}
+                  </View>
                   <Text style={styles.heroMatchTitle} numberOfLines={1}>
                     {activeStats.subtitleLine}
                   </Text>
@@ -859,6 +1034,25 @@ export function HomeGrimoireScreen({
                   }
                   style={styles.heroSecondaryBtn}
                 />
+                <Pressable
+                  testID="home-featured-share-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="修改标题或分享对局"
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setShareModalMatch(resolvedFeaturedMatch);
+                  }}
+                  style={({ pressed }) => [
+                    styles.heroIconBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Share2
+                    size={16}
+                    strokeWidth={1.6}
+                    color={COLORS.klein}
+                  />
+                </Pressable>
                 <Pressable
                   testID="delete-featured-match"
                   accessibilityRole="button"
@@ -996,111 +1190,236 @@ export function HomeGrimoireScreen({
           </View>
         ) : null}
 
-        {/* Archive Folio Open Ledger with Triglyph SectionHeader (hidden when empty) */}
-        {archiveSummaries.length > 0 ? (
+        {/* Archive Folio Open Ledger with Search & Filter Pills */}
+        {summaries.length > 0 ? (
           <>
             <SectionHeader
-              title="往期手札"
+              title={isFilteringArchive ? '检索结果' : '往期手札'}
               meta={`${archiveSummaries.length} 局`}
             />
 
-            <View style={styles.archiveOpenList}>
-              {archiveSummaries.map((summary, idx) => {
-                const outcome = getOutcomeDisplay(summary);
-                const isLast = idx === archiveSummaries.length - 1;
-                const displayScript = summary.scriptNameZh || summary.scriptName;
-                const rawTitle = summary.title?.trim() ?? '';
-                const displayTitle =
-                  !rawTitle || rawTitle === displayScript
-                    ? `${summary.playerCount} 人局`
-                    : rawTitle.startsWith(displayScript)
-                      ? rawTitle.slice(displayScript.length).trim() ||
-                        `${summary.playerCount} 人局`
-                      : rawTitle;
-
-                return (
-                  <View
-                    key={summary.id}
-                    style={[
-                      styles.archiveRowWrap,
-                      !isLast ? styles.archiveRowBorder : null,
-                    ]}
+            <View style={styles.archiveControlsBlock}>
+              <View style={styles.archiveSearchBar}>
+                <Search
+                  size={15}
+                  strokeWidth={1.6}
+                  color={COLORS.inkSecondary}
+                />
+                <TextInput
+                  testID="home-archive-search"
+                  value={archiveQuery}
+                  onChangeText={setArchiveQuery}
+                  placeholder="检索标题、剧本或玩家名"
+                  placeholderTextColor={COLORS.inkMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  style={styles.archiveSearchInput}
+                />
+                {archiveQuery.length > 0 ? (
+                  <Pressable
+                    testID="home-archive-search-clear"
+                    accessibilityRole="button"
+                    accessibilityLabel="清空检索词"
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setArchiveQuery('');
+                    }}
+                    hitSlop={8}
+                    style={styles.archiveSearchClear}
                   >
+                    <X size={15} strokeWidth={1.6} color={COLORS.inkSecondary} />
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <View style={styles.archiveFilterRow}>
+                {HOME_FILTER_OPTIONS.map((opt) => {
+                  const active = archiveFilter === opt.key;
+                  return (
                     <Pressable
-                      testID={`archive-match-${summary.id}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${displayScript} ${displayTitle}`}
-                      onPress={() =>
-                        void handleOpenSummaryMatch(summary, 'editor')
-                      }
+                      key={opt.key}
+                      testID={opt.testID}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setArchiveFilter(opt.key);
+                      }}
                       style={({ pressed }) => [
-                        styles.archiveRow,
-                        pressed ? styles.archiveRowPressed : null,
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.archiveAccentBar,
-                          { backgroundColor: outcome.barColor },
-                        ]}
-                      />
-
-                      <View style={styles.archiveMain}>
-                        <View style={styles.archiveTitleLine}>
-                          <Text style={styles.archiveScript} numberOfLines={1}>
-                            {displayScript}
-                          </Text>
-                          <Text style={styles.archiveTitle} numberOfLines={1}>
-                            {displayTitle}
-                          </Text>
-                        </View>
-                        <Text style={styles.archiveMetaNum} numberOfLines={1}>
-                          {formatShortDate(summary.updatedAt)} ·{' '}
-                          {summary.playerCount}人 · {summary.eventCount}条
-                        </Text>
-                      </View>
-
-                      <View style={styles.archiveRight}>
-                        <Text
-                          style={[
-                            styles.archiveOutcomeLabel,
-                            { color: outcome.textColor },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {outcome.label}
-                        </Text>
-                        <ChevronRight
-                          size={16}
-                          strokeWidth={1.6}
-                          color={COLORS.inkMuted}
-                        />
-                      </View>
-                    </Pressable>
-
-                    <Pressable
-                      testID={`delete-match-${summary.id}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`删除 ${displayScript} ${displayTitle}`}
-                      onPress={() => handleRequestDelete(summary)}
-                      style={({ pressed }) => [
-                        styles.archiveDeleteBtn,
+                        styles.archiveFilterPill,
+                        active ? styles.archiveFilterPillActive : null,
                         pressed ? styles.pressed : null,
                       ]}
                     >
-                      <Trash2
-                        size={16}
-                        strokeWidth={1.6}
-                        color={COLORS.inkMuted}
-                      />
+                      <Text
+                        style={[
+                          styles.archiveFilterText,
+                          active ? styles.archiveFilterTextActive : null,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
                     </Pressable>
-                  </View>
-                );
-              })}
+                  );
+                })}
+              </View>
             </View>
+
+            {archiveSummaries.length > 0 ? (
+              <View style={styles.archiveOpenList}>
+                {archiveSummaries.map((summary, idx) => {
+                  const outcome = getOutcomeDisplay(summary);
+                  const isLast = idx === archiveSummaries.length - 1;
+                  const isPublic = publicMatchIds.has(summary.id);
+                  const displayScript =
+                    summary.scriptNameZh || summary.scriptName;
+                  const rawTitle = summary.title?.trim() ?? '';
+                  const displayTitle =
+                    !rawTitle || rawTitle === displayScript
+                      ? `${summary.playerCount} 人局`
+                      : rawTitle.startsWith(displayScript)
+                        ? rawTitle.slice(displayScript.length).trim() ||
+                          `${summary.playerCount} 人局`
+                        : rawTitle;
+
+                  return (
+                    <View
+                      key={summary.id}
+                      style={[
+                        styles.archiveRowWrap,
+                        !isLast ? styles.archiveRowBorder : null,
+                      ]}
+                    >
+                      <Pressable
+                        testID={`archive-match-${summary.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${displayScript} ${displayTitle}`}
+                        onPress={() =>
+                          void handleOpenSummaryMatch(summary, 'editor')
+                        }
+                        style={({ pressed }) => [
+                          styles.archiveRow,
+                          pressed ? styles.archiveRowPressed : null,
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.archiveAccentBar,
+                            { backgroundColor: outcome.barColor },
+                          ]}
+                        />
+
+                        <View style={styles.archiveMain}>
+                          <View style={styles.archiveTitleLine}>
+                            <Text style={styles.archiveScript} numberOfLines={1}>
+                              {displayScript}
+                            </Text>
+                            <Text style={styles.archiveTitle} numberOfLines={1}>
+                              {displayTitle}
+                            </Text>
+                            {isPublic ? (
+                              <Text
+                                testID={`archive-public-badge-${summary.id}`}
+                                style={styles.publicQuietTag}
+                              >
+                                公开
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Text style={styles.archiveMetaNum} numberOfLines={1}>
+                            {formatShortDate(summary.updatedAt)} ·{' '}
+                            {summary.playerCount}人 · {summary.eventCount}条
+                          </Text>
+                        </View>
+
+                        <View style={styles.archiveRight}>
+                          <Text
+                            style={[
+                              styles.archiveOutcomeLabel,
+                              { color: outcome.textColor },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {outcome.label}
+                          </Text>
+                          <ChevronRight
+                            size={16}
+                            strokeWidth={1.6}
+                            color={COLORS.inkMuted}
+                          />
+                        </View>
+                      </Pressable>
+
+                      <Pressable
+                        testID={`archive-share-match-${summary.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`分享或修改标题 ${displayScript} ${displayTitle}`}
+                        onPress={() =>
+                          void handleOpenShareModalForSummary(summary)
+                        }
+                        style={({ pressed }) => [
+                          styles.archiveActionBtn,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Share2
+                          size={15}
+                          strokeWidth={1.6}
+                          color={COLORS.klein}
+                        />
+                      </Pressable>
+
+                      <Pressable
+                        testID={`delete-match-${summary.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`删除 ${displayScript} ${displayTitle}`}
+                        onPress={() => handleRequestDelete(summary)}
+                        style={({ pressed }) => [
+                          styles.archiveDeleteBtn,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Trash2
+                          size={15}
+                          strokeWidth={1.6}
+                          color={COLORS.inkMuted}
+                        />
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : isFilteringArchive ? (
+              <View
+                testID="home-archive-filter-empty"
+                style={styles.archiveEmptyBox}
+              >
+                <Text style={styles.archiveEmptyText}>
+                  {archiveFilter === 'public'
+                    ? '暂无已公开的对局手札'
+                    : '未检索到匹配的手札记录'}
+                </Text>
+              </View>
+            ) : null}
           </>
         ) : null}
       </ScrollView>
+
+      {/* Match Title, Visibility & Share Links Modal */}
+      <MatchInfoShareModal
+        visible={shareModalMatch !== null}
+        match={shareModalMatch}
+        initialVisibility={
+          shareModalMatch && publicMatchIds.has(shareModalMatch.id)
+            ? 'public'
+            : 'private'
+        }
+        onClose={() => setShareModalMatch(null)}
+        onSaveTitle={handleSaveShareModalTitle}
+        onVisibilityChanged={handleVisibilityChanged}
+        onRequireLogin={onRequireLogin}
+      />
 
       {/* Two-Step Delete Confirmation Modal */}
       <Modal
@@ -1367,13 +1686,32 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: SPACING.xs,
   },
+  heroTitleBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
   heroScriptName: {
+    flexShrink: 1,
     fontFamily: FONTS.display,
     fontSize: 22,
     lineHeight: 30,
     fontWeight: '600',
     letterSpacing: 0.4,
     color: COLORS.ink,
+  },
+  publicQuietTag: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.klein,
+    borderWidth: 1,
+    borderColor: COLORS.kleinHairline,
+    backgroundColor: COLORS.kleinTint,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: RADII.xs,
+    flexShrink: 0,
   },
   heroMatchTitle: {
     fontFamily: FONTS.body,
@@ -1411,13 +1749,23 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.hairline,
   },
   heroPrimaryBtn: {
-    flex: 1.35,
+    flex: 1.25,
   },
   heroSecondaryBtn: {
     flex: 0.85,
   },
+  heroIconBtn: {
+    width: 40,
+    height: 44,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.kleinHairline,
+    backgroundColor: COLORS.kleinTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   heroDeleteBtn: {
-    width: 44,
+    width: 40,
     height: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
@@ -1565,8 +1913,85 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  // Archive Search & Filter Controls
+  archiveControlsBlock: {
+    gap: SPACING.sm,
+    marginTop: -SPACING.sm,
+  },
+  archiveSearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 38,
+    paddingHorizontal: SPACING.md,
+    gap: SPACING.sm,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+  },
+  archiveSearchInput: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: COLORS.ink,
+    paddingVertical: 0,
+  },
+  archiveSearchClear: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  archiveFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  archiveFilterPill: {
+    flex: 1,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: RADII.sm,
+  },
+  archiveFilterPillActive: {
+    backgroundColor: COLORS.klein,
+    borderColor: COLORS.klein,
+  },
+  archiveFilterText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.inkSecondary,
+  },
+  archiveFilterTextActive: {
+    color: '#FFFFFF',
+  },
+  archiveEmptyBox: {
+    paddingVertical: SPACING.lg,
+    paddingHorizontal: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: COLORS.hairline,
+    alignItems: 'center',
+  },
+  archiveEmptyText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    color: COLORS.inkMuted,
+  },
+  archiveActionBtn: {
+    width: 36,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   archiveDeleteBtn: {
-    width: 44,
+    width: 36,
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
