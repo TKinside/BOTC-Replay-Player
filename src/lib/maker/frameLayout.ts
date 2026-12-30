@@ -158,7 +158,7 @@ export function resolveSheetFrameLayout(
     }
   } else if (effective.kind === 'frame') {
     strip = {
-      x: Math.max(frameInset.left, frameInset.right),
+      x: 0,
       top: frameInset.top,
       bottom: frameInset.bottom,
       legacyClearance: false,
@@ -178,10 +178,10 @@ export function resolveSheetFrameLayout(
       top: Math.max(themeInset.top, frameInset.top + 4),
       bottom: Math.max(themeInset.bottom, frameInset.bottom + 4),
       left: showLeftStrip
-        ? Math.max(themeInset.left + stripW, strip.x + stripW + 8)
+        ? Math.max(themeInset.left + stripW, strip.x + stripW + 8, frameInset.left + 8)
         : Math.max(themeInset.left, frameInset.left + 8),
       right: showRightStrip
-        ? Math.max(themeInset.right + stripW, strip.x + stripW + 8)
+        ? Math.max(themeInset.right + stripW, strip.x + stripW + 8, frameInset.right + 8)
         : Math.max(themeInset.right, frameInset.right + 8),
     }
   } else if (nightCfg.stripPlacement === 'manual') {

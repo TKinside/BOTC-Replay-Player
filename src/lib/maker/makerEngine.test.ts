@@ -370,8 +370,11 @@ describe('src/lib/maker engines', () => {
       { ...DEFAULT_MAKER_DESIGN, frame: { mode: 'frame', frameId: 'frame-baroque-gilt', thickness: 100, opacity: 100 } },
       a4Dims,
     )
+    expect(l1.strip).toEqual({ x: 0, top: 112, bottom: 104, legacyClearance: false })
     expect(l1.strip).toEqual(l2.strip)
     expect(l1.contentInset).toEqual(l2.contentInset)
+    expect(l1.contentInset.left).toBeGreaterThanOrEqual(l1.frameInset.left + 8)
+    expect(l1.contentInset.right).toBeGreaterThanOrEqual(l1.frameInset.right + 8)
 
     // Thickness 120% shrinks safe box strictly inward and TB still fits without overflow
     const l120 = resolveSheetFrameLayout(
@@ -381,6 +384,11 @@ describe('src/lib/maker engines', () => {
     expect(l120.frameInset.top).toBeGreaterThan(l1.frameInset.top)
     expect(l120.frameInset.left).toBeGreaterThan(l1.frameInset.left)
     expect(l120.frameInset.bottom).toBeGreaterThan(l1.frameInset.bottom)
+    expect(l120.strip.x).toBe(0)
+    expect(l120.strip.top).toBeGreaterThan(l1.strip.top)
+    expect(l120.strip.bottom).toBeGreaterThan(l1.strip.bottom)
+    expect(l120.contentInset.left).toBeGreaterThanOrEqual(l120.frameInset.left + 8)
+    expect(l120.contentInset.right).toBeGreaterThanOrEqual(l120.frameInset.right + 8)
     const tb = buildDraftFromPreset('tb')
     const tb120Fit = computeAutoFitMetrics(tb.roles, {
       ...DEFAULT_MAKER_DESIGN,

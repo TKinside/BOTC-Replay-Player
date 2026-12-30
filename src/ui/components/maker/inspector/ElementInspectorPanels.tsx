@@ -1266,7 +1266,7 @@ export function ElementInspectorPanel({
               label={locale === 'en' ? 'Strip Placement' : '位置'}
               value={nightOrder.stripPlacement}
               options={[
-                { id: 'auto', label: locale === 'en' ? 'Auto Fit' : '自动贴合边框' },
+                { id: 'auto', label: locale === 'en' ? 'Edge Flush' : '默认贴边' },
                 { id: 'manual', label: locale === 'en' ? 'Manual' : '手动' },
               ]}
               onChange={(stripPlacement) => {
