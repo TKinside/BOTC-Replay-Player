@@ -303,4 +303,37 @@ describe('mobile-app offline storage & matchStore', () => {
 
     unsubscribe();
   });
+
+  it('bounds matchCache via LRU (<= 24) and keeps readMatchTransient out of cache', async () => {
+    const adapter = createWebMobileDatabase(createPersistentMockStorage());
+    const getMatchSpy = vi.spyOn(adapter, 'getMatch');
+    const store = createMobileMatchStore({ adapter, seedMatches: [] });
+    await store.ensureSeeded();
+
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    const ids: string[] = [];
+    for (let i = 0; i < 30; i += 1) {
+      const m = createEmptyMatch({
+        title: `缓存测试-${i}`,
+        script: tb,
+        initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+        initialPhaseMode: 'setup-only',
+      });
+      ids.push(m.id);
+      await store.saveMatch(m);
+    }
+
+    // Oldest entry (0) must have been evicted once cache exceeded 24 items.
+    const callsBeforeOldest = getMatchSpy.mock.calls.length;
+    await store.readMatchTransient(ids[0]!);
+    expect(getMatchSpy.mock.calls.length).toBe(callsBeforeOldest + 1);
+
+    // Calling readMatchTransient again on evicted id must hit adapter again (not inserted).
+    await store.readMatchTransient(ids[0]!);
+    expect(getMatchSpy.mock.calls.length).toBe(callsBeforeOldest + 2);
+
+    // Most recent entry (29) must remain cached (0 extra adapter reads).
+    await store.getMatch(ids[29]!);
+    expect(getMatchSpy.mock.calls.length).toBe(callsBeforeOldest + 2);
+  });
 });

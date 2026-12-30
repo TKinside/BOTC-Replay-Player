@@ -47,11 +47,11 @@ const PENDING_SYNC_PREF_KEY = 'authSync.pendingQueue.v1';
 
 const DEFAULT_AUTO_SYNC_DEBOUNCE_MS = 2500;
 const DEFAULT_FOREGROUND_PULL_THROTTLE_MS = 30_000;
-const SYNC_READ_CHUNK_SIZE = 16;
+const SYNC_READ_CHUNK_SIZE = 4;
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, 0);
+    setTimeout(resolve, 16);
   });
 }
 

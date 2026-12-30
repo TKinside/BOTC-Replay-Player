@@ -14,6 +14,7 @@ import {
 const SEEDED_PREF_KEY = 'mobile.seeded.v1';
 const CLEANED_PREVIEW_SEEDS_PREF_KEY = 'mobile.cleanedPreviewSeeds.v1';
 const ACTIVE_MATCH_PREF_KEY = 'mobile.activeMatchId.v1';
+const MAX_MATCH_CACHE_ENTRIES = 24;
 
 export type MobileMatchStoreStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -352,14 +353,39 @@ export class MobileMatchStore {
     return this.snapshot.summaries;
   };
 
+  private setCachedMatch(id: string, match: Match): void {
+    if (this.matchCache.has(id)) {
+      this.matchCache.delete(id);
+    }
+    this.matchCache.set(id, match);
+    while (this.matchCache.size > MAX_MATCH_CACHE_ENTRIES) {
+      const oldestKey = this.matchCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.matchCache.delete(oldestKey);
+    }
+  }
+
   getMatch = async (id: string): Promise<Match | null> => {
     const cached = this.matchCache.get(id);
-    if (cached) return cached;
+    if (cached) {
+      this.setCachedMatch(id, cached);
+      return cached;
+    }
     const loaded = await this.adapter.getMatch(id);
     if (loaded) {
-      this.matchCache.set(id, loaded);
+      this.setCachedMatch(id, loaded);
     }
     return loaded;
+  };
+
+  /**
+   * Read a match for streaming scans (e.g. local stats) without inserting it
+   * into the in-memory LRU cache, preventing heap bloat across 100+ matches.
+   */
+  readMatchTransient = async (id: string): Promise<Match | null> => {
+    const cached = this.matchCache.get(id);
+    if (cached) return cached;
+    return this.adapter.getMatch(id);
   };
 
   saveMatch = async (
@@ -368,7 +394,7 @@ export class MobileMatchStore {
   ): Promise<MatchSummary> => {
     const origin: MobileMatchMutationOrigin = options?.origin ?? 'local';
     const summary = await this.adapter.saveMatch(match);
-    this.matchCache.set(match.id, match);
+    this.setCachedMatch(match.id, match);
 
     const nextSummaries = sortSummariesDesc([
       summary,
@@ -458,7 +484,7 @@ export class MobileMatchStore {
         }
       }
       for (const match of saveMatches) {
-        this.matchCache.set(match.id, match);
+        this.setCachedMatch(match.id, match);
       }
     }
 
@@ -629,6 +655,7 @@ export interface UseMobileMatchesResult extends MobileMatchStoreSnapshot {
   ensureSeeded: () => Promise<MatchSummary[]>;
   refresh: () => Promise<MatchSummary[]>;
   getMatch: (id: string) => Promise<Match | null>;
+  readMatchTransient: (id: string) => Promise<Match | null>;
   saveMatch: (
     match: Match,
     options?: MobileMatchMutationOptions,
@@ -670,6 +697,10 @@ export function useMobileMatches(
   const ensureSeeded = useCallback(() => store.ensureSeeded(), [store]);
   const refresh = useCallback(() => store.refresh(), [store]);
   const getMatch = useCallback((id: string) => store.getMatch(id), [store]);
+  const readMatchTransient = useCallback(
+    (id: string) => store.readMatchTransient(id),
+    [store],
+  );
   const saveMatch = useCallback(
     (match: Match, options?: MobileMatchMutationOptions) =>
       store.saveMatch(match, options),
@@ -700,6 +731,7 @@ export function useMobileMatches(
     ensureSeeded,
     refresh,
     getMatch,
+    readMatchTransient,
     saveMatch,
     deleteMatch,
     setActiveMatchId,

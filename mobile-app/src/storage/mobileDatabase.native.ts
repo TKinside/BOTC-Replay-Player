@@ -59,11 +59,11 @@ function initializeDatabase(db: SQLiteDatabase): void {
   }
 }
 
-const SERIALIZE_CHUNK_SIZE = 20;
+const SERIALIZE_CHUNK_SIZE = 4;
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, 0);
+    setTimeout(resolve, 16);
   });
 }
 

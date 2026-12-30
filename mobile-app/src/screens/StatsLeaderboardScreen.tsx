@@ -34,11 +34,12 @@ import {
   SectionHeader,
 } from '../components/TarotPrimitives';
 import {
-  computeMatchStats,
+  aggregateLocalMatchStatsAsync,
+  type MobileLocalStatsModel,
+} from '../core/mobileLocalStats';
+import {
   officialRoleLibrary,
   type FactionId,
-  type Match,
-  type MatchStatsSummary,
 } from '../core/sharedEngine';
 import { triggerHaptic } from '../motion/haptics';
 import { useAuthSync } from '../storage/authSyncStore';
@@ -104,20 +105,6 @@ interface LeaderboardContributorRow {
   editionHint: 'official' | 'custom' | 'all';
 }
 
-interface MyStatsDisplayModel {
-  computed: MatchStatsSummary;
-  isRealLocal: boolean;
-  sourceLabel: string;
-  totalMatches: number;
-  goodWins: number;
-  evilWins: number;
-  decidedMatches: number;
-  goodWinRatePct: number;
-  evilWinRatePct: number;
-  favoriteScript: string;
-  recentStreakLabel: string;
-}
-
 interface GlobalStatsFetchState {
   requestKey: string | null;
   data: GlobalStatsResponse | null;
@@ -131,8 +118,8 @@ const INITIAL_GLOBAL_FETCH_STATE: GlobalStatsFetchState = {
 };
 
 const GLOBAL_STATS_CACHE_TTL_MS = 60_000;
+const LOCAL_STATS_CACHE_MAX_ENTRIES = 6;
 const STATS_PAGE_SIZE = 30;
-const LOCAL_STATS_READ_CHUNK_SIZE = 12;
 
 let globalStatsCache: {
   key: string;
@@ -140,13 +127,23 @@ let globalStatsCache: {
   fetchedAt: number;
 } | null = null;
 
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
+const localStatsCache = new Map<string, MobileLocalStatsModel | null>();
+
+function setLocalStatsCacheEntry(
+  key: string,
+  value: MobileLocalStatsModel | null,
+): void {
+  if (localStatsCache.has(key)) {
+    localStatsCache.delete(key);
+  }
+  localStatsCache.set(key, value);
+  while (localStatsCache.size > LOCAL_STATS_CACHE_MAX_ENTRIES) {
+    const oldest = localStatsCache.keys().next().value;
+    if (oldest === undefined) break;
+    localStatsCache.delete(oldest);
+  }
 }
 
-const EMPTY_LOCAL_MATCHES: readonly Match[] = [];
 const EMPTY_GLOBAL_ROWS: {
   scripts: LeaderboardScriptRow[];
   roles: LeaderboardRoleRow[];
@@ -196,62 +193,6 @@ function normalizeFactionId(raw: string): FactionId {
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
-}
-
-function buildRecentStreakLabel(computed: MatchStatsSummary): string {
-  const recentDecided = computed.recentMatches
-    .filter((m) => m.outcomeKind === 'good' || m.outcomeKind === 'evil')
-    .slice(0, 5);
-  if (recentDecided.length > 0) {
-    let g = 0;
-    let e = 0;
-    for (const item of recentDecided) {
-      if (item.outcomeKind === 'good') g += 1;
-      else if (item.outcomeKind === 'evil') e += 1;
-    }
-    return `近 ${recentDecided.length} 局善良 ${g} 胜 ${e} 负`;
-  }
-  if (computed.ongoingMatches > 0) {
-    return `${computed.ongoingMatches} 局进行中`;
-  }
-  return '暂无完结局';
-}
-
-function buildRealMyStatsModel(
-  computed: MatchStatsSummary,
-): MyStatsDisplayModel {
-  const decided = computed.goodWins + computed.evilWins;
-  let goodWinRatePct = 50;
-  let evilWinRatePct = 50;
-  if (computed.goodWinRate !== null) {
-    goodWinRatePct = clamp(
-      Math.round(computed.goodWinRate * 1000) / 10,
-      0,
-      100,
-    );
-    evilWinRatePct = Math.round((100 - goodWinRatePct) * 10) / 10;
-  } else if (decided > 0) {
-    goodWinRatePct = clamp(
-      Math.round((computed.goodWins / decided) * 1000) / 10,
-      0,
-      100,
-    );
-    evilWinRatePct = Math.round((100 - goodWinRatePct) * 10) / 10;
-  }
-
-  return {
-    computed,
-    isRealLocal: true,
-    sourceLabel: `本地 ${computed.totalMatches} 局记录`,
-    totalMatches: computed.totalMatches,
-    goodWins: computed.goodWins,
-    evilWins: computed.evilWins,
-    decidedMatches: decided,
-    goodWinRatePct,
-    evilWinRatePct,
-    favoriteScript: computed.scripts[0]?.scriptName ?? '待开局',
-    recentStreakLabel: buildRecentStreakLabel(computed),
-  };
 }
 
 function mapLiveGlobalRows(res: GlobalStatsResponse | null | undefined): {
@@ -703,7 +644,7 @@ export function StatsLeaderboardScreen({
 }: StatsLeaderboardScreenProps) {
   const insets = useSafeAreaInsets();
   const auth = useAuthSync();
-  const { summaries: localSummaries, getMatch: loadLocalMatch } =
+  const { summaries: localSummaries, readMatchTransient } =
     useMobileMatches();
 
   const [scopeTab, setScopeTab] = useState<StatsScopeTab>('global');
@@ -715,12 +656,17 @@ export function StatsLeaderboardScreen({
   const [sortMode, setSortMode] = useState<SortMode>('matches');
   const [visibleLimit, setVisibleLimit] = useState<number>(STATS_PAGE_SIZE);
 
-  // Local matches loaded lazily when viewing "我的统计" (derived loading state, zero setState in effect)
+  // Streaming, interruptible local stats state for "我的统计"
   const [localReloadNonce, setLocalReloadNonce] = useState(0);
-  const [localLoadState, setLocalLoadState] = useState<{
-    fingerprint: string;
-    matches: Match[];
-  }>({ fingerprint: '', matches: [] });
+  const [localStatsState, setLocalStatsState] = useState<{
+    key: string;
+    model: MobileLocalStatsModel | null;
+  }>({ key: '', model: null });
+  const [localProgress, setLocalProgress] = useState<{
+    key: string;
+    done: number;
+    total: number;
+  }>({ key: '', done: 0, total: 0 });
 
   // Cloud global stats & teaser state for "全站大榜"
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -748,6 +694,7 @@ export function StatsLeaderboardScreen({
       `${localReloadNonce}::${localSummaries.map((s) => `${s.id}:${s.updatedAt}`).join('|')}`,
     [localReloadNonce, localSummaries],
   );
+  const localCacheKey = `${localSummaryFingerprint}::${timeRange}`;
 
   // Clear module-level cache on logout.
   useEffect(() => {
@@ -756,56 +703,52 @@ export function StatsLeaderboardScreen({
     }
   }, [isLoggedIn]);
 
-  // Load full Match documents lazily in chunks ONLY when user opens "我的统计".
+  // Aggregate "我的统计" incrementally in time-sliced frame chunks ONLY while active.
   useEffect(() => {
     if (scopeTab !== 'mine' || localSummaries.length === 0) {
       return undefined;
     }
-    if (localLoadState.fingerprint === localSummaryFingerprint) {
+    if (
+      localStatsCache.has(localCacheKey) ||
+      localStatsState.key === localCacheKey
+    ) {
       return undefined;
     }
 
     let cancelled = false;
     const summaryIds = localSummaries.map((s) => s.id);
-    const targetFingerprint = localSummaryFingerprint;
+    const targetKey = localCacheKey;
 
-    void (async () => {
-      try {
-        const loaded: Match[] = [];
-        for (let i = 0; i < summaryIds.length; i += 1) {
-          if (cancelled) return;
-          const m = await loadLocalMatch(summaryIds[i]!);
-          if (m) loaded.push(m);
-          if (
-            (i + 1) % LOCAL_STATS_READ_CHUNK_SIZE === 0 &&
-            i + 1 < summaryIds.length
-          ) {
-            await yieldToEventLoop();
-          }
-        }
+    void aggregateLocalMatchStatsAsync({
+      summaryIds,
+      loadMatch: readMatchTransient,
+      timeRange,
+      isCancelled: () => cancelled,
+      onProgress: (done, total) => {
         if (cancelled) return;
-        setLocalLoadState({
-          fingerprint: targetFingerprint,
-          matches: loaded,
-        });
-      } catch {
+        setLocalProgress({ key: targetKey, done, total });
+      },
+    })
+      .then((model) => {
         if (cancelled) return;
-        setLocalLoadState({
-          fingerprint: targetFingerprint,
-          matches: [],
-        });
-      }
-    })();
+        setLocalStatsCacheEntry(targetKey, model);
+        setLocalStatsState({ key: targetKey, model });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLocalStatsState({ key: targetKey, model: null });
+      });
 
     return () => {
       cancelled = true;
     };
   }, [
-    loadLocalMatch,
-    localLoadState.fingerprint,
+    localCacheKey,
+    localStatsState.key,
     localSummaries,
-    localSummaryFingerprint,
+    readMatchTransient,
     scopeTab,
+    timeRange,
   ]);
 
   // Fetch live global stats when signed in (using 60s module cache keyed by timeRange), or real teaser when guest.
@@ -911,6 +854,7 @@ export function StatsLeaderboardScreen({
   const handlePullRefresh = useCallback(() => {
     triggerHaptic('selection');
     if (scopeTab === 'mine') {
+      localStatsCache.clear();
       setLocalReloadNonce((n) => n + 1);
       return;
     }
@@ -973,12 +917,12 @@ export function StatsLeaderboardScreen({
     !cachedDataForUser;
   const globalError = globalReadyForCurrent ? globalFetchState.error : null;
 
-  const effectiveLocalMatches =
-    localSummaries.length === 0 ? EMPTY_LOCAL_MATCHES : localLoadState.matches;
+  const hasCachedLocal = localStatsCache.has(localCacheKey);
   const localStatsLoading =
     scopeTab === 'mine' &&
     localSummaries.length > 0 &&
-    localLoadState.fingerprint !== localSummaryFingerprint;
+    !hasCachedLocal &&
+    localStatsState.key !== localCacheKey;
 
   const isPullRefreshing =
     scopeTab === 'mine'
@@ -987,20 +931,19 @@ export function StatsLeaderboardScreen({
         pullRefreshNonce === refreshNonce &&
         (isLoggedIn ? globalLoading : teaserState.nonce !== refreshNonce);
 
-  // Compute "我的统计" strictly from real local matches under active timeRange.
-  const myStatsModel = useMemo<MyStatsDisplayModel | null>(() => {
-    if (effectiveLocalMatches.length === 0) {
-      return null;
-    }
-    const computed = computeMatchStats(effectiveLocalMatches, {
-      timeRange,
-      minGames: 1,
-    });
-    if (computed.totalMatches <= 0) {
-      return null;
-    }
-    return buildRealMyStatsModel(computed);
-  }, [effectiveLocalMatches, timeRange]);
+  // Resolve pre-aggregated "我的统计" model (0ms cache hit or completed async result).
+  const myStatsModel: MobileLocalStatsModel | null =
+    localSummaries.length === 0
+      ? null
+      : hasCachedLocal
+        ? (localStatsCache.get(localCacheKey) ?? null)
+        : localStatsState.key === localCacheKey
+          ? localStatsState.model
+          : null;
+  const activeLocalProgress =
+    localProgress.key === localCacheKey
+      ? localProgress
+      : { done: 0, total: localSummaries.length };
 
   const isGlobalLive = isLoggedIn && liveGlobalStats !== null;
 
@@ -1621,10 +1564,14 @@ export function StatsLeaderboardScreen({
 
   const renderMyStatsSection = () => {
     if (localStatsLoading) {
+      const progressText =
+        activeLocalProgress.total > 0
+          ? `正在汇总本地对局统计（${activeLocalProgress.done}/${activeLocalProgress.total} 局）…`
+          : '正在汇总本地对局统计…';
       return (
         <View style={styles.loadingCard} testID="stats-mine-loading">
           <ActivityIndicator size="small" color={COLORS.klein} />
-          <Text style={styles.loadingCardText}>正在汇总本地对局统计…</Text>
+          <Text style={styles.loadingCardText}>{progressText}</Text>
         </View>
       );
     }
@@ -1667,8 +1614,7 @@ export function StatsLeaderboardScreen({
       );
     }
 
-    const computed = myStatsModel.computed;
-    const topPersonalRoles = computed.roles.slice(0, 6);
+    const topPersonalRoles = myStatsModel.roles.slice(0, 6);
 
     return (
       <View style={styles.myStatsStack} testID="stats-mine-content">
@@ -1737,12 +1683,12 @@ export function StatsLeaderboardScreen({
         <View style={styles.mySectionBlock}>
           <SectionHeader
             title="个人剧本分布"
-            meta={`${computed.scripts.length} 套剧本`}
+            meta={`${myStatsModel.scripts.length} 套剧本`}
           />
 
-          {computed.scripts.length > 0 ? (
+          {myStatsModel.scripts.length > 0 ? (
             <View style={styles.rankList}>
-              {computed.scripts.map((sc, idx) => {
+              {myStatsModel.scripts.map((sc, idx) => {
                 const hasDecided = sc.goodWinRate !== null;
                 const gRate = hasDecided
                   ? Math.round((sc.goodWinRate ?? 0) * 100)
@@ -1803,7 +1749,7 @@ export function StatsLeaderboardScreen({
         <View style={styles.mySectionBlock}>
           <SectionHeader
             title="个人常驻角色分布"
-            meta={`共 ${computed.roles.length} 角色`}
+            meta={`共 ${myStatsModel.totalRolesCount} 角色`}
           />
 
           {topPersonalRoles.length > 0 ? (
