@@ -1676,6 +1676,7 @@ export function ScriptSheetFrontPage({
         color={design.ornament.color || theme.borderColor}
         isDark={Boolean(theme.isDark)}
         inset={design.ornament.inset}
+        artInset={design.ornament.artInset}
         selected={interactive && selection?.kind === 'ornament'}
         zIndex={6}
         boundsStyle={

@@ -218,8 +218,43 @@ describe('src/lib/maker engines', () => {
     expect(partial.ornament.applyToBack).toBe(true)
     expect(partial.ornament.bleedOverNightStrips).toBe(true)
     expect(partial.ornament.artSize).toBe(188)
+    expect(partial.ornament.artInset).toBe(0)
     expect(partial.ornament.customCornerUrl).toBe('')
     expect(partial.ornament.customOverlayUrl).toBe('')
+    expect(DEFAULT_MAKER_DESIGN.ornament.artInset).toBe(0)
+
+    const legacyPre36 = hydrateMakerDesign({
+      ornament: { cornerId: 'auto', borderLine: 'auto', size: 42, inset: 10, opacity: 72, color: '', applyToBack: true },
+    } as Partial<MakerDesignConfig>)
+    expect(legacyPre36.ornament.inset).toBe(10)
+    expect(legacyPre36.ornament.artInset).toBe(0)
+
+    const legacyPost36 = hydrateMakerDesign({
+      ornament: {
+        cornerId: 'art-astral-compass',
+        borderLine: 'none',
+        size: 42,
+        artSize: 188,
+        inset: 10,
+        opacity: 96,
+        color: '',
+        applyToBack: true,
+        bleedOverNightStrips: true,
+        customCornerUrl: '',
+        customOverlayUrl: '',
+      },
+    } as Partial<MakerDesignConfig>)
+    expect(legacyPost36.ornament.artInset).toBe(0)
+
+    expect(
+      hydrateMakerDesign({ ornament: { artInset: -6 } } as unknown as Partial<MakerDesignConfig>).ornament.artInset,
+    ).toBe(-6)
+    expect(
+      hydrateMakerDesign({ ornament: { artInset: -99 } } as unknown as Partial<MakerDesignConfig>).ornament.artInset,
+    ).toBe(-24)
+    expect(
+      hydrateMakerDesign({ ornament: { artInset: 99 } } as unknown as Partial<MakerDesignConfig>).ornament.artInset,
+    ).toBe(24)
     expect(partial.roleStyle.showIcons).toBe(true)
     expect(partial.roleStyle.iconFrame).toBe('none')
     expect(partial.roleStyle.dividerAlign).toBe('left')

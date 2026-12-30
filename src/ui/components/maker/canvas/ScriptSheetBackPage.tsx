@@ -172,6 +172,7 @@ export function ScriptSheetBackPage({
                 color={design.ornament.color || theme.borderColor}
                 isDark={Boolean(theme.isDark)}
                 inset={design.ornament.inset}
+                artInset={design.ornament.artInset}
                 zIndex={6}
               />
             )

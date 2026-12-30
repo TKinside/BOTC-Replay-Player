@@ -264,7 +264,8 @@ export function ElementInspectorPanel({
                 borderLine: 'auto',
                 size: 42,
                 artSize: 188,
-                inset: 0,
+                inset: theme.category === 'minimal' ? 10 : 0,
+                artInset: 0,
                 opacity: 96,
                 color: '',
                 applyToBack: true,
@@ -317,6 +318,7 @@ export function ElementInspectorPanel({
                     updateOrnament({
                       cornerId: item.id,
                       borderLine: ornament.borderLine === 'auto' ? 'none' : ornament.borderLine,
+                      artInset: 0,
                       opacity: ornament.opacity < 40 ? 96 : ornament.opacity,
                       customCornerUrl: '',
                       customOverlayUrl: '',
@@ -429,21 +431,41 @@ export function ElementInspectorPanel({
           </label>
         )}
 
-        <label className="block space-y-1">
-          <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
-            <span>{locale === 'en' ? 'Edge Inset' : '距边内缩'}</span>
-            <span>{ornament.inset}px</span>
-          </div>
-          <input
-            type="range"
-            min={-12}
-            max={24}
-            step={1}
-            value={ornament.inset}
-            onChange={(e) => updateOrnament({ inset: Number(e.target.value) })}
-            className="w-full accent-[var(--accent)]"
-          />
-        </label>
+        {usingArt ? (
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Corner Art Offset' : '彩绘距边微调'}</span>
+              <span>{ornament.artInset}px</span>
+            </div>
+            <input
+              data-testid="maker-ornament-art-inset-slider"
+              type="range"
+              min={-24}
+              max={24}
+              step={1}
+              value={ornament.artInset}
+              onChange={(e) => updateOrnament({ artInset: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        ) : (
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Frame Edge Inset' : '线框距边内缩'}</span>
+              <span>{ornament.inset}px</span>
+            </div>
+            <input
+              data-testid="maker-ornament-inset-slider"
+              type="range"
+              min={-12}
+              max={24}
+              step={1}
+              value={ornament.inset}
+              onChange={(e) => updateOrnament({ inset: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        )}
 
         <label className="block space-y-1">
           <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -527,7 +549,7 @@ export function ElementInspectorPanel({
                       const file = e.target.files?.[0]
                       if (!file) return
                       const dataUrl = await readImageFileAsDataUrl(file)
-                      updateOrnament({ [field]: dataUrl, opacity: Math.max(ornament.opacity, 92) })
+                      updateOrnament({ [field]: dataUrl, artInset: 0, opacity: Math.max(ornament.opacity, 92) })
                       e.target.value = ''
                     }}
                   />

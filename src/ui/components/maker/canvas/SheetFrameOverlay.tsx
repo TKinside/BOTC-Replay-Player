@@ -54,6 +54,7 @@ export function SheetFrameOverlay({
   color,
   isDark = false,
   inset = 0,
+  artInset = 0,
   selected = false,
   zIndex = 6,
   boundsStyle,
@@ -70,6 +71,7 @@ export function SheetFrameOverlay({
   color: string
   isDark?: boolean
   inset?: number
+  artInset?: number
   selected?: boolean
   zIndex?: number
   /** Optional override for outer container positioning (e.g. non-bleed constrained between night strips). */
@@ -116,6 +118,7 @@ export function SheetFrameOverlay({
   const containerTop = boundsStyle?.top ?? 0
   const containerBottom = boundsStyle?.bottom ?? 0
   const lineInset = activeCornerImageUrl || hasCustomOverlay ? Math.max(8, inset) : inset
+  const artEdge = Math.round(artInset) - 2
 
   return (
     <div
@@ -127,6 +130,7 @@ export function SheetFrameOverlay({
         right: `${containerRight}px`,
         bottom: `${containerBottom}px`,
         left: `${containerLeft}px`,
+        overflow: 'hidden',
         pointerEvents: 'none',
         zIndex,
       }}
@@ -217,10 +221,10 @@ export function SheetFrameOverlay({
                 height: `${scaledArtPx}px`,
                 objectFit: 'contain',
                 objectPosition: 'top left',
-                top: pos === 'tl' || pos === 'tr' ? `${inset}px` : undefined,
-                bottom: pos === 'bl' || pos === 'br' ? `${inset}px` : undefined,
-                left: pos === 'tl' || pos === 'bl' ? `${inset}px` : undefined,
-                right: pos === 'tr' || pos === 'br' ? `${inset}px` : undefined,
+                top: pos === 'tl' || pos === 'tr' ? `${artEdge}px` : undefined,
+                bottom: pos === 'bl' || pos === 'br' ? `${artEdge}px` : undefined,
+                left: pos === 'tl' || pos === 'bl' ? `${artEdge}px` : undefined,
+                right: pos === 'tr' || pos === 'br' ? `${artEdge}px` : undefined,
                 transform: cornerTransform(pos) || undefined,
                 transformOrigin: 'center center',
                 opacity: baseOp,

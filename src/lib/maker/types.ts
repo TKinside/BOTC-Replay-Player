@@ -184,7 +184,10 @@ export interface MakerCornerOrnamentConfig {
   size: number
   /** Illustrated RGBA WebP / custom corner image size in px (A4 baseline, 100–280). */
   artSize: number
+  /** Vector SVG frame/corner edge inset in px (-12–24). */
   inset: number
+  /** Illustrated corner / custom corner image edge offset in px (-24–24); 0 flushes directly to corners. */
+  artInset: number
   opacity: number
   color: string
   applyToBack: boolean
@@ -569,7 +572,8 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
     borderLine: 'auto',
     size: 42,
     artSize: 188,
-    inset: 0,
+    inset: 10,
+    artInset: 0,
     opacity: 96,
     color: '',
     applyToBack: true,
@@ -768,6 +772,10 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
         typeof raw.ornament?.artSize === 'number' && Number.isFinite(raw.ornament.artSize)
           ? Math.max(100, Math.min(280, Math.round(raw.ornament.artSize)))
           : base.ornament.artSize,
+      artInset:
+        typeof raw.ornament?.artInset === 'number' && Number.isFinite(raw.ornament.artInset)
+          ? Math.max(-24, Math.min(24, Math.round(raw.ornament.artInset)))
+          : 0,
       bleedOverNightStrips:
         typeof raw.ornament?.bleedOverNightStrips === 'boolean'
           ? raw.ornament.bleedOverNightStrips
