@@ -9,7 +9,9 @@ import {
   View,
   useWindowDimensions,
   type GestureResponderEvent,
+  type ImageStyle,
   type LayoutChangeEvent,
+  type StyleProp,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Polygon } from 'react-native-svg';
@@ -67,7 +69,11 @@ import {
   ReplayTableBubble,
 } from '../components/ReplayTableBubble';
 import { ImageLightboxModal } from '../components/ImageLightboxModal';
-import { resolveImageUri } from '../core/mobileImagePicker';
+import {
+  buildImageSource,
+  buildProxiedImageUri,
+  resolveImageUri,
+} from '../core/mobileImagePicker';
 import { authSyncStore, useAuthSync } from '../storage/authSyncStore';
 import {
   HOROLOGY_EASE_OUT,
@@ -183,6 +189,45 @@ export interface ReplayGrimoireScreenProps {
  * 36 precision ticks, spring-driven center dial hand, in-table pointer bubbles,
  * Bezier narrative arcs, press-to-hold pause, and pure-table focus mode.
  */
+function ProxiedReplayImage({
+  uri,
+  serverBaseUrl,
+  style,
+}: {
+  uri: string;
+  serverBaseUrl?: string;
+  style: StyleProp<ImageStyle>;
+}) {
+  const proxiedUri = useMemo(
+    () => buildProxiedImageUri(uri, serverBaseUrl),
+    [uri, serverBaseUrl],
+  );
+  const stageKey = `${uri}|${serverBaseUrl ?? ''}`;
+  const [stageState, setStageState] = useState<{
+    key: string;
+    stage: 0 | 1 | 2;
+  }>({ key: '', stage: 0 });
+  const stage: 0 | 1 | 2 = stageState.key === stageKey ? stageState.stage : 0;
+  const activeUri = stage === 0 ? uri : stage === 1 ? proxiedUri : null;
+  if (!activeUri) return null;
+
+  return (
+    <Image
+      key={`${stageKey}-${stage}`}
+      source={buildImageSource(activeUri, serverBaseUrl)}
+      resizeMode="cover"
+      onError={() => {
+        if (stage === 0 && proxiedUri) {
+          setStageState({ key: stageKey, stage: 1 });
+        } else {
+          setStageState({ key: stageKey, stage: 2 });
+        }
+      }}
+      style={style}
+    />
+  );
+}
+
 export function ReplayGrimoireScreen(props: ReplayGrimoireScreenProps) {
   return <ReplayGrimoireScreenContent key={props.match.id} {...props} />;
 }
@@ -1377,9 +1422,9 @@ function ReplayGrimoireScreenContent({
                       pressed ? styles.pressed : null,
                     ]}
                   >
-                    <Image
-                      source={{ uri }}
-                      resizeMode="cover"
+                    <ProxiedReplayImage
+                      uri={uri}
+                      serverBaseUrl={authSync.serverBaseUrl}
                       style={styles.bubbleImageThumb}
                     />
                   </Pressable>
@@ -1769,9 +1814,9 @@ function ReplayGrimoireScreenContent({
                                   pressed ? styles.pressed : null,
                                 ]}
                               >
-                                <Image
-                                  source={{ uri }}
-                                  resizeMode="cover"
+                                <ProxiedReplayImage
+                                  uri={uri}
+                                  serverBaseUrl={authSync.serverBaseUrl}
                                   style={styles.logImageThumb}
                                 />
                               </Pressable>

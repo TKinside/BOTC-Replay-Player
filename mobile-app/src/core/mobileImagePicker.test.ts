@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Platform } from 'react-native';
 import {
   base64ToUint8Array,
+  buildImageSource,
+  buildProxiedImageUri,
   resolveImageUri,
   uploadOrInlineEventImage,
   uploadUserAvatar,
@@ -220,5 +223,116 @@ describe('mobileImagePicker', () => {
       usedMediaBytes: 2048,
       quotaMediaBytes: 52428800,
     });
+  });
+
+  it('builds /api/image-proxy fallback URIs safely without double-proxying', () => {
+    const raw = 'https://cos.example.com/u1/avatar/a.png?sign=x';
+    expect(buildProxiedImageUri(raw, 'https://botc-replayer.top/')).toBe(
+      `https://botc-replayer.top/api/image-proxy?url=${encodeURIComponent(raw)}`,
+    );
+    expect(buildProxiedImageUri(raw, '')).toBe(
+      `/api/image-proxy?url=${encodeURIComponent(raw)}`,
+    );
+    expect(
+      buildProxiedImageUri(
+        `https://botc-replayer.top/api/image-proxy?url=${encodeURIComponent(raw)}`,
+        'https://botc-replayer.top',
+      ),
+    ).toBeNull();
+    expect(buildProxiedImageUri('data:image/png;base64,abc', 'https://botc-replayer.top')).toBeNull();
+    expect(buildProxiedImageUri('/uploads/local.png', 'https://botc-replayer.top')).toBeNull();
+    expect(buildProxiedImageUri(null, 'https://botc-replayer.top')).toBeNull();
+  });
+
+  it('builds image sources with Referer headers on native HTTP(S) URIs only', () => {
+    const originalOs = Platform.OS;
+    try {
+      (Platform as { OS: string }).OS = 'web';
+      expect(buildImageSource('https://cos.example.com/a.jpg', 'https://botc-replayer.top')).toEqual({
+        uri: 'https://cos.example.com/a.jpg',
+      });
+
+      (Platform as { OS: string }).OS = 'android';
+      expect(buildImageSource('https://cos.example.com/a.jpg', 'https://botc-replayer.top/')).toEqual({
+        uri: 'https://cos.example.com/a.jpg',
+        headers: {
+          Referer: 'https://botc-replayer.top/',
+        },
+      });
+      expect(buildImageSource('data:image/jpeg;base64,abc', 'https://botc-replayer.top')).toEqual({
+        uri: 'data:image/jpeg;base64,abc',
+      });
+    } finally {
+      (Platform as { OS: string }).OS = originalOs;
+    }
+  });
+
+  it('resolves native file:// avatar payload via fetch().blob() when no custom fetchImpl is injected', async () => {
+    const originalOs = Platform.OS;
+    const originalFetch = globalThis.fetch;
+    let putBody: unknown = null;
+    let presignByteSize = 0;
+    const mockBlob = new Blob([new Uint8Array([1, 2, 3, 4, 5])], {
+      type: 'image/jpeg',
+    });
+
+    try {
+      (Platform as { OS: string }).OS = 'android';
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === 'file:///data/user/0/app/cache/avatar.jpg') {
+          return {
+            ok: true,
+            status: 200,
+            blob: async () => mockBlob,
+          } as unknown as Response;
+        }
+        if (url.endsWith('/api/media/presign')) {
+          presignByteSize = (JSON.parse(String(init?.body)) as { byteSize: number }).byteSize;
+          return jsonResponse({
+            assetId: 'asset-native-blob',
+            cosKey: 'u1/avatar/native.jpg',
+            putUrl: 'https://cos.example.com/native.jpg',
+            publicUrl: 'https://cdn.example.com/native.jpg',
+            contentType: 'image/jpeg',
+            expiresSec: 120,
+          }, 201);
+        }
+        if (url === 'https://cos.example.com/native.jpg') {
+          putBody = init?.body;
+          return new Response(null, { status: 200 });
+        }
+        if (url.endsWith('/api/media/asset-native-blob/confirm')) {
+          return jsonResponse({
+            asset: { id: 'asset-native-blob' },
+            publicUrl: 'https://cdn.example.com/native.jpg',
+            usedMediaBytes: 5,
+            quotaMediaBytes: 52428800,
+            avatarUrl: 'https://cdn.example.com/native.jpg',
+          });
+        }
+        return jsonResponse({ error: 'unexpected' }, 404);
+      }) as unknown as typeof fetch;
+
+      const res = await uploadUserAvatar(
+        makePickedImage({
+          uri: 'file:///data/user/0/app/cache/avatar.jpg',
+          base64: undefined,
+          dataUrl: 'file:///data/user/0/app/cache/avatar.jpg',
+        }),
+        {
+          authenticated: true,
+          sessionToken: 'tok-native',
+          serverBaseUrl: 'https://botc-replayer.top',
+        },
+      );
+
+      expect(res.ok).toBe(true);
+      expect(presignByteSize).toBe(5);
+      expect(putBody).toBe(mockBlob);
+    } finally {
+      (Platform as { OS: string }).OS = originalOs;
+      globalThis.fetch = originalFetch;
+    }
   });
 });

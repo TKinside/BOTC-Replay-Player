@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   Image,
   PanResponder,
@@ -8,7 +15,9 @@ import {
   StyleSheet,
   Text,
   View,
+  type ImageStyle,
   type LayoutChangeEvent,
+  type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import {
@@ -29,7 +38,12 @@ import {
   type RoleDef,
   type StatusPatch,
 } from '../core/sharedEngine';
-import { resolveImageUri } from '../core/mobileImagePicker';
+import {
+  buildImageSource,
+  buildProxiedImageUri,
+  resolveImageUri,
+} from '../core/mobileImagePicker';
+import { authSyncStore } from '../storage/authSyncStore';
 import {
   mobileSettingsStore,
   useMobileSettings,
@@ -415,6 +429,45 @@ function FormattedLinearLogText({
   );
 }
 
+function ProxiedEventImage({
+  uri,
+  serverBaseUrl,
+  style,
+}: {
+  uri: string;
+  serverBaseUrl?: string;
+  style: StyleProp<ImageStyle>;
+}) {
+  const proxiedUri = useMemo(
+    () => buildProxiedImageUri(uri, serverBaseUrl),
+    [uri, serverBaseUrl],
+  );
+  const stageKey = `${uri}|${serverBaseUrl ?? ''}`;
+  const [stageState, setStageState] = useState<{
+    key: string;
+    stage: 0 | 1 | 2;
+  }>({ key: '', stage: 0 });
+  const stage: 0 | 1 | 2 = stageState.key === stageKey ? stageState.stage : 0;
+  const activeUri = stage === 0 ? uri : stage === 1 ? proxiedUri : null;
+  if (!activeUri) return null;
+
+  return (
+    <Image
+      key={`${stageKey}-${stage}`}
+      source={buildImageSource(activeUri, serverBaseUrl)}
+      resizeMode="cover"
+      onError={() => {
+        if (stage === 0 && proxiedUri) {
+          setStageState({ key: stageKey, stage: 1 });
+        } else {
+          setStageState({ key: stageKey, stage: 2 });
+        }
+      }}
+      style={style}
+    />
+  );
+}
+
 interface LogDragRowProps {
   event: GameEvent;
   phaseId: string;
@@ -702,9 +755,9 @@ function LogDragRow({
                     pressed ? styles.pressed : null,
                   ]}
                 >
-                  <Image
-                    source={{ uri: resolvedUri }}
-                    resizeMode="cover"
+                  <ProxiedEventImage
+                    uri={resolvedUri}
+                    serverBaseUrl={serverBaseUrl}
                     style={styles.logThumbImg}
                   />
                 </Pressable>
@@ -732,6 +785,12 @@ export function LogDragList({
   onDragStateChange,
 }: LogDragListProps) {
   const settings = useMobileSettings(mobileSettingsStore);
+  const storeServerBaseUrl = useSyncExternalStore(
+    authSyncStore.subscribe,
+    () => authSyncStore.getSnapshot().serverBaseUrl,
+    () => authSyncStore.getSnapshot().serverBaseUrl,
+  );
+  const effectiveServerBaseUrl = serverBaseUrl ?? storeServerBaseUrl;
   const isCompact = settings.logDensity === 'compact';
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
   const activeDragRef = useRef<ActiveDragState | null>(null);
@@ -974,7 +1033,7 @@ export function LogDragList({
                     compact={isCompact}
                     showInlineRoleIcons={settings.showInlineRoleIcons}
                     showPlayerStatusTags={settings.showPlayerStatusTags}
-                    serverBaseUrl={serverBaseUrl}
+                    serverBaseUrl={effectiveServerBaseUrl}
                     onDragStart={handleDragStart}
                     onDragMove={handleDragMove}
                     onDragEnd={handleDragEnd}

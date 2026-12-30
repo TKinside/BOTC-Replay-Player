@@ -241,10 +241,13 @@ function ProfileEditModalContent({
           : {}),
       };
       await authSyncStore.updateCachedUser(latestUser);
-      if (!mountedRef.current) return;
+      const refreshed = await authSyncStore.refreshProfile();
+      if (!mountedRef.current || controller.signal.aborted) return;
+      const syncedUser = refreshed ?? latestUser;
+      setCurrentAvatarUrl(syncedUser.avatarUrl ?? null);
       triggerHaptic('success');
       setProfileNotice('头像已更新。');
-      onSaved?.(latestUser);
+      onSaved?.(syncedUser);
     } catch (err) {
       if (!mountedRef.current || controller.signal.aborted) return;
       triggerHaptic('warning');
@@ -273,10 +276,13 @@ function ProfileEditModalContent({
         usedMediaBytes: res.usedMediaBytes,
       };
       await authSyncStore.updateCachedUser(latestUser);
-      if (!mountedRef.current) return;
+      const refreshed = await authSyncStore.refreshProfile();
+      if (!mountedRef.current || controller.signal.aborted) return;
+      const syncedUser = refreshed ?? latestUser;
+      setCurrentAvatarUrl(syncedUser.avatarUrl ?? null);
       triggerHaptic('success');
       setProfileNotice('已恢复默认文字头像。');
-      onSaved?.(latestUser);
+      onSaved?.(syncedUser);
     } catch (err) {
       if (!mountedRef.current || controller.signal.aborted) return;
       triggerHaptic('warning');

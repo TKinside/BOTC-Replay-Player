@@ -19,6 +19,7 @@ export interface MediaRouterOptions {
   userStore: Pick<UserAccountStore, 'findValidUserSession'>
   cosClient: CosClient
   allowedOrigins?: readonly string[]
+  onPublicDataChanged?: () => void
 }
 
 /** Mount Phase 4 Tencent COS direct-upload media endpoints. */
@@ -146,6 +147,9 @@ export function createMediaRouter(options: MediaRouterOptions): express.Router {
         return
       }
 
+      if (confirmed.asset.kind === 'avatar') {
+        options.onPublicDataChanged?.()
+      }
       const publicUrl = buildCosPublicUrl(options.cosClient.config, confirmed.asset.cosKey)
       const avatarUrl = buildCosPublicUrl(options.cosClient.config, confirmed.avatarKey)
       res.status(200).json({
@@ -173,6 +177,7 @@ export function createMediaRouter(options: MediaRouterOptions): express.Router {
             .catch(() => undefined)
         }
       }
+      options.onPublicDataChanged?.()
       res.status(200).json({
         ok: true,
         avatarUrl: null,

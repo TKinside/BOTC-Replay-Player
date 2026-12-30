@@ -420,6 +420,9 @@ async function startServer() {
       userStore,
       cosClient,
       allowedOrigins,
+      onPublicDataChanged: () => {
+        socialStore.invalidatePublicCache()
+      },
     }),
   )
   app.use(

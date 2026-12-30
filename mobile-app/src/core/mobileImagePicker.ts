@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Platform, type ImageURISource } from 'react-native';
 import type { EventImageAttachment } from '@/domain';
 import {
   DEFAULT_PRODUCTION_SERVER_BASE_URL,
@@ -148,6 +148,56 @@ export function resolveImageUri(
       ? normalizeServerBaseUrl(serverBaseUrl)
       : DEFAULT_PRODUCTION_SERVER_BASE_URL;
   return `${base}${normalizedPath}`;
+}
+
+const ALREADY_PROXIED_RE = /^https?:\/\/[^/?#]+\/api\/image-proxy(?:[/?#]|$)/i;
+
+/**
+ * Build a server-signed COS `/api/image-proxy` fallback URI for external HTTP(S) images.
+ * Returns `null` for non-HTTP(S) URIs or URLs already routed through `/api/image-proxy`.
+ */
+export function buildProxiedImageUri(
+  url: string | null | undefined,
+  serverBaseUrl?: string | null,
+): string | null {
+  if (typeof url !== 'string') return null;
+  const cleanUrl = url.trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) return null;
+  if (ALREADY_PROXIED_RE.test(cleanUrl)) return null;
+
+  if (serverBaseUrl === '') {
+    return `/api/image-proxy?url=${encodeURIComponent(cleanUrl)}`;
+  }
+  const cleanBase =
+    typeof serverBaseUrl === 'string' && serverBaseUrl.trim().length > 0
+      ? normalizeServerBaseUrl(serverBaseUrl)
+      : DEFAULT_PRODUCTION_SERVER_BASE_URL;
+  return `${cleanBase}/api/image-proxy?url=${encodeURIComponent(cleanUrl)}`;
+}
+
+/**
+ * Build a React Native `<Image source={...} />` object.
+ * Sends a `Referer` header matching the server origin on native platforms for HTTP(S) URLs
+ * so referer-protected COS buckets allow direct loading before falling back to `/api/image-proxy`.
+ */
+export function buildImageSource(
+  uri: string,
+  serverBaseUrl?: string | null,
+): ImageURISource {
+  const cleanUri = uri.trim();
+  if (Platform.OS === 'web' || !/^https?:\/\//i.test(cleanUri)) {
+    return { uri: cleanUri };
+  }
+  const cleanBase =
+    typeof serverBaseUrl === 'string' && serverBaseUrl.trim().length > 0
+      ? normalizeServerBaseUrl(serverBaseUrl)
+      : DEFAULT_PRODUCTION_SERVER_BASE_URL;
+  return {
+    uri: cleanUri,
+    headers: {
+      Referer: `${cleanBase}/`,
+    },
+  };
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -459,6 +509,37 @@ function extractBytesFromPickedImage(picked: PickedImage): Uint8Array | null {
   return null;
 }
 
+async function resolveUploadPayload(
+  picked: PickedImage,
+  authContext?: ImageUploadAuthContext | null,
+): Promise<{ data: Blob | Uint8Array; byteSize: number } | null> {
+  const canUseNativeBlob =
+    Platform.OS !== 'web' &&
+    !authContext?.fetchImpl &&
+    typeof picked.uri === 'string' &&
+    /^(?:file|content):\/\//i.test(picked.uri.trim());
+
+  if (canUseNativeBlob && typeof globalThis.fetch === 'function') {
+    try {
+      const localRes = await globalThis.fetch(picked.uri.trim());
+      if (localRes.ok && typeof localRes.blob === 'function') {
+        const blob = await localRes.blob();
+        if (blob && blob.size > 0) {
+          return { data: blob, byteSize: blob.size };
+        }
+      }
+    } catch {
+      // Fall back to base64 bytes when local URI blob loading is unavailable.
+    }
+  }
+
+  const bytes = extractBytesFromPickedImage(picked);
+  if (bytes && bytes.byteLength > 0) {
+    return { data: bytes, byteSize: bytes.byteLength };
+  }
+  return null;
+}
+
 /**
  * Upload an event image attachment via COS presign/PUT/confirm when signed in and COS media
  * is enabled, falling back cleanly to the compressed inline `dataUrl` when offline or unconfigured.
@@ -481,8 +562,8 @@ export async function uploadOrInlineEventImage(
     authContext.cosMediaConfigured !== false;
 
   if (canUpload && authContext?.sessionToken) {
-    const bytes = extractBytesFromPickedImage(picked);
-    if (bytes && bytes.byteLength > 0) {
+    const payload = await resolveUploadPayload(picked, authContext);
+    if (payload && payload.byteSize > 0) {
       try {
         const confirmed = await uploadMediaViaPresign(
           authContext.serverBaseUrl,
@@ -490,8 +571,8 @@ export async function uploadOrInlineEventImage(
           {
             kind: 'event_image',
             contentType: picked.mimeType,
-            data: bytes,
-            byteSize: bytes.byteLength,
+            data: payload.data,
+            byteSize: payload.byteSize,
           },
           {
             fetchImpl: authContext.fetchImpl,
@@ -542,8 +623,8 @@ export async function uploadUserAvatar(
       error: '请先登录云端账号后再上传头像',
     };
   }
-  const bytes = extractBytesFromPickedImage(picked);
-  if (!bytes || bytes.byteLength === 0) {
+  const payload = await resolveUploadPayload(picked, authContext);
+  if (!payload || payload.byteSize <= 0) {
     return {
       ok: false,
       avatarUrl: null,
@@ -557,8 +638,8 @@ export async function uploadUserAvatar(
       {
         kind: 'avatar',
         contentType: picked.mimeType,
-        data: bytes,
-        byteSize: bytes.byteLength,
+        data: payload.data,
+        byteSize: payload.byteSize,
       },
       {
         fetchImpl: authContext.fetchImpl,

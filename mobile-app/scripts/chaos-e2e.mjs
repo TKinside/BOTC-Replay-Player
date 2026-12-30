@@ -1838,6 +1838,15 @@ async function scenario06LoginLogoutReloginIsolation(driver) {
     if (url.includes('/api/auth/logout')) {
       return { status: 200, body: { authenticated: false } };
     }
+    if (url.includes('/api/auth/me')) {
+      return {
+        status: 200,
+        body: {
+          authenticated: isA || isB,
+          user: isA ? userA : isB ? userB : null,
+        },
+      };
+    }
     if (url.includes('/api/capabilities')) {
       return {
         status: 200,
@@ -2411,6 +2420,15 @@ async function scenario13ProfileSyncStuckRecoveryAndSettings(driver) {
   let bootstrapCalls = 0;
 
   driver.setRouteHandler(({ url }) => {
+    if (url.includes('/api/auth/me')) {
+      return {
+        status: 200,
+        body: {
+          authenticated: true,
+          user,
+        },
+      };
+    }
     if (url.includes('/api/capabilities')) {
       return {
         status: 200,
@@ -3415,6 +3433,7 @@ async function scenario20ProfileEditAvatarSettingsAndTrash(driver) {
   let profilePatchPayload = null;
   let statsOptInPatchPayload = null;
   let restoredTrashId = null;
+  let profileMeGetCount = 0;
 
   driver.setRouteHandler(({ url, method, postData }) => {
     if (url.includes('/api/capabilities')) {
@@ -3435,6 +3454,10 @@ async function scenario20ProfileEditAvatarSettingsAndTrash(driver) {
           user: currentUser,
         },
       };
+    }
+    if (url.includes('/api/auth/me') && method === 'GET') {
+      profileMeGetCount += 1;
+      return { status: 200, body: { authenticated: true, user: currentUser } };
     }
     if (url.includes('/api/auth/me') && method === 'PATCH') {
       profilePatchPayload = postData ? JSON.parse(postData) : {};
@@ -3536,6 +3559,13 @@ async function scenario20ProfileEditAvatarSettingsAndTrash(driver) {
   await driver.navigate(driver.appUrl({ screen: 'profile' }));
   await driver.waitForTestId('profile-user-avatar', { timeoutMs: 8000 });
   await driver.waitForTestId('profile-edit-btn', { timeoutMs: 8000 });
+  await driver.waitForTestId('profile-user-bio', { timeoutMs: 4000 });
+  await driver.waitForTestId('profile-media-quota', { timeoutMs: 4000 });
+  await driver.waitForTestId('profile-recovery-remaining', { timeoutMs: 4000 });
+  assert(
+    profileMeGetCount >= 1,
+    `Expected GET /api/auth/me refresh on entering profile screen, got ${profileMeGetCount}`,
+  );
 
   // Verify UserAvatar actually loaded our real PNG image (relative URL resolved cleanly)
   await driver.waitFor(

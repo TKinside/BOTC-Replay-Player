@@ -1003,7 +1003,7 @@ export function StatsLeaderboardScreen({
 
   const handleToggleStatsOptIn = useCallback(async () => {
     if (!isLoggedIn || !auth.user || !auth.sessionToken || optInSaving) return;
-    const nextOptIn = !auth.user.statsOptIn;
+    const nextOptIn = !(auth.user.statsOptIn ?? true);
     triggerHaptic('selection');
     setOptInSaving(true);
     setOptInError(null);
@@ -2212,7 +2212,7 @@ export function StatsLeaderboardScreen({
               <Text style={styles.optInHint} numberOfLines={1}>
                 {optInError
                   ? optInError
-                  : auth.user.statsOptIn
+                  : (auth.user.statsOptIn ?? true)
                     ? '已开启，云端完结局将匿名计入大榜'
                     : '已关闭，你的对局不计入全站大榜'}
               </Text>
@@ -2221,7 +2221,7 @@ export function StatsLeaderboardScreen({
               testID="stats-optin-toggle"
               accessibilityRole="switch"
               accessibilityState={{
-                checked: Boolean(auth.user.statsOptIn),
+                checked: Boolean(auth.user.statsOptIn ?? true),
                 disabled: optInSaving,
               }}
               accessibilityLabel="参与全站匿名统计开关"
@@ -2229,14 +2229,14 @@ export function StatsLeaderboardScreen({
               onPress={() => void handleToggleStatsOptIn()}
               style={({ pressed }) => [
                 styles.optInSwitchTrack,
-                auth.user?.statsOptIn ? styles.optInSwitchTrackOn : null,
+                (auth.user?.statsOptIn ?? true) ? styles.optInSwitchTrackOn : null,
                 pressed ? styles.rowPressed : null,
               ]}
             >
               <View
                 style={[
                   styles.optInSwitchThumb,
-                  auth.user?.statsOptIn ? styles.optInSwitchThumbOn : null,
+                  (auth.user?.statsOptIn ?? true) ? styles.optInSwitchThumbOn : null,
                 ]}
               />
             </Pressable>

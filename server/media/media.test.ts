@@ -70,6 +70,7 @@ const activeHarnesses: Harness[] = []
 async function createHarness(opts?: {
   mediaConfigured?: boolean
   quotaMediaBytes?: number
+  onPublicDataChanged?: () => void
 }): Promise<Harness> {
   const db = openAnnouncementDb(':memory:')
   runServerMigrations(db, '2026-12-21T00:00:00.000Z')
@@ -112,6 +113,7 @@ async function createHarness(opts?: {
       mediaStore,
       userStore,
       cosClient: mockCos.client,
+      onPublicDataChanged: opts?.onPublicDataChanged,
     }),
   )
   const server: Server = await new Promise((resolve) => {
@@ -344,5 +346,53 @@ describe('Phase 4 COS media API', () => {
       body: JSON.stringify({ kind: 'avatar', contentType: 'image/webp', byteSize: 1024 }),
     })
     expect(res.status).toBe(403)
+  })
+
+  it('invokes onPublicDataChanged on avatar confirm and DELETE /api/media/avatar only', async () => {
+    const onPublicDataChanged = vi.fn()
+    const h = await createHarness({
+      quotaMediaBytes: 5 * 1024 * 1024,
+      onPublicDataChanged,
+    })
+
+    // Confirm event_image should NOT trigger public cache invalidation
+    const eventPresign = (await (
+      await fetch(`${h.baseUrl}/api/media/presign`, {
+        method: 'POST',
+        headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'event_image', contentType: 'image/webp', byteSize: 20_000 }),
+      })
+    ).json()) as { assetId: string; cosKey: string }
+    h.mockCos.objects.set(eventPresign.cosKey, { size: 18_000, contentType: 'image/webp' })
+    const eventConfirm = await fetch(`${h.baseUrl}/api/media/${eventPresign.assetId}/confirm`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA },
+    })
+    expect(eventConfirm.status).toBe(200)
+    expect(onPublicDataChanged).toHaveBeenCalledTimes(0)
+
+    // Confirm avatar SHOULD trigger public cache invalidation
+    const avatarPresign = (await (
+      await fetch(`${h.baseUrl}/api/media/presign`, {
+        method: 'POST',
+        headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'avatar', contentType: 'image/webp', byteSize: 20_000 }),
+      })
+    ).json()) as { assetId: string; cosKey: string }
+    h.mockCos.objects.set(avatarPresign.cosKey, { size: 19_000, contentType: 'image/webp' })
+    const avatarConfirm = await fetch(`${h.baseUrl}/api/media/${avatarPresign.assetId}/confirm`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA },
+    })
+    expect(avatarConfirm.status).toBe(200)
+    expect(onPublicDataChanged).toHaveBeenCalledTimes(1)
+
+    // DELETE /api/media/avatar SHOULD trigger public cache invalidation
+    const deleteRes = await fetch(`${h.baseUrl}/api/media/avatar`, {
+      method: 'DELETE',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA },
+    })
+    expect(deleteRes.status).toBe(200)
+    expect(onPublicDataChanged).toHaveBeenCalledTimes(2)
   })
 })

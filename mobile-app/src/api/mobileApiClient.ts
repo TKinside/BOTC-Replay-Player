@@ -25,10 +25,14 @@ import type {
   CloudScriptEnvelope,
   CloudTrashItem,
   CloudUsageSummary,
-  SyncBootstrapResponse,
+  SyncBootstrapResponse as SharedSyncBootstrapResponse,
   SyncTrashKind,
 } from '@/lib/syncContent';
 import type { Match, SavedCustomScript } from '../core/sharedEngine';
+
+export interface SyncBootstrapResponse extends SharedSyncBootstrapResponse {
+  user?: AuthUser | null;
+}
 
 export const DEFAULT_PRODUCTION_SERVER_BASE_URL = 'https://botc-replayer.top';
 export const MOBILE_CLIENT_HEADER_NAME = 'X-Botc-Client';
@@ -984,6 +988,7 @@ export function hydrateDedupedBootstrap(
     matches,
     scripts,
     preferences: raw.preferences,
+    ...(raw.user !== undefined ? { user: raw.user } : {}),
   };
 }
 
@@ -1195,6 +1200,29 @@ function resolveBinaryByteSize(
   return 0;
 }
 
+function normalizePutBody(
+  data: Blob | Uint8Array | ArrayBuffer,
+): Blob | ArrayBuffer {
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    return data;
+  }
+  if (data instanceof ArrayBuffer) {
+    return data;
+  }
+  if (data instanceof Uint8Array) {
+    // Avoid passing raw Uint8Array views directly to RN Android whatwg-fetch,
+    // which can drop or corrupt binary bytes when slicing a pooled buffer.
+    const { buffer, byteOffset, byteLength } = data;
+    if (typeof ArrayBuffer !== 'undefined' && buffer instanceof ArrayBuffer) {
+      return buffer.slice(byteOffset, byteOffset + byteLength);
+    }
+    const copy = new Uint8Array(byteLength);
+    copy.set(data);
+    return copy.buffer;
+  }
+  return data;
+}
+
 export async function uploadMediaViaPresign(
   baseUrl: string,
   token: string,
@@ -1259,7 +1287,7 @@ export async function uploadMediaViaPresign(
       headers: {
         'Content-Type': presigned.contentType || input.contentType,
       },
-      body: input.data as unknown as BodyInit,
+      body: normalizePutBody(input.data) as unknown as BodyInit,
       signal: controller.signal,
     });
     if (!putRes.ok) {
@@ -1930,6 +1958,5 @@ export type {
   SocialItemKind,
   SocialItemVisibility,
   StorytellerDirectoryItem,
-  SyncBootstrapResponse,
   SyncTrashKind,
 };

@@ -1,4 +1,5 @@
 import type { Match, SavedCustomScript } from '@/domain'
+import type { AuthUser } from '@/lib/accountContent'
 import type {
   CloudPreferencesPayload,
   CloudTrashItem,
@@ -8,6 +9,10 @@ import type {
   SyncBootstrapResponse,
   SyncTrashKind,
 } from '@/lib/syncContent'
+
+export interface SyncBootstrapWithUser extends SyncBootstrapResponse {
+  user?: AuthUser | null
+}
 
 export class SyncApiError extends Error {
   status: number
@@ -119,7 +124,7 @@ type RawCloudScriptEnvelope = Omit<SyncBootstrapResponse['scripts'][number], 'sc
     | null
 }
 
-type RawSyncBootstrapResponse = Omit<SyncBootstrapResponse, 'matches' | 'scripts'> & {
+type RawSyncBootstrapResponse = Omit<SyncBootstrapWithUser, 'matches' | 'scripts'> & {
   scriptSnapshots?: Record<string, Match['script']>
   matches: RawCloudMatchEnvelope[]
   scripts: RawCloudScriptEnvelope[]
@@ -132,7 +137,7 @@ type RawSyncBootstrapResponse = Omit<SyncBootstrapResponse, 'matches' | 'scripts
  */
 function hydrateDedupedBootstrap(
   raw: RawSyncBootstrapResponse,
-): SyncBootstrapResponse {
+): SyncBootstrapWithUser {
   const snapshots =
     raw.scriptSnapshots && typeof raw.scriptSnapshots === 'object'
       ? raw.scriptSnapshots
@@ -240,13 +245,14 @@ function hydrateDedupedBootstrap(
     matches,
     scripts,
     preferences: raw.preferences,
+    ...(raw.user !== undefined ? { user: raw.user } : {}),
   }
 }
 
 export async function fetchSyncBootstrap(
   since?: string | null,
   signal?: AbortSignal,
-): Promise<SyncBootstrapResponse> {
+): Promise<SyncBootstrapWithUser> {
   const params = new URLSearchParams()
   if (since) params.set('since', since)
   params.set('dedupeScripts', '1')

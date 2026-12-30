@@ -8,7 +8,11 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { extractAvatarMonogram } from '@/lib/socialContent';
-import { resolveImageUri } from '../core/mobileImagePicker';
+import {
+  buildImageSource,
+  buildProxiedImageUri,
+  resolveImageUri,
+} from '../core/mobileImagePicker';
 import { COLORS, FONTS, RADII } from '../theme/gothicTarot';
 import { ClocktowerCrestIcon } from './TarotPrimitives';
 
@@ -42,9 +46,25 @@ export function UserAvatar({
     () => resolveImageUri(avatarUrl, serverBaseUrl),
     [avatarUrl, serverBaseUrl],
   );
-  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const proxiedUri = useMemo(
+    () => buildProxiedImageUri(resolvedUri, serverBaseUrl),
+    [resolvedUri, serverBaseUrl],
+  );
+  const stageKey = `${resolvedUri ?? ''}|${serverBaseUrl ?? ''}`;
+  const [imageStage, setImageStage] = useState<{
+    key: string;
+    stage: 0 | 1 | 2;
+  }>({ key: '', stage: 0 });
+  const stage: 0 | 1 | 2 = imageStage.key === stageKey ? imageStage.stage : 0;
 
-  const showImage = Boolean(resolvedUri && failedUri !== resolvedUri);
+  const activeUri =
+    stage === 0 ? resolvedUri : stage === 1 ? proxiedUri : null;
+  const imageSource = useMemo(
+    () => (activeUri ? buildImageSource(activeUri, serverBaseUrl) : null),
+    [activeUri, serverBaseUrl],
+  );
+
+  const showImage = Boolean(activeUri && imageSource);
   const hasIdentityText =
     Boolean(displayName && displayName.trim().length > 0) ||
     Boolean(handle && handle.trim().length > 0);
@@ -70,12 +90,19 @@ export function UserAvatar({
         style,
       ]}
     >
-      {showImage && resolvedUri ? (
+      {showImage && imageSource ? (
         <Image
+          key={`${stageKey}-${stage}`}
           testID={testID ? `${testID}-image` : undefined}
-          source={{ uri: resolvedUri }}
+          source={imageSource}
           resizeMode="cover"
-          onError={() => setFailedUri(resolvedUri)}
+          onError={() => {
+            if (stage === 0 && proxiedUri) {
+              setImageStage({ key: stageKey, stage: 1 });
+            } else {
+              setImageStage({ key: stageKey, stage: 2 });
+            }
+          }}
           style={styles.image}
         />
       ) : hasIdentityText && monogram ? (

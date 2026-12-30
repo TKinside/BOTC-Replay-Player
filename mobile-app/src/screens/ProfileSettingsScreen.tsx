@@ -151,6 +151,18 @@ function mapGroupBadgeTone(tone?: GroupBadgeTone): GothicBadgeTone {
   }
 }
 
+function formatMediaBytes(bytes: number | undefined | null): string {
+  const safe =
+    typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0
+      ? bytes
+      : 0;
+  if (safe < 1024) return `${Math.round(safe)} B`;
+  if (safe < 1024 * 1024) {
+    return `${(safe / 1024).toFixed(safe >= 100 * 1024 ? 0 : 1)} KB`;
+  }
+  return `${(safe / (1024 * 1024)).toFixed(safe >= 10 * 1024 * 1024 ? 1 : 2)} MB`;
+}
+
 function getSyncBadgeDisplay(syncState: AuthSyncState): {
   label: string;
   tone: GothicBadgeTone;
@@ -462,6 +474,12 @@ export function ProfileSettingsScreen({
     };
   }, []);
 
+  useEffect(() => {
+    if (authSync.initialized && authSync.authenticated && authSync.sessionToken) {
+      void authSyncStore.refreshProfile();
+    }
+  }, [authSync.initialized, authSync.authenticated, authSync.sessionToken]);
+
   // Cloud sync & pull-to-refresh state
   const [syncActionError, setSyncActionError] = useState<string | null>(null);
   const [pullRefreshing, setPullRefreshing] = useState<boolean>(false);
@@ -628,6 +646,7 @@ export function ProfileSettingsScreen({
     setSyncActionError(null);
     try {
       if (authSync.authenticated) {
+        await authSync.refreshProfile();
         await authSyncStore.syncNow(mobileMatchStore, { forceRestart: true });
       } else {
         await authSync.initialize();
@@ -1208,6 +1227,31 @@ export function ProfileSettingsScreen({
                       setProfileEditVisible(true);
                     }}
                   />
+                </View>
+
+                {authSync.user.bio?.trim() ? (
+                  <Text testID="profile-user-bio" style={styles.identityBio}>
+                    {authSync.user.bio.trim()}
+                  </Text>
+                ) : null}
+
+                <View
+                  testID="profile-quota-meta-row"
+                  style={styles.profileQuotaRow}
+                >
+                  <Text
+                    testID="profile-media-quota"
+                    style={styles.profileQuotaText}
+                  >
+                    媒体空间 {formatMediaBytes(authSync.user.usedMediaBytes)} /{' '}
+                    {formatMediaBytes(authSync.user.quotaMediaBytes)}
+                  </Text>
+                  <Text
+                    testID="profile-recovery-remaining"
+                    style={styles.profileQuotaText}
+                  >
+                    恢复码 {authSync.user.recoveryCodesRemaining ?? 0} 枚
+                  </Text>
                 </View>
 
                 <View style={styles.syncMetaRow}>
@@ -2874,6 +2918,25 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.mono,
     fontSize: 12,
     color: COLORS.inkSecondary,
+  },
+  identityBio: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.inkSecondary,
+  },
+  profileQuotaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingTop: SPACING.xs,
+  },
+  profileQuotaText: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    color: COLORS.inkMuted,
+    fontVariant: ['tabular-nums'],
   },
   syncMetaRow: {
     flexDirection: 'row',

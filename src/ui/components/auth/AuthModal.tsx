@@ -202,15 +202,47 @@ function LoggedInAccountPanel({
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarErr, setAvatarErr] = useState<string | null>(null)
-  const [displayName, setDisplayName] = useState(user.displayName)
-  const [folioTitle, setFolioTitle] = useState(user.folioTitle ?? '')
-  const [bio, setBio] = useState(user.bio)
-  const [email, setEmail] = useState(user.email ?? '')
-  const [visibility, setVisibility] = useState<ProfileVisibility>(user.profileVisibility)
-  const [showStats, setShowStats] = useState(user.showStatsOnProfile)
+  const [profileDraft, setProfileDraft] = useState<{
+    displayName: string
+    folioTitle: string
+    bio: string
+    email: string
+    visibility: ProfileVisibility
+    showStats: boolean
+  } | null>(null)
+  const displayName = profileDraft?.displayName ?? user.displayName
+  const folioTitle = profileDraft?.folioTitle ?? (user.folioTitle ?? '')
+  const bio = profileDraft?.bio ?? user.bio
+  const email = profileDraft?.email ?? (user.email ?? '')
+  const visibility = profileDraft?.visibility ?? user.profileVisibility
+  const showStats = profileDraft?.showStats ?? user.showStatsOnProfile
   const [savingProfile, setSavingProfile] = useState(false)
   const [profileMsg, setProfileMsg] = useState<string | null>(null)
   const [profileErr, setProfileErr] = useState<string | null>(null)
+
+  function updateProfileField<
+    K extends 'displayName' | 'folioTitle' | 'bio' | 'email' | 'visibility' | 'showStats',
+  >(
+    key: K,
+    value: {
+      displayName: string
+      folioTitle: string
+      bio: string
+      email: string
+      visibility: ProfileVisibility
+      showStats: boolean
+    }[K],
+  ) {
+    setProfileDraft((prev) => ({
+      displayName: prev?.displayName ?? user.displayName,
+      folioTitle: prev?.folioTitle ?? (user.folioTitle ?? ''),
+      bio: prev?.bio ?? user.bio,
+      email: prev?.email ?? (user.email ?? ''),
+      visibility: prev?.visibility ?? user.profileVisibility,
+      showStats: prev?.showStats ?? user.showStatsOnProfile,
+      [key]: value,
+    }))
+  }
 
   const [securityOpen, setSecurityOpen] = useState(false)
   const [curPwd, setCurPwd] = useState('')
@@ -241,6 +273,7 @@ function LoggedInAccountPanel({
         showStatsOnProfile: showStats,
       })
       onUserUpdated(res.user)
+      setProfileDraft(null)
       setProfileMsg(t('common:auth.profileSaved'))
     } catch (err) {
       setProfileErr(err instanceof Error ? err.message : t('common:auth.errActionFailed'))
@@ -590,7 +623,7 @@ function LoggedInAccountPanel({
               type="text"
               maxLength={32}
               value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
+              onChange={(e) => updateProfileField('displayName', e.target.value)}
               className={INPUT_CLS}
             />
           </div>
@@ -602,7 +635,7 @@ function LoggedInAccountPanel({
               type="email"
               maxLength={120}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => updateProfileField('email', e.target.value)}
               placeholder={t('common:auth.emailPlaceholder')}
               className={INPUT_CLS}
             />
@@ -617,7 +650,7 @@ function LoggedInAccountPanel({
             maxLength={24}
             data-testid="auth-folio-title-input"
             value={folioTitle}
-            onChange={(e) => setFolioTitle(e.target.value)}
+            onChange={(e) => updateProfileField('folioTitle', e.target.value)}
             placeholder={t('common:publicPlaza.folioTitlePlaceholder')}
             className={INPUT_CLS}
           />
@@ -630,7 +663,7 @@ function LoggedInAccountPanel({
             rows={2}
             maxLength={200}
             value={bio}
-            onChange={(e) => setBio(e.target.value)}
+            onChange={(e) => updateProfileField('bio', e.target.value)}
             placeholder={t('common:auth.bioPlaceholder')}
             className={INPUT_CLS}
           />
@@ -641,7 +674,9 @@ function LoggedInAccountPanel({
           </label>
           <select
             value={user.allowPublicProfile ? visibility : 'private'}
-            onChange={(e) => setVisibility(e.target.value as ProfileVisibility)}
+            onChange={(e) =>
+              updateProfileField('visibility', e.target.value as ProfileVisibility)
+            }
             className={INPUT_CLS}
           >
             {PROFILE_VISIBILITIES.map((v) => (
@@ -667,7 +702,7 @@ function LoggedInAccountPanel({
           <input
             type="checkbox"
             checked={showStats}
-            onChange={(e) => setShowStats(e.target.checked)}
+            onChange={(e) => updateProfileField('showStats', e.target.checked)}
           />
           <span>{t('common:auth.showStatsLabel')}</span>
         </label>

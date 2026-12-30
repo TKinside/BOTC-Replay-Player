@@ -2692,4 +2692,134 @@ describe('authSyncStore', () => {
     expect(store.getSnapshot().trashCount).toBe(1);
     store.dispose();
   });
+
+  it('syncs updated profile fields via bootstrap.user and /api/auth/me fallback, and handles refreshProfile 401 cleanly', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_profile_sync_1');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    let mode: 'bootstrap-user' | 'me-fallback' | 'me-fail' | 'me-401' = 'bootstrap-user';
+    let meCalls = 0;
+
+    const webEditedUser = makeAuthUser({
+      displayName: '网页端改名',
+      folioTitle: '网页端新卷宗',
+      bio: '网页端简介更新',
+      avatarUrl: 'https://cdn.example.com/avatar-v2.png',
+      usedMediaBytes: 40960,
+      updatedAt: '2026-12-30T10:00:00.000Z',
+    });
+
+    const fallbackUser = makeAuthUser({
+      displayName: '兜底拉取昵称',
+      folioTitle: '兜底卷宗',
+      bio: '来自 /api/auth/me',
+      avatarUrl: 'https://cdn.example.com/avatar-v3.png',
+      usedMediaBytes: 81920,
+      updatedAt: '2026-12-30T10:05:00.000Z',
+    });
+
+    const mockFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: true,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: true,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser({
+            displayName: '本地旧昵称',
+            folioTitle: '旧卷宗',
+            bio: '旧简介',
+            avatarUrl: null,
+          }),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-12-30T10:00:00.000Z',
+          serverTime: '2026-12-30T10:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+          ...(mode === 'bootstrap-user' ? { user: webEditedUser } : {}),
+        });
+      }
+      if (url.includes('/api/auth/me')) {
+        meCalls += 1;
+        if (mode === 'me-fail') {
+          throw new Error('network down');
+        }
+        if (mode === 'me-401') {
+          return jsonResponse({ error: '登录已过期' }, 401);
+        }
+        return jsonResponse({
+          authenticated: true,
+          user: fallbackUser,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+
+    await store.initialize();
+    expect(store.getSnapshot().user?.displayName).toBe('本地旧昵称');
+
+    // 1. bootstrap.user updates snapshot & persists without extra /api/auth/me call
+    await store.syncNow(matchStore);
+    expect(meCalls).toBe(0);
+    expect(store.getSnapshot().user?.displayName).toBe('网页端改名');
+    expect(store.getSnapshot().user?.folioTitle).toBe('网页端新卷宗');
+    expect(store.getSnapshot().user?.bio).toBe('网页端简介更新');
+    expect(store.getSnapshot().user?.avatarUrl).toBe('https://cdn.example.com/avatar-v2.png');
+    expect((await db.getPreference<AuthUser>(CACHED_USER_PREF_KEY))?.avatarUrl).toBe(
+      'https://cdn.example.com/avatar-v2.png',
+    );
+
+    // 2. Missing bootstrap.user falls back to GET /api/auth/me
+    mode = 'me-fallback';
+    await store.syncNow(matchStore, { forceFull: true });
+    expect(meCalls).toBe(1);
+    expect(store.getSnapshot().user?.displayName).toBe('兜底拉取昵称');
+    expect(store.getSnapshot().user?.folioTitle).toBe('兜底卷宗');
+    expect(store.getSnapshot().user?.avatarUrl).toBe('https://cdn.example.com/avatar-v3.png');
+
+    // 3. Fallback failure is non-fatal during syncNow
+    mode = 'me-fail';
+    const summary = await store.syncNow(matchStore, { forceFull: true });
+    expect(summary).not.toBeNull();
+    expect(store.getSnapshot().syncState).toBe('synced');
+    expect(store.getSnapshot().user?.displayName).toBe('兜底拉取昵称');
+
+    // 4. refreshProfile() handles 401 by clearing session and cached user
+    mode = 'me-401';
+    const refreshed = await store.refreshProfile();
+    expect(refreshed).toBeNull();
+    expect(store.getSnapshot().authenticated).toBe(false);
+    expect(store.getSnapshot().user).toBeNull();
+    expect(await secureStore.getSecret(SESSION_TOKEN_SECRET_KEY)).toBeNull();
+    expect(await db.getPreference<AuthUser>(CACHED_USER_PREF_KEY)).toBeNull();
+    store.dispose();
+  });
 });

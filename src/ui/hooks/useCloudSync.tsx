@@ -230,6 +230,7 @@ function buildCopyId(prefix: 'match' | 'script'): string {
 /** Local-first cloud sync provider running quietly only when authenticated on a sync-enabled server. */
 export function CloudSyncProvider({ children }: { children: ReactNode }) {
   const auth = useAuth()
+  const { syncUser } = auth
   const { locale } = useLocale()
   const syncEnabled = Boolean(
     auth.authAvailable && auth.capabilities.sync && auth.user,
@@ -437,6 +438,9 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         // 6. Incremental pull
         if (options?.forcePull !== false) {
           const delta = await fetchSyncBootstrap(metaRef.current.cursor)
+          if (delta.user !== undefined) {
+            syncUser(delta.user)
+          }
           lastPullMsRef.current = Date.now()
           latestUsage = delta.usage
           setTrashCount(delta.trashCount)
@@ -509,7 +513,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [commitMeta, removeConflict, upsertConflict, userId],
+    [commitMeta, removeConflict, syncUser, upsertConflict, userId],
   )
 
   useEffect(() => {
@@ -545,6 +549,9 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
     setStatus('syncing')
     try {
       const boot = await fetchSyncBootstrap(null)
+      if (boot.user !== undefined) {
+        syncUser(boot.user)
+      }
       lastPullMsRef.current = Date.now()
       setUsage(boot.usage)
       setTrashCount(boot.trashCount)
@@ -634,7 +641,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         setErrorMessage(err instanceof Error ? err.message : '初始化云端同步失败')
       }
     }
-  }, [commitMeta, flushAndPullInternal, userId])
+  }, [commitMeta, flushAndPullInternal, syncUser, userId])
 
   useEffect(() => {
     if (!userId) {

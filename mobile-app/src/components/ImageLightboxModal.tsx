@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -14,8 +20,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, ImageOff, X } from 'lucide-react-native';
 import type { EventImageAttachment } from '@/domain';
-import { resolveImageUri } from '../core/mobileImagePicker';
+import {
+  buildImageSource,
+  buildProxiedImageUri,
+  resolveImageUri,
+} from '../core/mobileImagePicker';
 import { triggerHaptic } from '../motion/haptics';
+import { authSyncStore } from '../storage/authSyncStore';
 import { COLORS, FONTS, RADII, SPACING } from '../theme/gothicTarot';
 
 export interface ImageLightboxModalProps {
@@ -29,6 +40,50 @@ export interface ImageLightboxModalProps {
 
 function resolveAttachmentUri(rawUrl: string, serverBaseUrl?: string): string {
   return resolveImageUri(rawUrl, serverBaseUrl) ?? '';
+}
+
+function ProxiedLightboxThumb({
+  uri,
+  serverBaseUrl,
+}: {
+  uri: string;
+  serverBaseUrl?: string;
+}) {
+  const proxiedUri = useMemo(
+    () => buildProxiedImageUri(uri, serverBaseUrl),
+    [uri, serverBaseUrl],
+  );
+  const stageKey = `${uri}|${serverBaseUrl ?? ''}`;
+  const [stageState, setStageState] = useState<{
+    key: string;
+    stage: 0 | 1 | 2;
+  }>({ key: '', stage: 0 });
+  const stage: 0 | 1 | 2 = stageState.key === stageKey ? stageState.stage : 0;
+  const activeUri = stage === 0 ? uri : stage === 1 ? proxiedUri : null;
+
+  if (!activeUri) {
+    return (
+      <View style={styles.thumbFallback}>
+        <ImageOff size={14} strokeWidth={1.6} color={COLORS.inkMuted} />
+      </View>
+    );
+  }
+
+  return (
+    <Image
+      key={`${stageKey}-${stage}`}
+      source={buildImageSource(activeUri, serverBaseUrl)}
+      resizeMode="cover"
+      onError={() => {
+        if (stage === 0 && proxiedUri) {
+          setStageState({ key: stageKey, stage: 1 });
+        } else {
+          setStageState({ key: stageKey, stage: 2 });
+        }
+      }}
+      style={styles.thumbImg}
+    />
+  );
 }
 
 interface ImageLightboxContentProps {
@@ -48,6 +103,12 @@ function ImageLightboxContent({
 }: ImageLightboxContentProps) {
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
+  const storeServerBaseUrl = useSyncExternalStore(
+    authSyncStore.subscribe,
+    () => authSyncStore.getSnapshot().serverBaseUrl,
+    () => authSyncStore.getSnapshot().serverBaseUrl,
+  );
+  const effectiveServerBaseUrl = serverBaseUrl ?? storeServerBaseUrl;
 
   const safeInitial = useMemo(() => {
     if (images.length === 0) return 0;
@@ -55,10 +116,11 @@ function ImageLightboxContent({
   }, [images.length, initialIndex]);
 
   const [currentIndex, setCurrentIndex] = useState<number>(safeInitial);
-  const [loadingUri, setLoadingUri] = useState<string | null>(null);
-  const [failedUris, setFailedUris] = useState<Readonly<Record<string, boolean>>>(
-    {},
-  );
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [imageStageState, setImageStageState] = useState<{
+    key: string;
+    stage: 0 | 1 | 2;
+  }>({ key: '', stage: 0 });
 
   const clampedIndex =
     images.length === 0
@@ -66,11 +128,28 @@ function ImageLightboxContent({
       : Math.max(0, Math.min(images.length - 1, currentIndex));
   const activeImage = images[clampedIndex] ?? null;
   const resolvedUri = activeImage
-    ? resolveAttachmentUri(activeImage.dataUrl, serverBaseUrl)
+    ? resolveAttachmentUri(activeImage.dataUrl, effectiveServerBaseUrl)
     : '';
+  const proxiedUri = useMemo(
+    () =>
+      resolvedUri
+        ? buildProxiedImageUri(resolvedUri, effectiveServerBaseUrl)
+        : null,
+    [resolvedUri, effectiveServerBaseUrl],
+  );
+  const activeStageKey = `${resolvedUri}|${effectiveServerBaseUrl ?? ''}`;
+  const activeStage: 0 | 1 | 2 =
+    imageStageState.key === activeStageKey ? imageStageState.stage : 0;
+  const displayUri =
+    activeStage === 0
+      ? resolvedUri
+      : activeStage === 1
+        ? (proxiedUri ?? '')
+        : '';
+  const displayLoadKey = `${activeStageKey}-${activeStage}`;
   const hasMultiple = images.length > 1;
-  const isCurrentFailed = resolvedUri ? Boolean(failedUris[resolvedUri]) : true;
-  const isCurrentLoading = Boolean(resolvedUri && loadingUri === resolvedUri);
+  const isCurrentFailed = !displayUri;
+  const isCurrentLoading = Boolean(displayUri && loadingKey === displayLoadKey);
 
   const handlePrev = useCallback(() => {
     if (images.length <= 1) return;
@@ -176,19 +255,24 @@ function ImageLightboxContent({
           style={StyleSheet.absoluteFill}
         />
 
-        {activeImage && resolvedUri && !isCurrentFailed ? (
+        {activeImage && displayUri && !isCurrentFailed ? (
           <View style={styles.imageFrame}>
             <Image
+              key={displayLoadKey}
               testID="image-lightbox-active-img"
-              source={{ uri: resolvedUri }}
+              source={buildImageSource(displayUri, effectiveServerBaseUrl)}
               resizeMode="contain"
-              onLoadStart={() => setLoadingUri(resolvedUri)}
+              onLoadStart={() => setLoadingKey(displayLoadKey)}
               onLoadEnd={() =>
-                setLoadingUri((prev) => (prev === resolvedUri ? null : prev))
+                setLoadingKey((prev) => (prev === displayLoadKey ? null : prev))
               }
               onError={() => {
-                setLoadingUri((prev) => (prev === resolvedUri ? null : prev));
-                setFailedUris((prev) => ({ ...prev, [resolvedUri]: true }));
+                setLoadingKey((prev) => (prev === displayLoadKey ? null : prev));
+                if (activeStage === 0 && proxiedUri) {
+                  setImageStageState({ key: activeStageKey, stage: 1 });
+                } else {
+                  setImageStageState({ key: activeStageKey, stage: 2 });
+                }
               }}
               style={[
                 styles.mainImage,
@@ -263,7 +347,7 @@ function ImageLightboxContent({
               const active = idx === clampedIndex;
               const thumbUri = resolveAttachmentUri(
                 item.dataUrl,
-                serverBaseUrl,
+                effectiveServerBaseUrl,
               );
               return (
                 <Pressable
@@ -283,10 +367,9 @@ function ImageLightboxContent({
                   ]}
                 >
                   {thumbUri ? (
-                    <Image
-                      source={{ uri: thumbUri }}
-                      resizeMode="cover"
-                      style={styles.thumbImg}
+                    <ProxiedLightboxThumb
+                      uri={thumbUri}
+                      serverBaseUrl={effectiveServerBaseUrl}
                     />
                   ) : (
                     <View style={styles.thumbFallback}>

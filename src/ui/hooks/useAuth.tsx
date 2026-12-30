@@ -47,6 +47,7 @@ export interface AuthContextValue {
   user: AuthUser | null
   refresh: () => Promise<void>
   setUser: (next: AuthUser | null) => void
+  syncUser: (nextUser: AuthUser | null) => void
   logout: () => Promise<void>
 }
 
@@ -59,8 +60,31 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   refresh: async () => {},
   setUser: () => {},
+  syncUser: () => {},
   logout: async () => {},
 })
+
+function hasAuthUserChanged(prev: AuthUser | null, next: AuthUser | null): boolean {
+  if (prev === next) return false
+  if (!prev || !next) return true
+  return (
+    prev.id !== next.id ||
+    prev.updatedAt !== next.updatedAt ||
+    prev.avatarUrl !== next.avatarUrl ||
+    prev.avatarKey !== next.avatarKey ||
+    prev.displayName !== next.displayName ||
+    prev.folioTitle !== next.folioTitle ||
+    prev.bio !== next.bio ||
+    prev.email !== next.email ||
+    prev.profileVisibility !== next.profileVisibility ||
+    prev.showStatsOnProfile !== next.showStatsOnProfile ||
+    prev.statsOptIn !== next.statsOptIn ||
+    prev.usedMediaBytes !== next.usedMediaBytes ||
+    prev.recoveryCodesRemaining !== next.recoveryCodesRemaining ||
+    prev.groupName !== next.groupName ||
+    (prev.groupBadge?.label ?? null) !== (next.groupBadge?.label ?? null)
+  )
+}
 
 const MAINTENANCE_POLL_INTERVAL_MS = 60_000
 const CAPS_HINT_STORAGE_KEY = 'botc:caps-hint:v1'
@@ -120,6 +144,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lastPollMsRef = useRef(0)
   const fullShutdownReloadingRef = useRef(false)
 
+  const syncUser = useCallback((nextUser: AuthUser | null) => {
+    setUser((prev) => (hasAuthUserChanged(prev, nextUser) ? nextUser : prev))
+  }, [])
+
   const commitCapabilities = useCallback((next: SiteCapabilities) => {
     if (areSiteCapabilitiesEqual(capabilitiesRef.current, next)) {
       return
@@ -150,11 +178,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (caps.available && caps.auth) {
         if (!isMaintenanceBlocking(caps.maintenance)) {
           if (typeof res.authenticated === 'boolean') {
-            setUser(res.authenticated ? (res.user ?? null) : null)
+            syncUser(res.authenticated ? (res.user ?? null) : null)
           } else {
             const current = await fetchCurrentUser(signal)
             if (signal?.aborted) return
-            setUser(current)
+            syncUser(current)
           }
         }
         // When maintenance is blocking, preserve the currently displayed user session.
@@ -163,7 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setLoading(false)
     },
-    [commitCapabilities],
+    [commitCapabilities, syncUser],
   )
 
   useEffect(() => {
@@ -210,6 +238,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       saveCapabilitiesLayoutHint(next)
       commitCapabilities(next)
+      if (!isMaintenanceBlocking(next.maintenance) && next.available && next.auth) {
+        if (res.authenticated === true && res.user) {
+          syncUser(res.user)
+        } else if (res.authenticated === false) {
+          setUser((prev) => (prev === null ? prev : null))
+        }
+      }
     }
 
     const timer = window.setInterval(() => {
@@ -226,7 +261,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [commitCapabilities, refresh])
+  }, [commitCapabilities, refresh, syncUser])
 
   const logout = useCallback(async () => {
     try {
@@ -262,9 +297,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       refresh: () => refresh(),
       setUser,
+      syncUser,
       logout,
     }),
-    [loading, capabilities, capabilitiesHint, maintenanceBlocking, user, refresh, logout],
+    [loading, capabilities, capabilitiesHint, maintenanceBlocking, user, refresh, syncUser, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

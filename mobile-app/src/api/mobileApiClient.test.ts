@@ -20,6 +20,7 @@ import {
   fetchPublicMatches,
   fetchPublicStorytellers,
   fetchSyncBootstrap,
+  hydrateDedupedBootstrap,
   listBookmarks,
   listShareLinks,
   presignMediaUpload,
@@ -416,5 +417,136 @@ describe('mobileApiClient Hermes query string safety', () => {
       baseVersion: 2,
       force: true,
     });
+  });
+
+  it('preserves optional bootstrap.user through hydrateDedupedBootstrap and fetchSyncBootstrap', async () => {
+    const sampleUser = {
+      id: 'u-boot-1',
+      handle: 'boot_keeper',
+      displayName: '云端更新昵称',
+      folioTitle: '新卷宗',
+      bio: '新简介',
+      avatarKey: 'u-boot-1/avatar/a.jpg',
+      avatarUrl: 'https://cdn.example.com/u-boot-1/avatar/a.jpg',
+      email: null,
+      emailVerified: false,
+      profileVisibility: 'public' as const,
+      showStatsOnProfile: true,
+      statsOptIn: true,
+      status: 'active' as const,
+      groupId: 'default',
+      groupName: '说书人',
+      groupBadge: null,
+      quotaMatches: 500,
+      quotaScripts: 200,
+      quotaMediaBytes: 52428800,
+      quotaShares: 50,
+      allowPublicProfile: true,
+      allowLiveBridge: false,
+      experimentalFeatures: [],
+      usedMediaBytes: 12345,
+      recoveryCodesRemaining: 6,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-12-30T08:00:00.000Z',
+    };
+
+    const hydrated = hydrateDedupedBootstrap({
+      incremental: false,
+      hasCloudData: false,
+      cursor: 'c-user',
+      serverTime: '2026-12-30T08:00:00.000Z',
+      trashCount: 0,
+      usage: {
+        usedMatches: 0,
+        quotaMatches: 500,
+        usedScripts: 0,
+        quotaScripts: 200,
+        trashMatches: 0,
+        trashScripts: 0,
+      },
+      matches: [],
+      scripts: [],
+      preferences: null,
+      user: sampleUser,
+    });
+    expect(hydrated.user).toEqual(sampleUser);
+
+    const mockFetch = vi.fn(async () =>
+      createJsonResponse({
+        incremental: true,
+        hasCloudData: false,
+        cursor: 'c-user-2',
+        serverTime: '2026-12-30T08:01:00.000Z',
+        trashCount: 0,
+        usage: {
+          usedMatches: 0,
+          quotaMatches: 500,
+          usedScripts: 0,
+          quotaScripts: 200,
+          trashMatches: 0,
+          trashScripts: 0,
+        },
+        matches: [],
+        scripts: [],
+        preferences: null,
+        user: sampleUser,
+      }),
+    ) as unknown as typeof fetch;
+
+    const fetched = await fetchSyncBootstrap('https://botc-replayer.top', 'tok', '2026-12-30T00:00:00.000Z', {
+      fetchImpl: mockFetch,
+    });
+    expect(fetched.user?.avatarUrl).toBe('https://cdn.example.com/u-boot-1/avatar/a.jpg');
+    expect(fetched.user?.folioTitle).toBe('新卷宗');
+  });
+
+  it('normalizes Uint8Array subarray views into exact ArrayBuffer slices for COS presign PUT', async () => {
+    let seenByteSize = 0;
+    let seenPutBody: unknown = null;
+
+    const backing = new Uint8Array([99, 10, 20, 30, 40, 88]);
+    const sliceView = backing.subarray(1, 5); // [10, 20, 30, 40]
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/media/presign')) {
+        const body = JSON.parse(String(init?.body)) as { byteSize: number };
+        seenByteSize = body.byteSize;
+        return createJsonResponse({
+          assetId: 'asset-slice-1',
+          cosKey: 'u1/avatar/slice.jpg',
+          putUrl: 'https://cos.example.com/u1/avatar/slice.jpg',
+          publicUrl: 'https://cdn.example.com/u1/avatar/slice.jpg',
+          contentType: 'image/jpeg',
+          expiresSec: 120,
+        });
+      }
+      if (url.startsWith('https://cos.example.com/')) {
+        seenPutBody = init?.body;
+        return new Response(null, { status: 200 });
+      }
+      return createJsonResponse({
+        asset: { id: 'asset-slice-1' },
+        publicUrl: 'https://cdn.example.com/u1/avatar/slice.jpg',
+        usedMediaBytes: 4,
+        quotaMediaBytes: 52428800,
+        avatarUrl: 'https://cdn.example.com/u1/avatar/slice.jpg',
+      });
+    }) as unknown as typeof fetch;
+
+    await uploadMediaViaPresign(
+      'https://botc-replayer.top',
+      'tok-slice',
+      {
+        kind: 'avatar',
+        contentType: 'image/jpeg',
+        data: sliceView,
+      },
+      { fetchImpl: mockFetch },
+    );
+
+    expect(seenByteSize).toBe(4);
+    expect(seenPutBody).toBeInstanceOf(ArrayBuffer);
+    expect(Array.from(new Uint8Array(seenPutBody as ArrayBuffer))).toEqual([10, 20, 30, 40]);
   });
 });

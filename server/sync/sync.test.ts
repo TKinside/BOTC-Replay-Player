@@ -562,4 +562,74 @@ describe('sync HTTP router', () => {
       db.close()
     }
   })
+
+  it('attaches fresh user profile (incl. avatarUrl, displayName, folioTitle, bio, statsOptIn) to GET /api/sync/bootstrap', async () => {
+    const db = openAnnouncementDb(':memory:')
+    try {
+      runServerMigrations(db, '2026-12-21T00:00:00.000Z')
+      const userStore = createUserAccountStore(db, {
+        resolveAvatarUrl: (key) => (key ? `https://192.0.2.10/${key}` : null),
+      })
+      const syncStore = createCloudSyncStore(db)
+      const reg = userStore.registerUser({
+        handle: 'profile_sync_user',
+        displayName: 'Initial Name',
+        password: 'password-123',
+        email: null,
+        inviteCode: null,
+        requireInvite: false,
+      })
+      if (!reg.ok) throw new Error('register failed')
+
+      db.prepare(`
+        UPDATE users
+        SET display_name = ?, folio_title = ?, bio = ?, stats_opt_in = ?, avatar_key = ?
+        WHERE id = ?
+      `).run(
+        'Synced Name',
+        '首席说书人',
+        '跨端同步简介',
+        1,
+        `avatars/${reg.user.id}/fresh.webp`,
+        reg.user.id,
+      )
+
+      const app = express()
+      app.use(createSyncRouter({ syncStore, userStore }))
+      server = await new Promise<Server>((resolve) => {
+        const s = app.listen(0, '127.0.0.1', () => resolve(s))
+      })
+      const addr = server.address() as { port: number }
+      const base = `http://127.0.0.1:${addr.port}`
+      const rawToken = userStore.createUserSession(reg.user.id, 'Vitest')
+      const cookie = buildUserSessionCookie(rawToken, false).split(';')[0]!
+
+      const res = await fetch(`${base}/api/sync/bootstrap?dedupeScripts=1`, {
+        headers: { Cookie: cookie },
+      })
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as {
+        user?: {
+          id: string
+          displayName: string
+          folioTitle: string
+          bio: string
+          statsOptIn: boolean
+          avatarUrl: string | null
+          avatarKey: string | null
+        }
+      }
+      expect(body.user).toMatchObject({
+        id: reg.user.id,
+        displayName: 'Synced Name',
+        folioTitle: '首席说书人',
+        bio: '跨端同步简介',
+        statsOptIn: true,
+        avatarKey: `avatars/${reg.user.id}/fresh.webp`,
+        avatarUrl: `https://192.0.2.10/avatars/${reg.user.id}/fresh.webp`,
+      })
+    } finally {
+      db.close()
+    }
+  })
 })

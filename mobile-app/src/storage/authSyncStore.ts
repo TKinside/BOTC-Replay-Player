@@ -264,6 +264,31 @@ function sanitizeCachedUser(raw: unknown): AuthUser | null {
   return obj as unknown as AuthUser;
 }
 
+function hasUserProfileChanged(
+  prev: AuthUser | null,
+  next: AuthUser | null,
+): boolean {
+  if (prev === next) return false;
+  if (!prev || !next) return true;
+  return (
+    prev.id !== next.id ||
+    prev.updatedAt !== next.updatedAt ||
+    (prev.avatarUrl ?? null) !== (next.avatarUrl ?? null) ||
+    (prev.avatarKey ?? null) !== (next.avatarKey ?? null) ||
+    prev.displayName !== next.displayName ||
+    (prev.folioTitle ?? '') !== (next.folioTitle ?? '') ||
+    (prev.bio ?? '') !== (next.bio ?? '') ||
+    (prev.email ?? null) !== (next.email ?? null) ||
+    prev.profileVisibility !== next.profileVisibility ||
+    Boolean(prev.showStatsOnProfile) !== Boolean(next.showStatsOnProfile) ||
+    prev.statsOptIn !== next.statsOptIn ||
+    prev.usedMediaBytes !== next.usedMediaBytes ||
+    prev.recoveryCodesRemaining !== next.recoveryCodesRemaining ||
+    prev.groupName !== next.groupName ||
+    (prev.groupBadge?.label ?? null) !== (next.groupBadge?.label ?? null)
+  );
+}
+
 function isTimeoutApiError(err: unknown): boolean {
   return (
     err instanceof MobileApiError &&
@@ -1136,6 +1161,89 @@ export class AuthSyncStore {
       });
   };
 
+  /**
+   * Refresh the authenticated user profile from `GET /api/auth/me`.
+   * Updates snapshot and persists `CACHED_USER_PREF_KEY` whenever profile fields changed.
+   * Clears local session state on `authenticated: false` or HTTP 401.
+   */
+  refreshProfile = async (): Promise<AuthUser | null> => {
+    const token = this.snapshot.sessionToken;
+    if (!token || !this.snapshot.authenticated) {
+      return null;
+    }
+
+    const opEpoch = this.authEpoch;
+    const baseUrl = this.snapshot.serverBaseUrl;
+    try {
+      const me = await fetchAuthMe(baseUrl, token, this.getRequestOptions());
+      if (opEpoch !== this.authEpoch) {
+        return this.snapshot.user;
+      }
+
+      if (!me.authenticated || !me.user) {
+        const emptyVersions = await this.clearSessionAndSyncState();
+        if (opEpoch !== this.authEpoch) {
+          return null;
+        }
+        const expiredMsg = '登录状态已失效，请重新登录';
+        this.emit({
+          authenticated: false,
+          user: null,
+          sessionToken: null,
+          recoveryCodes: null,
+          versionMap: emptyVersions,
+          lastSyncedAt: null,
+          lastSyncSummary: null,
+          pendingChangesCount: 0,
+          trashCount: 0,
+          syncState: 'idle',
+          syncProgressText: null,
+          error: expiredMsg,
+          lastError: expiredMsg,
+        });
+        return null;
+      }
+
+      if (hasUserProfileChanged(this.snapshot.user, me.user)) {
+        this.emit({ user: me.user });
+        await this.database
+          .setPreference(CACHED_USER_PREF_KEY, me.user)
+          .catch(() => {
+            // Best-effort cached user persistence.
+          });
+      }
+      return me.user;
+    } catch (err) {
+      if (opEpoch !== this.authEpoch) {
+        return this.snapshot.user;
+      }
+      if (err instanceof MobileApiError && err.status === 401) {
+        const emptyVersions = await this.clearSessionAndSyncState();
+        if (opEpoch !== this.authEpoch) {
+          return null;
+        }
+        const expiredMsg = '登录状态已失效，请重新登录';
+        this.emit({
+          authenticated: false,
+          user: null,
+          sessionToken: null,
+          recoveryCodes: null,
+          versionMap: emptyVersions,
+          lastSyncedAt: null,
+          lastSyncSummary: null,
+          pendingChangesCount: 0,
+          trashCount: 0,
+          syncState: 'idle',
+          syncProgressText: null,
+          error: expiredMsg,
+          lastError: expiredMsg,
+        });
+        return null;
+      }
+      return this.snapshot.user;
+    }
+  };
+
   /** Update the surfaced 30-day cloud trash item count (e.g. after restore/purge/empty). */
   setTrashCount = (count: number): void => {
     const safe = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
@@ -1440,6 +1548,39 @@ export class AuthSyncStore {
         armWatchdog();
         await yieldToEventLoop();
         if (isStaleRun()) return null;
+
+        // Always refresh user profile on every sync via bootstrap.user or /api/auth/me fallback.
+        if (bootstrap.user) {
+          if (hasUserProfileChanged(this.snapshot.user, bootstrap.user)) {
+            this.emit({ user: bootstrap.user });
+            await this.database
+              .setPreference(CACHED_USER_PREF_KEY, bootstrap.user)
+              .catch(() => {
+                // Best-effort cached user persistence.
+              });
+            if (isStaleRun()) return null;
+          }
+        } else {
+          try {
+            const me = await fetchAuthMe(baseUrl, token, reqOpts);
+            if (isStaleRun()) return null;
+            if (
+              me.authenticated &&
+              me.user &&
+              hasUserProfileChanged(this.snapshot.user, me.user)
+            ) {
+              this.emit({ user: me.user });
+              await this.database
+                .setPreference(CACHED_USER_PREF_KEY, me.user)
+                .catch(() => {
+                  // Best-effort cached user persistence.
+                });
+              if (isStaleRun()) return null;
+            }
+          } catch {
+            // Older server / transient profile fetch failure must never fail sync.
+          }
+        }
 
         const nextTrashCount =
           typeof bootstrap.trashCount === 'number' &&
@@ -2141,6 +2282,7 @@ export interface UseAuthSyncResult extends AuthSyncSnapshot {
   ) => Promise<MobileAppLatestResponse | null>;
   clearRecoveryCodes: () => void;
   updateCachedUser: (user: AuthUser) => Promise<void>;
+  refreshProfile: () => Promise<AuthUser | null>;
   setTrashCount: (count: number) => void;
   pushPreferences: (
     appSettingsPatch: Partial<MobileSettings> | Record<string, unknown>,
@@ -2200,6 +2342,7 @@ export function useAuthSync(
     (user: AuthUser) => store.updateCachedUser(user),
     [store],
   );
+  const refreshProfile = useCallback(() => store.refreshProfile(), [store]);
   const setTrashCount = useCallback(
     (count: number) => store.setTrashCount(count),
     [store],
@@ -2224,6 +2367,7 @@ export function useAuthSync(
     checkAppUpdate,
     clearRecoveryCodes,
     updateCachedUser,
+    refreshProfile,
     setTrashCount,
     pushPreferences,
   };

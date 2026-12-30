@@ -2005,3 +2005,96 @@ describe('realUserChaos (beta.10): event.images persistence & backup roundtrip',
     expect(parsed.matches[0]?.events[0]?.images).toEqual([img1, img2]);
   });
 });
+
+describe('realUserChaos (beta.11): profile/avatar sync parity & image proxy fallback', () => {
+  it('syncs updated profile & avatar URL via bootstrap.user and constructs /api/image-proxy fallback URIs', async () => {
+    const { buildProxiedImageUri, buildImageSource } = await import('./mobileImagePicker');
+    const cosUrl = 'https://botc-media.cos.ap-guangzhou.myqcloud.com/u1/avatar/new.webp';
+    expect(buildProxiedImageUri(cosUrl, 'https://botc-replayer.top')).toBe(
+      `https://botc-replayer.top/api/image-proxy?url=${encodeURIComponent(cosUrl)}`,
+    );
+    expect(buildImageSource(cosUrl, 'https://botc-replayer.top').uri).toBe(cosUrl);
+
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_chaos_profile');
+    const matchStore = createMobileMatchStore({ adapter: db, seedMatches: [] });
+    await matchStore.ensureSeeded();
+
+    const updatedUser = makeAuthUser({
+      id: 'user-chaos-profile',
+      handle: 'chaos_keeper',
+      displayName: '同步后说书人',
+      folioTitle: '新同步卷宗',
+      bio: '跨端同步简介',
+      avatarUrl: cosUrl,
+      usedMediaBytes: 20480,
+      quotaMediaBytes: 52428800,
+      recoveryCodesRemaining: 7,
+      updatedAt: '2026-12-30T11:00:00.000Z',
+    });
+
+    const mockFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: true,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: true,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser({ id: 'user-chaos-profile', handle: 'chaos_keeper' }),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-12-30T11:00:00.000Z',
+          serverTime: '2026-12-30T11:00:00.000Z',
+          trashCount: 0,
+          usage: {
+            usedMatches: 0,
+            quotaMatches: 500,
+            usedScripts: 0,
+            quotaScripts: 200,
+            trashMatches: 0,
+            trashScripts: 0,
+          },
+          matches: [],
+          scripts: [],
+          preferences: null,
+          user: updatedUser,
+        });
+      }
+      return jsonResponse({ error: 'unexpected' }, 404);
+    });
+
+    const store = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: mockFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await store.initialize();
+    await store.syncNow(matchStore);
+
+    expect(store.getSnapshot().user).toMatchObject({
+      displayName: '同步后说书人',
+      folioTitle: '新同步卷宗',
+      bio: '跨端同步简介',
+      avatarUrl: cosUrl,
+      usedMediaBytes: 20480,
+      recoveryCodesRemaining: 7,
+    });
+    store.dispose();
+  });
+});
