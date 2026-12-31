@@ -32,6 +32,7 @@ function makeStream(buf: Buffer): ReadableStream<Uint8Array> {
 async function createHarness(options?: {
   androidSha256Fingerprints?: string
   releasesConfigured?: boolean
+  releasesCustomDomain?: string
 }): Promise<Harness> {
   const db = openAnnouncementDb(':memory:')
   runServerMigrations(db)
@@ -49,6 +50,7 @@ async function createHarness(options?: {
     mediaBucket: 'botc-media-1',
     backupBucket: '',
     releasesBucket: releasesConfigured ? 'botc-releases-1' : '',
+    releasesCustomDomain: options?.releasesCustomDomain,
     secretId: releasesConfigured ? 'sid' : '',
     secretKey: releasesConfigured ? 'skey' : '',
     backupConfigured: false,
@@ -67,6 +69,7 @@ async function createHarness(options?: {
         expiresSec?: number
         responseContentDisposition?: string
         responseContentType?: string
+        customHost?: string
       },
     ) => {
       const sp = new URLSearchParams()
@@ -78,7 +81,8 @@ async function createHarness(options?: {
       }
       sp.set('exp', String(opts?.expiresSec ?? 600))
       sp.set('q-signature', '0'.repeat(40))
-      return `https://${bucket}.cos.${config.region}.myqcloud.com/${key}?${sp.toString()}`
+      const host = opts?.customHost || `${bucket}.cos.${config.region}.myqcloud.com`
+      return `https://${host}/${key}?${sp.toString()}`
     },
   )
   const getObjectRangeSpy = vi.fn(async (_bucket: string, key: string, opts?: { range?: string }) => {
@@ -331,34 +335,18 @@ describe('mobileApp dual-track update & App Links router', () => {
     expect(latestCurrent.hasUpdate).toBe(false)
     expect(latestCurrent.forceUpdate).toBe(false)
 
-    // Default download redirects 302 to a short-lived presigned COS GET URL
-    const redirectDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}`, {
-      redirect: 'manual',
-    })
-    expect(redirectDl.status).toBe(302)
-    expect(redirectDl.headers.get('cache-control')).toBe('no-store')
-    expect(redirectDl.headers.get('x-checksum-sha256')).toBe(VALID_SHA256)
-    const location = redirectDl.headers.get('location') ?? ''
-    expect(location).toContain(
-      'https://botc-releases-1.cos.ap-guangzhou.myqcloud.com/releases/android/stable/v1.2.0.apk?',
-    )
-    expect(location).toContain('response-content-disposition=')
-    expect(location).toContain('response-content-type=')
-    expect(location).toContain('q-signature=')
-    expect(h.presignGetSpy).toHaveBeenCalledTimes(1)
-    expect(h.getObjectRangeSpy).not.toHaveBeenCalled()
-
-    // Fallback ?proxy=1 full download streams directly through the server
-    const fullDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}?proxy=1`, {
+    // Without custom origin domain, download streams directly through the server (no 302 to default COS domain)
+    const fullDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}`, {
       redirect: 'manual',
     })
     expect(fullDl.status).toBe(200)
     expect(fullDl.headers.get('content-disposition')).toContain('attachment')
     expect(fullDl.headers.get('etag')).toBe('"apk-etag-1"')
     expect(Buffer.from(await fullDl.arrayBuffer()).equals(apkBytes)).toBe(true)
+    expect(h.presignGetSpy).not.toHaveBeenCalled()
 
-    // Fallback ?proxy=1 Range download returns 206 Partial Content
-    const rangeDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}?proxy=1`, {
+    // Range download returns 206 Partial Content
+    const rangeDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}`, {
       headers: { Range: 'bytes=10-19' },
       redirect: 'manual',
     })
@@ -378,6 +366,61 @@ describe('mobileApp dual-track update & App Links router', () => {
       headers: { Origin: h.baseUrl, Cookie: h.adminCookie },
     })
     expect(delRes.status).toBe(200)
+  })
+
+  it('redirects /api/app/download/:id to presigned custom origin domain when configured, keeping ?proxy=1 fallback', async () => {
+    const h = await createHarness({ releasesCustomDomain: 'dl.botc-replayer.top' })
+    const apkBytes = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+    h.objects.set('releases/android/stable/v1.0.0.apk', {
+      data: apkBytes,
+      contentType: 'application/vnd.android.package-archive',
+      etag: '"apk-etag-custom"',
+    })
+
+    const createRes = await fetch(`${h.baseUrl}/api/admin/app-releases`, {
+      method: 'POST',
+      headers: {
+        Origin: h.baseUrl,
+        Cookie: h.adminCookie,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        platform: 'android',
+        channel: 'stable',
+        versionName: '1.0.0',
+        versionCode: 13,
+        minSupportedCode: 1,
+        forceUpdate: false,
+        releaseNotes: '正式版',
+        cosKey: 'releases/android/stable/v1.0.0.apk',
+        sha256: VALID_SHA256,
+        fileSize: apkBytes.byteLength,
+        status: 'published',
+      }),
+    })
+    expect(createRes.status).toBe(201)
+    const created = ((await createRes.json()) as { item: { id: string } }).item
+
+    const redirectDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}`, {
+      redirect: 'manual',
+    })
+    expect(redirectDl.status).toBe(302)
+    expect(redirectDl.headers.get('cache-control')).toBe('no-store')
+    expect(redirectDl.headers.get('x-checksum-sha256')).toBe(VALID_SHA256)
+    const location = redirectDl.headers.get('location') ?? ''
+    expect(
+      location.startsWith('https://dl.botc-replayer.top/releases/android/stable/v1.0.0.apk?'),
+    ).toBe(true)
+    expect(location).toContain('response-content-disposition=')
+    expect(location).toContain('q-signature=')
+    expect(h.presignGetSpy).toHaveBeenCalledTimes(1)
+    expect(h.getObjectRangeSpy).not.toHaveBeenCalled()
+
+    const proxyDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}?proxy=1`, {
+      redirect: 'manual',
+    })
+    expect(proxyDl.status).toBe(200)
+    expect(Buffer.from(await proxyDl.arrayBuffer()).equals(apkBytes)).toBe(true)
   })
 
   it('implements Expo Updates Protocol v1 manifest (JSON, multipart, 204) and sanitized immutable OTA assets', async () => {

@@ -347,7 +347,11 @@ export function createMobileAppRouter(options: MobileAppRouterOptions): express.
         ? 'application/vnd.android.package-archive'
         : 'application/octet-stream'
     const forceProxy = req.query.proxy === '1' || req.query.proxy === 'true'
-    if (!forceProxy && typeof options.cosClient.presignGetUrl === 'function') {
+    if (
+      !forceProxy &&
+      releasesCos.customDomain &&
+      typeof options.cosClient.presignGetUrl === 'function'
+    ) {
       const signedUrl = options.cosClient.presignGetUrl(
         releasesCos.bucket,
         release.cosKey,
@@ -355,6 +359,7 @@ export function createMobileAppRouter(options: MobileAppRouterOptions): express.
           expiresSec: RELEASE_DOWNLOAD_PRESIGN_EXPIRES_SEC,
           responseContentDisposition: `attachment; filename="${filename}"`,
           responseContentType: fallbackContentType,
+          customHost: releasesCos.customDomain,
         },
       )
       res.setHeader('Cache-Control', 'no-store')

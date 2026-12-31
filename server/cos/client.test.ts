@@ -4,6 +4,7 @@ import {
   camSafeUrlEncode,
   createCosClient,
   createPresignedCosUrl,
+  normalizeCosCustomDomain,
   readCosConfigFromEnv,
 } from './client.ts'
 
@@ -32,11 +33,18 @@ describe('Tencent COS client', () => {
       COS_REGION: 'ap-guangzhou',
       COS_MEDIA_BUCKET: 'botc-media-1328798470',
       COS_RELEASES_BUCKET: 'botc-releases-1328798470',
+      COS_RELEASES_CUSTOM_DOMAIN: 'https://DL.botc-replayer.top/',
       COS_SECRET_ID: 'sid',
       COS_SECRET_KEY: 'skey',
     })
     expect(dedicatedReleases.releasesConfigured).toBe(true)
     expect(dedicatedReleases.releasesBucket).toBe('botc-releases-1328798470')
+    expect(dedicatedReleases.releasesCustomDomain).toBe('dl.botc-replayer.top')
+
+    expect(
+      normalizeCosCustomDomain('https://botc-media-1.cos.ap-guangzhou.myqcloud.com/'),
+    ).toBe('')
+    expect(normalizeCosCustomDomain('dl.botc-replayer.top/evil?x=1')).toBe('')
   })
 
   it('encodes RFC 3986 characters per COS signing spec', () => {
@@ -120,6 +128,41 @@ describe('Tencent COS client', () => {
       nowSec: 1_700_000_000,
     })
     expect(viaClient).toBe(getUrl)
+
+    const viaCustomHost = client.presignGetUrl?.(
+      'botc-media-123',
+      'app-releases/android/stable/app.apk',
+      {
+        expiresSec: 600,
+        responseContentDisposition: 'attachment; filename="storytellers-folio-1.0.0.apk"',
+        responseContentType: 'application/vnd.android.package-archive',
+        customHost: 'https://DL.botc-replayer.top/',
+        nowSec: 1_700_000_000,
+      },
+    )
+    const expectedCustomHost = createPresignedCosUrl({
+      bucket: 'botc-media-123',
+      region: 'ap-guangzhou',
+      secretId: 'test-id',
+      secretKey: 'test-key',
+      method: 'GET',
+      key: 'app-releases/android/stable/app.apk',
+      query: {
+        'response-content-disposition': 'attachment; filename="storytellers-folio-1.0.0.apk"',
+        'response-content-type': 'application/vnd.android.package-archive',
+      },
+      customHost: 'dl.botc-replayer.top',
+      expiresSec: 600,
+      nowSec: 1_700_000_000,
+    })
+    expect(viaCustomHost).toBe(expectedCustomHost)
+    expect(
+      viaCustomHost?.startsWith(
+        'https://dl.botc-replayer.top/app-releases/android/stable/app.apk?',
+      ),
+    ).toBe(true)
+    expect(viaCustomHost).toContain('q-header-list=host')
+    expect(viaCustomHost).toMatch(/q-signature=[0-9a-f]{40}$/)
   })
 
   it('signs PUT and parses XML listObjects responses using injected fetch', async () => {

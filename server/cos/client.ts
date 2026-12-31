@@ -5,6 +5,7 @@ export interface CosConfig {
   mediaBucket: string
   backupBucket: string
   releasesBucket?: string
+  releasesCustomDomain?: string
   secretId: string
   secretKey: string
   backupConfigured: boolean
@@ -14,6 +15,7 @@ export interface CosConfig {
 
 export interface ResolvedCosConfig extends CosConfig {
   releasesBucket: string
+  releasesCustomDomain: string
   releasesConfigured: boolean
 }
 
@@ -84,6 +86,7 @@ export interface CosClient {
       expiresSec?: number
       responseContentDisposition?: string
       responseContentType?: string
+      customHost?: string
       nowSec?: number
     },
   ) => string
@@ -97,10 +100,26 @@ function readTrimmed(env: NodeJS.ProcessEnv, key: string): string {
   return (env[key] ?? '').trim()
 }
 
-/** Resolve the effective releases bucket and availability from a CosConfig. */
+const COS_CUSTOM_DOMAIN_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
+
+/** Normalize a bound COS custom origin domain; rejects default *.myqcloud.com domains. */
+export function normalizeCosCustomDomain(raw: string | undefined): string {
+  const cleaned = (raw ?? '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase()
+  if (!cleaned || !COS_CUSTOM_DOMAIN_RE.test(cleaned)) return ''
+  if (cleaned === 'myqcloud.com' || cleaned.endsWith('.myqcloud.com')) return ''
+  return cleaned
+}
+
+/** Resolve the effective releases bucket, availability, and optional custom origin domain. */
 export function resolveReleasesCosConfig(config: CosConfig): {
   bucket: string
   configured: boolean
+  customDomain: string
 } {
   const bucket = (config.releasesBucket ?? '').trim() || config.mediaBucket
   const hasCreds = Boolean(config.region && config.secretId && config.secretKey)
@@ -108,7 +127,11 @@ export function resolveReleasesCosConfig(config: CosConfig): {
     typeof config.releasesConfigured === 'boolean'
       ? config.releasesConfigured
       : hasCreds && Boolean(bucket)
-  return { bucket, configured }
+  return {
+    bucket,
+    configured,
+    customDomain: normalizeCosCustomDomain(config.releasesCustomDomain),
+  }
 }
 
 /** Read Tencent COS settings from environment variables without crashing when absent. */
@@ -119,6 +142,7 @@ export function readCosConfigFromEnv(
   const mediaBucket = readTrimmed(env, 'COS_MEDIA_BUCKET')
   const backupBucket = readTrimmed(env, 'COS_BACKUP_BUCKET')
   const releasesBucket = readTrimmed(env, 'COS_RELEASES_BUCKET') || mediaBucket
+  const releasesCustomDomain = normalizeCosCustomDomain(env.COS_RELEASES_CUSTOM_DOMAIN)
   const secretId = readTrimmed(env, 'COS_SECRET_ID')
   const secretKey = readTrimmed(env, 'COS_SECRET_KEY')
   const hasCreds = Boolean(region && secretId && secretKey)
@@ -127,6 +151,7 @@ export function readCosConfigFromEnv(
     mediaBucket,
     backupBucket,
     releasesBucket,
+    releasesCustomDomain,
     secretId,
     secretKey,
     backupConfigured: hasCreds && Boolean(backupBucket),
@@ -226,10 +251,12 @@ export function createPresignedCosUrl(input: {
   key: string
   contentType?: string
   query?: Readonly<Record<string, string>>
+  customHost?: string
   expiresSec?: number
   nowSec?: number
 }): string {
-  const host = getCosHost(input.bucket, input.region)
+  const host =
+    normalizeCosCustomDomain(input.customHost) || getCosHost(input.bucket, input.region)
   const pathname = normalizeObjectPath(input.key)
   const encodedPath = pathname
     .split('/')
@@ -698,6 +725,7 @@ export function createCosClient(
         method: 'GET',
         key,
         query,
+        customHost: options?.customHost,
         expiresSec: options?.expiresSec ?? 600,
         nowSec: options?.nowSec,
       })
