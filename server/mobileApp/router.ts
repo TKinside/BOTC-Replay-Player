@@ -44,6 +44,7 @@ export interface MobileAppRouterOptions {
 }
 
 const VALID_RANGE_HEADER_RE = /^bytes=(\d*-\d*)(,\s*\d*-\d*)*$/i
+const RELEASE_DOWNLOAD_PRESIGN_EXPIRES_SEC = 600
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -340,6 +341,29 @@ export function createMobileAppRouter(options: MobileAppRouterOptions): express.
       return
     }
 
+    const filename = buildDownloadFilename(release.versionName, release.cosKey)
+    const fallbackContentType =
+      release.platform === 'android'
+        ? 'application/vnd.android.package-archive'
+        : 'application/octet-stream'
+    const forceProxy = req.query.proxy === '1' || req.query.proxy === 'true'
+    if (!forceProxy && typeof options.cosClient.presignGetUrl === 'function') {
+      const signedUrl = options.cosClient.presignGetUrl(
+        releasesCos.bucket,
+        release.cosKey,
+        {
+          expiresSec: RELEASE_DOWNLOAD_PRESIGN_EXPIRES_SEC,
+          responseContentDisposition: `attachment; filename="${filename}"`,
+          responseContentType: fallbackContentType,
+        },
+      )
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('X-Checksum-Sha256', release.sha256)
+      res.redirect(302, signedUrl)
+      return
+    }
+
     const rawRange =
       typeof req.headers.range === 'string' ? req.headers.range.trim() : undefined
     if (rawRange && !VALID_RANGE_HEADER_RE.test(rawRange)) {
@@ -358,14 +382,7 @@ export function createMobileAppRouter(options: MobileAppRouterOptions): express.
       return
     }
 
-    const filename = buildDownloadFilename(release.versionName, release.cosKey)
-    res.setHeader(
-      'Content-Type',
-      upstream.contentType ||
-        (release.platform === 'android'
-          ? 'application/vnd.android.package-archive'
-          : 'application/octet-stream'),
-    )
+    res.setHeader('Content-Type', upstream.contentType || fallbackContentType)
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
     res.setHeader('Accept-Ranges', 'bytes')
     res.setHeader('ETag', upstream.etag || `"${release.sha256}"`)

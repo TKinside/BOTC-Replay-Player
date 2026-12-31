@@ -71,6 +71,55 @@ describe('Tencent COS client', () => {
     })
     expect(url.startsWith('https://botc-media-123.cos.ap-guangzhou.myqcloud.com/avatars/u1.png?')).toBe(true)
     expect(url).toContain('q-signature=')
+
+    const getUrl = createPresignedCosUrl({
+      bucket: 'botc-media-123',
+      region: 'ap-guangzhou',
+      secretId: 'test-id',
+      secretKey: 'test-key',
+      method: 'GET',
+      key: 'app-releases/android/stable/app.apk',
+      contentType: 'application/vnd.android.package-archive',
+      query: {
+        'response-content-disposition': 'attachment; filename="storytellers-folio-1.0.0.apk"',
+        'response-content-type': 'application/vnd.android.package-archive',
+      },
+      expiresSec: 600,
+      nowSec: 1_700_000_000,
+    })
+    expect(
+      getUrl.startsWith(
+        'https://botc-media-123.cos.ap-guangzhou.myqcloud.com/app-releases/android/stable/app.apk?',
+      ),
+    ).toBe(true)
+    expect(getUrl).toContain('q-header-list=host')
+    expect(getUrl).toContain(
+      'q-url-param-list=response-content-disposition;response-content-type',
+    )
+    expect(getUrl).toContain(
+      'response-content-disposition=attachment%3B%20filename%3D%22storytellers-folio-1.0.0.apk%22',
+    )
+    expect(getUrl).toContain(
+      'response-content-type=application%2Fvnd.android.package-archive',
+    )
+    expect(getUrl).toMatch(/q-signature=[0-9a-f]{40}$/)
+
+    const client = createCosClient({
+      region: 'ap-guangzhou',
+      mediaBucket: 'botc-media-123',
+      backupBucket: 'botc-backup-123',
+      secretId: 'test-id',
+      secretKey: 'test-key',
+      backupConfigured: true,
+      mediaConfigured: true,
+    })
+    const viaClient = client.presignGetUrl?.('botc-media-123', 'app-releases/android/stable/app.apk', {
+      expiresSec: 600,
+      responseContentDisposition: 'attachment; filename="storytellers-folio-1.0.0.apk"',
+      responseContentType: 'application/vnd.android.package-archive',
+      nowSec: 1_700_000_000,
+    })
+    expect(viaClient).toBe(getUrl)
   })
 
   it('signs PUT and parses XML listObjects responses using injected fetch', async () => {

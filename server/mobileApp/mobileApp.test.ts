@@ -13,6 +13,8 @@ interface Harness {
   adminCookie: string
   objects: Map<string, { data: Buffer; contentType: string; etag: string }>
   presignSpy: ReturnType<typeof vi.fn>
+  presignGetSpy: ReturnType<typeof vi.fn>
+  getObjectRangeSpy: ReturnType<typeof vi.fn>
   close: () => Promise<void>
 }
 
@@ -57,6 +59,64 @@ async function createHarness(options?: {
   const presignSpy = vi.fn((bucket: string, key: string, contentType: string, expiresSec = 300) => {
     return `https://${bucket}.cos.${config.region}.myqcloud.com/${key}?ct=${encodeURIComponent(contentType)}&exp=${expiresSec}`
   })
+  const presignGetSpy = vi.fn(
+    (
+      bucket: string,
+      key: string,
+      opts?: {
+        expiresSec?: number
+        responseContentDisposition?: string
+        responseContentType?: string
+      },
+    ) => {
+      const sp = new URLSearchParams()
+      if (opts?.responseContentDisposition) {
+        sp.set('response-content-disposition', opts.responseContentDisposition)
+      }
+      if (opts?.responseContentType) {
+        sp.set('response-content-type', opts.responseContentType)
+      }
+      sp.set('exp', String(opts?.expiresSec ?? 600))
+      sp.set('q-signature', '0'.repeat(40))
+      return `https://${bucket}.cos.${config.region}.myqcloud.com/${key}?${sp.toString()}`
+    },
+  )
+  const getObjectRangeSpy = vi.fn(async (_bucket: string, key: string, opts?: { range?: string }) => {
+    const obj = objects.get(key)
+    if (!obj) return { ok: false as const, status: 404, error: 'NoSuchKey' }
+    if (opts?.range) {
+      const match = /^bytes=(\d+)-(\d*)$/i.exec(opts.range)
+      if (!match) {
+        return { ok: false as const, status: 416, error: 'InvalidRange' }
+      }
+      const start = Number.parseInt(match[1]!, 10)
+      const end = match[2]
+        ? Math.min(Number.parseInt(match[2], 10), obj.data.byteLength - 1)
+        : obj.data.byteLength - 1
+      if (start >= obj.data.byteLength || start > end) {
+        return { ok: false as const, status: 416, error: 'InvalidRange' }
+      }
+      const slice = obj.data.subarray(start, end + 1)
+      return {
+        ok: true as const,
+        stream: makeStream(slice),
+        status: 206,
+        contentLength: slice.byteLength,
+        contentRange: `bytes ${start}-${end}/${obj.data.byteLength}`,
+        contentType: obj.contentType,
+        etag: obj.etag,
+      }
+    }
+    return {
+      ok: true as const,
+      stream: makeStream(obj.data),
+      status: 200,
+      contentLength: obj.data.byteLength,
+      contentRange: null,
+      contentType: obj.contentType,
+      etag: obj.etag,
+    }
+  })
 
   const cosClient: CosClient = {
     config,
@@ -66,46 +126,12 @@ async function createHarness(options?: {
       if (!obj) return { ok: false as const, status: 404, error: 'NoSuchKey' }
       return { ok: true as const, buffer: obj.data, contentType: obj.contentType }
     }),
-    getObjectRange: vi.fn(async (_bucket, key, opts) => {
-      const obj = objects.get(key)
-      if (!obj) return { ok: false as const, status: 404, error: 'NoSuchKey' }
-      if (opts?.range) {
-        const match = /^bytes=(\d+)-(\d*)$/i.exec(opts.range)
-        if (!match) {
-          return { ok: false as const, status: 416, error: 'InvalidRange' }
-        }
-        const start = Number.parseInt(match[1]!, 10)
-        const end = match[2]
-          ? Math.min(Number.parseInt(match[2], 10), obj.data.byteLength - 1)
-          : obj.data.byteLength - 1
-        if (start >= obj.data.byteLength || start > end) {
-          return { ok: false as const, status: 416, error: 'InvalidRange' }
-        }
-        const slice = obj.data.subarray(start, end + 1)
-        return {
-          ok: true as const,
-          stream: makeStream(slice),
-          status: 206,
-          contentLength: slice.byteLength,
-          contentRange: `bytes ${start}-${end}/${obj.data.byteLength}`,
-          contentType: obj.contentType,
-          etag: obj.etag,
-        }
-      }
-      return {
-        ok: true as const,
-        stream: makeStream(obj.data),
-        status: 200,
-        contentLength: obj.data.byteLength,
-        contentRange: null,
-        contentType: obj.contentType,
-        etag: obj.etag,
-      }
-    }),
+    getObjectRange: getObjectRangeSpy,
     headObject: vi.fn(async () => ({ ok: true as const, size: 0, contentType: null })),
     deleteObject: vi.fn(async () => ({ ok: true as const })),
     listObjects: vi.fn(async () => ({ ok: true as const, objects: [] })),
     presignPutUrl: presignSpy,
+    presignGetUrl: presignGetSpy,
   }
 
   const mobileAppStore = createMobileAppStore(db)
@@ -127,6 +153,8 @@ async function createHarness(options?: {
     adminCookie: `${SESSION_COOKIE_NAME}=${adminToken}`,
     objects,
     presignSpy,
+    presignGetSpy,
+    getObjectRangeSpy,
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()))
       db.close()
@@ -303,8 +331,25 @@ describe('mobileApp dual-track update & App Links router', () => {
     expect(latestCurrent.hasUpdate).toBe(false)
     expect(latestCurrent.forceUpdate).toBe(false)
 
-    // Full download streams directly (no 302!)
-    const fullDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}`, {
+    // Default download redirects 302 to a short-lived presigned COS GET URL
+    const redirectDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}`, {
+      redirect: 'manual',
+    })
+    expect(redirectDl.status).toBe(302)
+    expect(redirectDl.headers.get('cache-control')).toBe('no-store')
+    expect(redirectDl.headers.get('x-checksum-sha256')).toBe(VALID_SHA256)
+    const location = redirectDl.headers.get('location') ?? ''
+    expect(location).toContain(
+      'https://botc-releases-1.cos.ap-guangzhou.myqcloud.com/releases/android/stable/v1.2.0.apk?',
+    )
+    expect(location).toContain('response-content-disposition=')
+    expect(location).toContain('response-content-type=')
+    expect(location).toContain('q-signature=')
+    expect(h.presignGetSpy).toHaveBeenCalledTimes(1)
+    expect(h.getObjectRangeSpy).not.toHaveBeenCalled()
+
+    // Fallback ?proxy=1 full download streams directly through the server
+    const fullDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}?proxy=1`, {
       redirect: 'manual',
     })
     expect(fullDl.status).toBe(200)
@@ -312,8 +357,8 @@ describe('mobileApp dual-track update & App Links router', () => {
     expect(fullDl.headers.get('etag')).toBe('"apk-etag-1"')
     expect(Buffer.from(await fullDl.arrayBuffer()).equals(apkBytes)).toBe(true)
 
-    // Range download returns 206 Partial Content
-    const rangeDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}`, {
+    // Fallback ?proxy=1 Range download returns 206 Partial Content
+    const rangeDl = await fetch(`${h.baseUrl}/api/app/download/${created.id}?proxy=1`, {
       headers: { Range: 'bytes=10-19' },
       redirect: 'manual',
     })

@@ -77,6 +77,16 @@ export interface CosClient {
     expiresSec?: number,
     nowSec?: number,
   ) => string
+  presignGetUrl?: (
+    bucket: string,
+    key: string,
+    options?: {
+      expiresSec?: number
+      responseContentDisposition?: string
+      responseContentType?: string
+      nowSec?: number
+    },
+  ) => string
 }
 
 const COS_REQUEST_TIMEOUT_MS = 30_000
@@ -206,7 +216,7 @@ export function getCosHost(bucket: string, region: string): string {
   return `${bucket}.cos.${region}.myqcloud.com`
 }
 
-/** Build a short-lived presigned COS URL for browser direct PUT/GET uploads. */
+/** Build a short-lived presigned COS URL for browser direct PUT/GET uploads or downloads. */
 export function createPresignedCosUrl(input: {
   bucket: string
   region: string
@@ -215,6 +225,7 @@ export function createPresignedCosUrl(input: {
   method: 'GET' | 'PUT'
   key: string
   contentType?: string
+  query?: Readonly<Record<string, string>>
   expiresSec?: number
   nowSec?: number
 }): string {
@@ -225,8 +236,14 @@ export function createPresignedCosUrl(input: {
     .map((seg) => (seg ? camSafeUrlEncode(seg) : ''))
     .join('/')
   const signHeaders: Record<string, string> = { host }
-  if (input.contentType) {
+  if (input.method !== 'GET' && input.contentType) {
     signHeaders['content-type'] = input.contentType
+  }
+  const cleanQuery: Record<string, string> = {}
+  if (input.query) {
+    for (const [k, v] of Object.entries(input.query)) {
+      if (k && v) cleanQuery[k] = v
+    }
   }
   const auth = buildCosAuthorization({
     secretId: input.secretId,
@@ -234,10 +251,18 @@ export function createPresignedCosUrl(input: {
     method: input.method,
     pathname,
     headers: signHeaders,
+    query: cleanQuery,
     expiresSec: input.expiresSec ?? 60,
     nowSec: input.nowSec,
   })
-  return `https://${host}${encodedPath}?${auth}`
+  const queryEntries = Object.entries(cleanQuery)
+  if (queryEntries.length === 0) {
+    return `https://${host}${encodedPath}?${auth}`
+  }
+  const queryString = queryEntries
+    .map(([k, v]) => `${camSafeUrlEncode(k)}=${camSafeUrlEncode(v)}`)
+    .join('&')
+  return `https://${host}${encodedPath}?${queryString}&${auth}`
 }
 
 function decodeXmlEntity(value: string): string {
@@ -654,6 +679,27 @@ export function createCosClient(
         contentType,
         expiresSec,
         nowSec,
+      })
+    },
+
+    presignGetUrl(bucket, key, options) {
+      const query: Record<string, string> = {}
+      if (options?.responseContentDisposition) {
+        query['response-content-disposition'] = options.responseContentDisposition
+      }
+      if (options?.responseContentType) {
+        query['response-content-type'] = options.responseContentType
+      }
+      return createPresignedCosUrl({
+        bucket,
+        region: config.region,
+        secretId: config.secretId,
+        secretKey: config.secretKey,
+        method: 'GET',
+        key,
+        query,
+        expiresSec: options?.expiresSec ?? 600,
+        nowSec: options?.nowSec,
       })
     },
   }
