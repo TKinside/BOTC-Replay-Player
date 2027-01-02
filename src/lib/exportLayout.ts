@@ -18,6 +18,7 @@ import {
   formatPlayerPlain,
   logMentionColor,
   parseLogText,
+  resolveOfficialSpecialRoleName,
   resolvePlayerMentionColor,
   stripTextColorMarkup,
   type PlayerWithAlignment,
@@ -52,12 +53,24 @@ import {
   type LogDisplayStyleConfig,
   type LongImageStyleConfig,
 } from './exportStyle'
+import {
+  parseStructuredList,
+  type StructuredListKind,
+} from './structuredListFormat'
 
 /** Reference palette faithfully matching the exported replay long image. */
 export const EXPORT_PALETTE = CLASSIC_EXPORT_PALETTE
 
+export type ExportDeathState = 'dead' | 'fake-dead' | 'living-corpse'
+
 export type ExportInlineRun =
-  | { kind: 'text'; text: string; color: string; bold?: boolean }
+  | {
+      kind: 'text'
+      text: string
+      color: string
+      bold?: boolean
+      badgeKind?: 'claim' | 'proxy'
+    }
   | {
       kind: 'role'
       role: RoleDef
@@ -72,12 +85,26 @@ export type ExportInlineRun =
       label: string
       color: string
       dead?: boolean
+      deathState?: ExportDeathState
       showShroud?: boolean
       hideIcon?: boolean
       gainedAbilityTags?: Array<{ label: string; color: string }>
       statusLabels?: string[]
       statusTags?: Array<{ label: string; color: string }>
     }
+
+export interface ExportStructuredRow {
+  leftRuns: ExportInlineRun[]
+  connectorRuns: ExportInlineRun[]
+  rightRuns: ExportInlineRun[]
+}
+
+export interface ExportStructuredList {
+  kind: StructuredListKind
+  headerRuns?: ExportInlineRun[]
+  rows: ExportStructuredRow[]
+  footerRuns?: ExportInlineRun[]
+}
 
 export interface ExportRoundTableSeat {
   playerId: string
@@ -95,6 +122,7 @@ export interface ExportEventItem {
   text: string
   plainText: string
   runs: ExportInlineRun[]
+  structuredList?: ExportStructuredList
   images: EventImageAttachment[]
   mutedBase: boolean
 }
@@ -196,6 +224,28 @@ export function isMutedReportLine(text: string): boolean {
   )
 }
 
+const EXPORT_BADGE_TAG_RE = /(【声称】|\[Claimed\])|(【代报】|\[Proxy\])/gi
+const EXPORT_CLAIM_BADGE_COLOR = '#35536B'
+const EXPORT_PROXY_BADGE_COLOR = '#8B5E1A'
+const EXPORT_FAKE_DEAD_TAG_COLOR = '#7c5a2a'
+const EXPORT_LIVING_CORPSE_TAG_COLOR = '#7c2d52'
+
+type LiveStatusWithDeathVariants = PlayerLiveStatus & {
+  fakeDead?: boolean
+  livingCorpse?: boolean
+}
+
+function resolveExportDeathState(
+  status?: PlayerLiveStatus,
+): ExportDeathState | undefined {
+  const s = status as LiveStatusWithDeathVariants | undefined
+  if (!s) return undefined
+  if (s.dead) return 'dead'
+  if (s.fakeDead) return 'fake-dead'
+  if (s.livingCorpse) return 'living-corpse'
+  return undefined
+}
+
 function splitHighlightedPlainText(
   text: string,
   baseColor: string,
@@ -203,6 +253,56 @@ function splitHighlightedPlainText(
   palette: ExportPalette = EXPORT_PALETTE,
 ): ExportInlineRun[] {
   if (!text) return []
+
+  // First peel `【声称】`/`[Claimed]` and `【代报】`/`[Proxy]` into explicit badge runs.
+  EXPORT_BADGE_TAG_RE.lastIndex = 0
+  if (EXPORT_BADGE_TAG_RE.test(text)) {
+    EXPORT_BADGE_TAG_RE.lastIndex = 0
+    const badgeSplit: ExportInlineRun[] = []
+    let last = 0
+    let match: RegExpExecArray | null
+    while ((match = EXPORT_BADGE_TAG_RE.exec(text)) !== null) {
+      if (match.index > last) {
+        badgeSplit.push(
+          ...splitHighlightedPlainText(
+            text.slice(last, match.index),
+            baseColor,
+            customAlignmentColors,
+            palette,
+          ),
+        )
+      }
+      if (match[1]) {
+        badgeSplit.push({
+          kind: 'text',
+          text: match[1],
+          color: EXPORT_CLAIM_BADGE_COLOR,
+          bold: true,
+          badgeKind: 'claim',
+        })
+      } else if (match[2]) {
+        badgeSplit.push({
+          kind: 'text',
+          text: match[2],
+          color: EXPORT_PROXY_BADGE_COLOR,
+          bold: true,
+          badgeKind: 'proxy',
+        })
+      }
+      last = match.index + match[0].length
+    }
+    if (last < text.length) {
+      badgeSplit.push(
+        ...splitHighlightedPlainText(
+          text.slice(last),
+          baseColor,
+          customAlignmentColors,
+          palette,
+        ),
+      )
+    }
+    return badgeSplit
+  }
 
   const keywords: Array<{ word: string; color: string; asciiWord?: boolean }> = [
     ...GROUP_EXPORT_HIGHLIGHT_KEYWORDS.map((k) => ({
@@ -334,7 +434,13 @@ export function buildEventRichRuns(
         exportFactionColor(seg.role.faction, palette),
         palette,
       )
-      const locRole = localizeRoleDef(seg.role, locale)
+      const locRoleBase = localizeRoleDef(seg.role, locale)
+      const specialName =
+        seg.role.source === 'official' &&
+        (seg.role.faction === 'fabled' || seg.role.faction === 'loric')
+          ? resolveOfficialSpecialRoleName(seg.role.id, locale)
+          : undefined
+      const locRole = specialName ? { ...locRoleBase, name: specialName } : locRoleBase
       runs.push({
         kind: 'role',
         role: locRole,
@@ -357,10 +463,13 @@ export function buildEventRichRuns(
     )
     const color = resolveExportColor(resolved, baseColor, palette)
     const liveStatus = playerStatuses?.get(seg.player.id)
-    const isDead = Boolean(liveStatus?.dead)
-    const effectiveDead = isDead && displayStyle.deathMarkerStyle !== 'none'
+    const rawDeathState = resolveExportDeathState(liveStatus)
+    const effectiveDeathState =
+      displayStyle.deathMarkerStyle === 'none' ? undefined : rawDeathState
+    const effectiveDead = effectiveDeathState === 'dead'
     const hideShroud =
-      effectiveDead && displayStyle.deathMarkerStyle === 'strike-only'
+      Boolean(effectiveDeathState) &&
+      displayStyle.deathMarkerStyle === 'strike-only'
     const gainedAbilityTags = displayStyle.showPlayerStatusTags
       ? resolveGainedAbilityTags(seg.player.gainedAbilities, ctx.roles, locale).map(
           (tag) => ({
@@ -383,6 +492,23 @@ export function buildEventRichRuns(
       label: t.label,
       color: t.color.text,
     }))
+    if (
+      effectiveDeathState === 'fake-dead' &&
+      !statusLabels.includes('假死') &&
+      !statusLabels.includes('Fake Dead')
+    ) {
+      const label = locale === 'en' ? 'Fake Dead' : '假死'
+      statusLabels.unshift(label)
+      statusTags.unshift({ label, color: EXPORT_FAKE_DEAD_TAG_COLOR })
+    } else if (
+      effectiveDeathState === 'living-corpse' &&
+      !statusLabels.includes('活尸') &&
+      !statusLabels.includes('Living Corpse')
+    ) {
+      const label = locale === 'en' ? 'Living Corpse' : '活尸'
+      statusLabels.unshift(label)
+      statusTags.unshift({ label, color: EXPORT_LIVING_CORPSE_TAG_COLOR })
+    }
     runs.push({
       kind: 'player',
       player: seg.player,
@@ -390,6 +516,7 @@ export function buildEventRichRuns(
       label: formatPlayerPlain(seg.player, seg.role, seg.overrideRole, locale),
       color,
       ...(effectiveDead ? { dead: true } : {}),
+      ...(effectiveDeathState ? { deathState: effectiveDeathState } : {}),
       ...(hideShroud ? { showShroud: false } : {}),
       ...(!displayStyle.showInlineRoleIcons ? { hideIcon: true } : {}),
       ...(gainedAbilityTags.length > 0 ? { gainedAbilityTags } : {}),
@@ -448,6 +575,67 @@ export function buildExportDocument(
             ? ''
             : event.typeId
       const ctx = { roles: match.script.roles, players: eventPlayers }
+      const eventStatuses = statusSync.statusBeforeEvent.get(event.id)
+      const richOpts = { palette, displayStyle: style, locale }
+      const parsedStructured = parseStructuredList(displayText)
+      const structuredList: ExportStructuredList | undefined = parsedStructured
+        ? {
+            kind: parsedStructured.kind,
+            ...(parsedStructured.headerText
+              ? {
+                  headerRuns: buildEventRichRuns(
+                    parsedStructured.headerText,
+                    ctx,
+                    timeline.customAlignmentColors,
+                    eventStatuses,
+                    statusSync.customStatusColors,
+                    richOpts,
+                  ),
+                }
+              : {}),
+            rows: parsedStructured.rows.map((row) => ({
+              leftRuns: buildEventRichRuns(
+                row.leftText,
+                ctx,
+                timeline.customAlignmentColors,
+                eventStatuses,
+                statusSync.customStatusColors,
+                richOpts,
+              ),
+              connectorRuns: buildEventRichRuns(
+                row.connectorText,
+                ctx,
+                timeline.customAlignmentColors,
+                eventStatuses,
+                statusSync.customStatusColors,
+                {
+                  ...richOpts,
+                  palette: { ...palette, bodyText: palette.mutedText },
+                },
+              ),
+              rightRuns: buildEventRichRuns(
+                row.rightText,
+                ctx,
+                timeline.customAlignmentColors,
+                eventStatuses,
+                statusSync.customStatusColors,
+                richOpts,
+              ),
+            })),
+            ...(parsedStructured.footerText
+              ? {
+                  footerRuns: buildEventRichRuns(
+                    parsedStructured.footerText,
+                    ctx,
+                    timeline.customAlignmentColors,
+                    eventStatuses,
+                    statusSync.customStatusColors,
+                    richOpts,
+                  ),
+                }
+              : {}),
+          }
+        : undefined
       return {
         id: event.id,
         text: displayText,
@@ -456,10 +644,11 @@ export function buildExportDocument(
           displayText,
           ctx,
           timeline.customAlignmentColors,
-          statusSync.statusBeforeEvent.get(event.id),
+          eventStatuses,
           statusSync.customStatusColors,
-          { palette, displayStyle: style, locale },
+          richOpts,
         ),
+        ...(structuredList ? { structuredList } : {}),
         images,
         mutedBase: isMutedReportLine(displayText),
       }

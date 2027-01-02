@@ -30,7 +30,10 @@ import { expandLogTextPlain } from '@/lib/customTextCompose'
 import { readEventImages } from '@/lib/imageAttachments'
 import { findBestMatchingSavedScript } from '@/lib/scriptVersioning'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
-import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
+import {
+  deriveLivePlayerStatuses,
+  isTownSquareDead,
+} from '@/lib/playerStatusSync'
 import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
 import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
 import {
@@ -48,6 +51,10 @@ import {
   COMPOSER_SNAPSHOT_PAYLOAD_KEY,
   resolveEventEditState,
 } from '../lib/eventComposerSnapshot'
+import {
+  findOpenNominationSessions,
+  type NominationSessionRecord,
+} from '../lib/fieldStatsReport'
 import { isPlayerActorOrTargetId } from '../lib/groupRecordActions'
 import {
   isEditableEventTarget,
@@ -88,6 +95,40 @@ import {
 
 /** Visibility window of the post-commit undo toast. */
 const UNDO_TOAST_MS = 5000
+
+/** Duration of the jump-to-event highlight border animation (#4). */
+const EVENT_JUMP_HIGHLIGHT_MS = 2500
+
+const LOG_JUMP_HIGHLIGHT_STYLES = `
+@keyframes botc-log-jump-highlight-pulse {
+  0% {
+    box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px color-mix(in srgb, var(--brass) 38%, transparent);
+    background-color: color-mix(in srgb, var(--brass) 20%, var(--bg-elevated));
+  }
+  45% {
+    box-shadow: inset 0 0 0 2px var(--brass), 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+    background-color: color-mix(in srgb, var(--brass) 14%, var(--bg-elevated));
+  }
+  100% {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--brass) 75%, transparent), 0 0 0 0 transparent;
+    background-color: color-mix(in srgb, var(--brass) 8%, var(--bg-deep));
+  }
+}
+[data-log-jump-highlight="animated"] {
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 2px color-mix(in srgb, var(--brass) 30%, transparent);
+  background-color: color-mix(in srgb, var(--brass) 14%, var(--bg-elevated));
+  animation: botc-log-jump-highlight-pulse 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+[data-log-jump-highlight="static"] {
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 2px color-mix(in srgb, var(--brass) 30%, transparent);
+  background-color: color-mix(in srgb, var(--brass) 14%, var(--bg-elevated));
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-log-jump-highlight="animated"] {
+    animation: none;
+  }
+}
+`
 
 type LogUndoEntry =
   | {
@@ -130,6 +171,17 @@ interface EventLogPanelProps {
   onAwardsLockedClick?: () => void
   /** Optional desktop-only right-hand side drawer (e.g., Grimoire Live Bridge). */
   sideDrawer?: ReactNode
+  /** Optional event ID to locate, expand its phase, scroll into view, and highlight briefly. */
+  highlightedEventId?: string | null
+  /** Callback invoked when the jump highlight clears automatically or on click. */
+  onClearHighlight?: () => void
+  /** Optional split-nomination handlers; fallback to internal composer dispatch when omitted. */
+  onNominationSpeech?: (
+    session: NominationSessionRecord,
+    speaker: 'nominator' | 'nominee',
+  ) => void
+  onNominationDialogue?: (session: NominationSessionRecord) => void
+  onNominationVote?: (session: NominationSessionRecord) => void
   onRecordEvent: (input: {
     typeId: string
     text?: string
@@ -157,6 +209,11 @@ export function EventLogPanel({
   awardsLocked = false,
   onAwardsLockedClick,
   sideDrawer,
+  highlightedEventId = null,
+  onClearHighlight,
+  onNominationSpeech,
+  onNominationDialogue,
+  onNominationVote,
   onRecordEvent,
 }: EventLogPanelProps) {
   const { locale, t } = useLocale(['composer', 'editor'])
@@ -194,6 +251,10 @@ export function EventLogPanel({
   const [undoStack, setUndoStack] = useState<LogUndoEntry[]>([])
   const [undoToast, setUndoToast] = useState<LogUndoEntry | null>(null)
   const undoTimerRef = useRef<number | null>(null)
+  const timelineWrapRef = useRef<HTMLDivElement | null>(null)
+  const onClearHighlightRef = useRef(onClearHighlight)
+  const filterQueryRef = useRef(filterQuery)
+  const filterPlayerIdRef = useRef(filterPlayerId)
   const motionOn = useMotionEnabled()
 
   const isMac = useMemo(
@@ -430,6 +491,7 @@ export function EventLogPanel({
   const nightGuidedAutoAdvanceRef = useRef(settings.nightGuidedAutoAdvance)
   const selectedPhaseRef = useRef(selectedPhase)
   const matchRef = useRef(match)
+  const timelineRef = useRef(timeline)
   const nightProgressRef = useRef(nightProgress)
   const skippedNightRef = useRef(skippedNightActorsByPhase)
 
@@ -439,17 +501,143 @@ export function EventLogPanel({
     nightGuidedAutoAdvanceRef.current = settings.nightGuidedAutoAdvance
     selectedPhaseRef.current = selectedPhase
     matchRef.current = match
+    timelineRef.current = timeline
     nightProgressRef.current = nightProgress
     skippedNightRef.current = skippedNightActorsByPhase
+    onClearHighlightRef.current = onClearHighlight
+    filterQueryRef.current = filterQuery
+    filterPlayerIdRef.current = filterPlayerId
   }, [
     customQuickActionsByRoleId,
     nightGuidedActive,
     settings.nightGuidedAutoAdvance,
     selectedPhase,
     match,
+    timeline,
     nightProgress,
     skippedNightActorsByPhase,
+    onClearHighlight,
+    filterQuery,
+    filterPlayerId,
   ])
+
+  useEffect(() => {
+    if (!isActive || !highlightedEventId) return
+    const curMatch = matchRef.current
+    const targetEvent = curMatch.events.find(
+      (ev) => ev.id === highlightedEventId,
+    )
+    if (!targetEvent) return
+
+    setSelectedPhaseId(targetEvent.phaseId)
+
+    const curQuery = filterQueryRef.current
+    const curPlayerId = filterPlayerIdRef.current
+    if (curQuery.trim() || curPlayerId) {
+      const players =
+        timelineRef.current.playersBeforeEvent.get(targetEvent.id) ??
+        timelineRef.current.latestPlayers
+      const visible = matchesLogFilter({
+        event: targetEvent,
+        match: curMatch,
+        players,
+        query: curQuery,
+        playerId: curPlayerId,
+      })
+      if (!visible) {
+        setFilterQuery('')
+        setFilterPlayerId(null)
+      }
+    }
+
+    let cancelled = false
+    let rafId: number | null = null
+    let retryTimer: number | null = null
+    let clearTimer: number | null = null
+    let highlightedEl: HTMLElement | null = null
+    let clickHandler: (() => void) | null = null
+    let attempts = 0
+
+    const clearVisualHighlight = (notify: boolean) => {
+      if (clearTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(clearTimer)
+        clearTimer = null
+      }
+      if (highlightedEl) {
+        highlightedEl.removeAttribute('data-log-jump-highlight')
+        if (clickHandler) {
+          highlightedEl.removeEventListener('click', clickHandler)
+        }
+        highlightedEl = null
+        clickHandler = null
+      }
+      if (notify) {
+        onClearHighlightRef.current?.()
+      }
+    }
+
+    const findEventEl = (): HTMLElement | null => {
+      const root = timelineWrapRef.current
+      if (!root) return null
+      const cards = root.querySelectorAll<HTMLElement>('[data-event-id]')
+      for (const card of cards) {
+        if (card.getAttribute('data-event-id') === highlightedEventId) {
+          return card
+        }
+      }
+      return null
+    }
+
+    const locateAndHighlight = () => {
+      if (cancelled) return
+      const el = findEventEl()
+      if (!el) {
+        attempts += 1
+        if (attempts < 10 && typeof window !== 'undefined') {
+          retryTimer = window.setTimeout(() => {
+            rafId = window.requestAnimationFrame(locateAndHighlight)
+          }, 35)
+        }
+        return
+      }
+
+      highlightedEl = el
+      el.setAttribute(
+        'data-log-jump-highlight',
+        motionOn ? 'animated' : 'static',
+      )
+      if (typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({
+          behavior: motionOn ? 'smooth' : 'auto',
+          block: 'center',
+        })
+      }
+      clickHandler = () => {
+        clearVisualHighlight(true)
+      }
+      el.addEventListener('click', clickHandler, { once: true })
+      if (typeof window !== 'undefined') {
+        clearTimer = window.setTimeout(() => {
+          clearVisualHighlight(true)
+        }, EVENT_JUMP_HIGHLIGHT_MS)
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      rafId = window.requestAnimationFrame(() => {
+        rafId = window.requestAnimationFrame(locateAndHighlight)
+      })
+    }
+
+    return () => {
+      cancelled = true
+      if (typeof window !== 'undefined') {
+        if (rafId !== null) window.cancelAnimationFrame(rafId)
+        if (retryTimer !== null) window.clearTimeout(retryTimer)
+      }
+      clearVisualHighlight(false)
+    }
+  }, [highlightedEventId, isActive, motionOn])
 
   const [quickActionModalTarget, setQuickActionModalTarget] = useState<{
     role: RoleDef
@@ -1137,10 +1325,70 @@ export function EventLogPanel({
   const alivePlayerCount = useMemo(() => {
     let alive = 0
     for (const p of timeline.latestPlayers) {
-      if (!liveStatusSync.byPlayerId.get(p.id)?.dead) alive += 1
+      if (!isTownSquareDead(liveStatusSync.byPlayerId.get(p.id))) alive += 1
     }
     return alive
   }, [timeline.latestPlayers, liveStatusSync])
+
+  const openNominationSessions = useMemo(() => {
+    if (!effectiveSelectedPhaseId || selectedPhase?.kind !== 'day') return []
+    return findOpenNominationSessions(match.events, effectiveSelectedPhaseId)
+  }, [match.events, effectiveSelectedPhaseId, selectedPhase?.kind])
+
+  const handleNominationSpeech = useCallback(
+    (session: NominationSessionRecord, speaker: 'nominator' | 'nominee') => {
+      if (onNominationSpeech) {
+        onNominationSpeech(session, speaker)
+        return
+      }
+      const phaseId = effectiveSelectedPhaseId ?? session.phaseId
+      setNightGuidedActive(false)
+      setMobileSeatingOpen(false)
+      dispatch({
+        type: 'OPEN_NOMINATION_SESSION_SPEECH',
+        phaseId,
+        session,
+        speaker,
+      })
+    },
+    [onNominationSpeech, effectiveSelectedPhaseId, dispatch],
+  )
+
+  const handleNominationDialogue = useCallback(
+    (session: NominationSessionRecord) => {
+      if (onNominationDialogue) {
+        onNominationDialogue(session)
+        return
+      }
+      const phaseId = effectiveSelectedPhaseId ?? session.phaseId
+      setNightGuidedActive(false)
+      setMobileSeatingOpen(false)
+      dispatch({
+        type: 'OPEN_NOMINATION_SESSION_DIALOGUE',
+        phaseId,
+        session,
+      })
+    },
+    [onNominationDialogue, effectiveSelectedPhaseId, dispatch],
+  )
+
+  const handleNominationVote = useCallback(
+    (session: NominationSessionRecord) => {
+      if (onNominationVote) {
+        onNominationVote(session)
+        return
+      }
+      const phaseId = effectiveSelectedPhaseId ?? session.phaseId
+      setNightGuidedActive(false)
+      setMobileSeatingOpen(false)
+      dispatch({
+        type: 'OPEN_NOMINATION_SESSION_VOTE',
+        phaseId,
+        session,
+      })
+    },
+    [onNominationVote, effectiveSelectedPhaseId, dispatch],
+  )
 
   const latestUndoEntry = useMemo(() => {
     const existingIds = new Set(match.events.map((ev) => ev.id))
@@ -1370,7 +1618,81 @@ export function EventLogPanel({
           isMac={isMac}
           shortcutHelpOpen={shortcutHelpOpen}
           onToggleShortcutHelp={() => setShortcutHelpOpen((v) => !v)}
+          openNominationSessions={openNominationSessions}
+          onNominationSpeech={handleNominationSpeech}
+          onNominationDialogue={handleNominationDialogue}
+          onNominationVote={handleNominationVote}
         />
+
+        {openNominationSessions.length > 0 && (() => {
+          const activeSession =
+            openNominationSessions[openNominationSessions.length - 1]!
+          const formatSeatName = (playerId?: string): string => {
+            if (!playerId) return t('playerSteps.playerFallback')
+            const p = sortedPlayers.find((item) => item.id === playerId)
+            if (!p) return t('playerSteps.playerFallback')
+            return match.settings.showSeatNumbers
+              ? `${p.seatIndex + 1}.${p.name}`
+              : p.name
+          }
+          const nominatorLabel = formatSeatName(activeSession.nominatorId)
+          const nomineeLabel = activeSession.targetStoryteller
+            ? t('playerSteps.storytellerTarget')
+            : formatSeatName(activeSession.targetId)
+          return (
+            <div
+              data-testid="mobile-nomination-in-progress-bar"
+              className="grimoire-sheet mb-2.5 flex flex-col gap-2 border-[var(--brass)]/65 bg-[var(--accent)]/[0.045] p-2.5 lg:hidden"
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--ink)]">
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 rotate-45 bg-[var(--accent)]"
+                />
+                <span className="min-w-0 truncate">
+                  {t('desk.nominationActiveSummary', {
+                    nominator: nominatorLabel,
+                    nominee: nomineeLabel,
+                  })}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleNominationSpeech(activeSession, 'nominator')
+                  }
+                  className="btn-secondary min-h-8 px-2 py-1 text-[11px] font-medium touch-manipulation"
+                >
+                  {t('desk.nominationNominatorSpeech')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleNominationSpeech(activeSession, 'nominee')
+                  }
+                  className="btn-secondary min-h-8 px-2 py-1 text-[11px] font-medium touch-manipulation"
+                >
+                  {t('desk.nominationNomineeSpeech')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNominationDialogue(activeSession)}
+                  className="btn-secondary min-h-8 px-2 py-1 text-[11px] font-medium touch-manipulation"
+                >
+                  {t('desk.nominationDialogue')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNominationVote(activeSession)}
+                  className="inline-flex min-h-8 items-center justify-center rounded-[2px] border border-[var(--accent)]/60 bg-[var(--accent)]/12 px-2 py-1 text-[11px] font-medium text-[var(--accent)] touch-manipulation"
+                >
+                  {t('desk.nominationVote')}
+                </button>
+              </div>
+            </div>
+          )
+        })()}
 
         <AnimatePresence initial={false}>
           {filterOpen ? (
@@ -1450,28 +1772,31 @@ export function EventLogPanel({
           ) : null}
         </AnimatePresence>
 
-        <PhaseTimeline
-          match={match}
-          timeline={timeline}
-          liveStatusSync={liveStatusSync}
-          eventsByPhase={eventsByPhase}
-          effectiveSelectedPhaseId={effectiveSelectedPhaseId}
-          lastPhaseId={lastPhaseId}
-          canDeleteLast={canDeleteLast}
-          onReorderEvent={onReorderEvent}
-          onEditEvent={handleEditEvent}
-          onRequestDeleteEvent={handleDeleteEventImmediate}
-          onRequestDeletePhase={setPendingDeletePhaseId}
-          onSelectPhase={handleSelectPhaseAndClearArc}
-          onOpenLightbox={setLightboxImage}
-          expandAllSignal={expandAllSignal}
-          filterQuery={filterQuery}
-          filterPlayerId={filterPlayerId}
-          onClearFilter={handleClearFilter}
-          displayStyle={logDisplayStyle}
-          pinnedArcEventId={effectivePinnedArcEventId}
-          onTogglePinArcEvent={handleTogglePinArcEvent}
-        />
+        <style>{LOG_JUMP_HIGHLIGHT_STYLES}</style>
+        <div ref={timelineWrapRef}>
+          <PhaseTimeline
+            match={match}
+            timeline={timeline}
+            liveStatusSync={liveStatusSync}
+            eventsByPhase={eventsByPhase}
+            effectiveSelectedPhaseId={effectiveSelectedPhaseId}
+            lastPhaseId={lastPhaseId}
+            canDeleteLast={canDeleteLast}
+            onReorderEvent={onReorderEvent}
+            onEditEvent={handleEditEvent}
+            onRequestDeleteEvent={handleDeleteEventImmediate}
+            onRequestDeletePhase={setPendingDeletePhaseId}
+            onSelectPhase={handleSelectPhaseAndClearArc}
+            onOpenLightbox={setLightboxImage}
+            expandAllSignal={expandAllSignal}
+            filterQuery={filterQuery}
+            filterPlayerId={filterPlayerId}
+            onClearFilter={handleClearFilter}
+            displayStyle={logDisplayStyle}
+            pinnedArcEventId={effectivePinnedArcEventId}
+            onTogglePinArcEvent={handleTogglePinArcEvent}
+          />
+        </div>
         <MatchAwardsHonorRoll
           match={match}
           awards={customAwards}

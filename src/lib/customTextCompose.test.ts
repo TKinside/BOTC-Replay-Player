@@ -883,3 +883,84 @@ describe('customTextCompose English & bilingual mentions', () => {
   })
 })
 
+describe('double-at (@@roleId / @@roleName) demon bluffs & role token parsing', () => {
+  const bluffRoles: RoleDef[] = [
+    { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' },
+    { id: 'chef', name: '厨师', faction: 'townsfolk', source: 'official' },
+    { id: 'butler', name: '管家', faction: 'outsider', source: 'official' },
+    { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+    { id: 'impostor', name: '伪装者', faction: 'demon', source: 'user' },
+    { id: '自制旅人', name: '自制旅人', faction: 'traveler', source: 'user' },
+  ]
+
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('parses @@roleId for official English IDs, respects ASCII word boundaries, and handles Chinese custom IDs', () => {
+    const segs = parseLogText('恶魔伪装：@@washerwoman、@@chef、@@butler。', {
+      roles: bluffRoles,
+      players: [],
+    })
+    expect(segs).toEqual([
+      { kind: 'text', value: '恶魔伪装：' },
+      { kind: 'role', role: bluffRoles[0], raw: '@@washerwoman' },
+      { kind: 'text', value: '、' },
+      { kind: 'role', role: bluffRoles[1], raw: '@@chef' },
+      { kind: 'text', value: '、' },
+      { kind: 'role', role: bluffRoles[2], raw: '@@butler' },
+      { kind: 'text', value: '。' },
+    ])
+    expect(
+      expandLogTextPlain('恶魔伪装：@@washerwoman、@@chef、@@butler。', {
+        roles: bluffRoles,
+        players: [],
+      }),
+    ).toBe('恶魔伪装：洗衣妇、厨师、管家。')
+
+    // Case-insensitive + longest-first + ASCII boundary prevents `@@imp` from slicing `@@impostor`
+    const boundarySegs = parseLogText('@@IMPOSTOR 与 @@imp 以及 @@自制旅人 和 @@洗衣妇', {
+      roles: bluffRoles,
+      players: [],
+    })
+    const matchedRoleIds = boundarySegs
+      .filter((s) => s.kind === 'role')
+      .map((s) => s.role.id)
+    expect(matchedRoleIds).toEqual(['impostor', 'imp', '自制旅人', 'washerwoman'])
+
+    // Unknown ASCII prefix like `@@impostor_extra` must not be partially matched as `@@imp` or `@@impostor`
+    const unmatched = parseLogText('@@impostor_extra', {
+      roles: bluffRoles,
+      players: [],
+    })
+    expect(unmatched).toEqual([{ kind: 'text', value: '@@impostor_extra' }])
+  })
+
+  it('falls back to official Fabled/Loric wikiSpecialRoles catalog when @@id is not in script.roles', () => {
+    const segs = parseLogText('@@ferryman：在最后一天，所有死亡玩家重获投票标记。', {
+      roles: bluffRoles, // ferryman is NOT in script.roles
+      players: [],
+    })
+    expect(segs[0]).toMatchObject({
+      kind: 'role',
+      raw: '@@ferryman',
+      role: { id: 'ferryman', name: '摆渡人', faction: 'fabled', source: 'official' },
+    })
+    expect(
+      expandLogTextPlain(
+        '@@ferryman：在最后一天，所有死亡玩家重获投票标记。',
+        { roles: bluffRoles, players: [] },
+        'zh-CN',
+      ),
+    ).toBe('摆渡人：在最后一天，所有死亡玩家重获投票标记。')
+    expect(
+      expandLogTextPlain(
+        '@@ferryman: On the final day, all dead players regain their vote token.',
+        { roles: bluffRoles, players: [] },
+        'en',
+      ),
+    ).toBe('Ferryman: On the final day, all dead players regain their vote token.')
+  })
+})
+
+

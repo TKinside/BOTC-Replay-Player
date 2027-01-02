@@ -47,6 +47,7 @@ import {
 } from '@/lib/customTextCompose'
 import {
   getClaimPrefixTag,
+  getProxyReportPrefixTag,
   resolveGroupLabelMemberIds,
 } from '@/lib/logSubjectParse'
 import { isCognitiveOverrideRole } from '@/lib/cognitiveOverride'
@@ -73,9 +74,15 @@ import {
   extractPhaseVotedPlayerIds,
   goodCampRefs,
   minionRefs,
+  NOMINATION_SESSION_ID_PAYLOAD_KEY,
+  NOMINATION_SESSION_PAYLOAD_KEY,
+  NOMINATION_VOTE_PAYLOAD_KEY,
   outsiderRefs,
   townsfolkRefs,
   type FieldStatsReportOptionId,
+  type NominationSessionPayload,
+  type NominationSessionRecord,
+  type NominationVotePayload,
   type PhaseVoteRecord,
 } from './fieldStatsReport'
 import {
@@ -245,6 +252,207 @@ export const INITIAL_ABILITY_CHAIN_STATE: AbilityChainState = {
   lastWizardFollowUp: null,
 }
 
+export const NOMINATE_SPLIT_START_OPTION_ID = 'nominate-split-start' as const
+
+export type NominationSplitModeState =
+  | { kind: 'start' }
+  | {
+      kind: 'session-note'
+      sessionId: string
+      nominatorId: string
+      targetId?: string
+      targetStoryteller?: boolean
+    }
+  | {
+      kind: 'vote'
+      sessionId: string
+      nominatorId: string
+      targetId?: string
+      targetStoryteller?: boolean
+    }
+
+export interface ProxyReportState {
+  active: boolean
+  step: 'role-picker' | 'followup'
+  roleId: string | null
+  targetPlayerId: string | null
+}
+
+export type ClaimFactionOrAlignmentKind =
+  | 'townsfolk'
+  | 'outsider'
+  | 'minion'
+  | 'demon'
+  | 'traveler'
+  | 'good'
+  | 'evil'
+
+export type SpecialDeathStateKind = 'fake-dead' | 'living-corpse'
+
+export interface ClaimQuickChipDef {
+  kind: ClaimFactionOrAlignmentKind
+  label: string
+  tone: 'good' | 'evil' | 'neutral'
+}
+
+export function getClaimFactionOrAlignmentChips(
+  locale: AppLocale = getCurrentLocale(),
+): ClaimQuickChipDef[] {
+  if (locale === 'en') {
+    return [
+      { kind: 'townsfolk', label: 'Townsfolk', tone: 'good' },
+      { kind: 'outsider', label: 'Outsider', tone: 'good' },
+      { kind: 'minion', label: 'Minion', tone: 'evil' },
+      { kind: 'demon', label: 'Demon', tone: 'evil' },
+      { kind: 'traveler', label: 'Traveler', tone: 'neutral' },
+      { kind: 'good', label: 'Good', tone: 'good' },
+      { kind: 'evil', label: 'Evil', tone: 'evil' },
+    ]
+  }
+  return [
+    { kind: 'townsfolk', label: '镇民', tone: 'good' },
+    { kind: 'outsider', label: '外来者', tone: 'good' },
+    { kind: 'minion', label: '爪牙', tone: 'evil' },
+    { kind: 'demon', label: '恶魔', tone: 'evil' },
+    { kind: 'traveler', label: '旅行者', tone: 'neutral' },
+    { kind: 'good', label: '善良', tone: 'good' },
+    { kind: 'evil', label: '邪恶', tone: 'evil' },
+  ]
+}
+
+export function composeClaimFactionOrAlignmentSnippet(
+  input: {
+    actorName: string
+    kind: ClaimFactionOrAlignmentKind
+  },
+  locale: AppLocale = getCurrentLocale(),
+): string {
+  const actor = input.actorName.trim()
+  const tag = getClaimPrefixTag(locale)
+  if (locale === 'en') {
+    const labelMap: Record<ClaimFactionOrAlignmentKind, string> = {
+      townsfolk: 'a Townsfolk',
+      outsider: 'an Outsider',
+      minion: 'a Minion',
+      demon: 'a Demon',
+      traveler: 'a Traveler',
+      good: 'Good',
+      evil: 'Evil',
+    }
+    return `${actor} ${tag} to be ${labelMap[input.kind]}`
+  }
+  const labelMap: Record<ClaimFactionOrAlignmentKind, string> = {
+    townsfolk: '镇民',
+    outsider: '外来者',
+    minion: '爪牙',
+    demon: '恶魔',
+    traveler: '旅行者',
+    good: '善良阵营',
+    evil: '邪恶阵营',
+  }
+  return `${actor}${tag}自己是${labelMap[input.kind]}`
+}
+
+export function buildProxyReportPrefix(
+  proxyReport: ProxyReportState,
+  locale: AppLocale = getCurrentLocale(),
+): string {
+  const tag = getProxyReportPrefixTag(locale)
+  if (!proxyReport.roleId) return tag
+  const roleTok = `@@${proxyReport.roleId}`
+  if (proxyReport.targetPlayerId) {
+    const targetTok = playerMentionToken(proxyReport.targetPlayerId)
+    return locale === 'en'
+      ? `${tag} ${targetTok} (${roleTok})`
+      : `${tag}${targetTok}（${roleTok}）`
+  }
+  return locale === 'en' ? `${tag} ${roleTok}` : `${tag}${roleTok}`
+}
+
+export function createNominationSessionId(): string {
+  return `nom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+}
+
+export function composeSplitNominationOpenSnippet(
+  input: {
+    nominatorToken: string
+    targetToken?: string
+    targetStoryteller?: boolean
+  },
+  locale: AppLocale = getCurrentLocale(),
+): string {
+  const nominator = input.nominatorToken.trim()
+  if (locale === 'en') {
+    const target = input.targetStoryteller
+      ? 'the Storyteller'
+      : input.targetToken?.trim() || '?'
+    return `${nominator} nominated ${target}`
+  }
+  const target = input.targetStoryteller
+    ? '说书人'
+    : input.targetToken?.trim() || '?'
+  return `${nominator}提名了${target}`
+}
+
+export function composeSplitNominationVoteSnippet(
+  input: {
+    nominatorToken: string
+    targetToken?: string
+    targetStoryteller?: boolean
+    voteCount: number
+    voterTokens?: readonly string[]
+  },
+  locale: AppLocale = getCurrentLocale(),
+): string {
+  const nominator = input.nominatorToken.trim()
+  const safeVotes = Number.isFinite(input.voteCount)
+    ? Math.trunc(input.voteCount)
+    : 0
+  const voters = (input.voterTokens ?? [])
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0)
+  if (locale === 'en') {
+    const target = input.targetStoryteller
+      ? 'the Storyteller'
+      : input.targetToken?.trim() || '?'
+    const voterSuffix =
+      voters.length > 0 ? ` (voters: ${voters.join(', ')})` : ''
+    return `Vote on ${nominator}'s nomination of ${target}: ${safeVotes} ${safeVotes === 1 ? 'vote' : 'votes'}${voterSuffix}`
+  }
+  const target = input.targetStoryteller
+    ? '说书人'
+    : input.targetToken?.trim() || '?'
+  const voterSuffix =
+    voters.length > 0 ? `（投票：${voters.join('、')}）` : ''
+  return `${nominator}提名${target}投票结果：${safeVotes}票${voterSuffix}`
+}
+
+export function composeSpecialDeathStateSnippet(
+  input: {
+    actorName: string
+    stateKind: SpecialDeathStateKind
+    causePlayerName?: string
+    actionPrefix?: string
+  },
+  locale: AppLocale = getCurrentLocale(),
+): string {
+  const actor = input.actorName.trim()
+  const prefix = actor ? (input.actionPrefix?.trim() ?? '') : ''
+  const cause = input.causePlayerName?.trim()
+  if (locale === 'en') {
+    const lead = [actor, prefix].filter(Boolean).join(' ')
+    const head = lead ? `${lead} ` : ''
+    const causeEn = cause ? `due to ${cause}'s ability, ` : ''
+    return input.stateKind === 'fake-dead'
+      ? `${head}${causeEn}fake died`
+      : `${head}${causeEn}entered living corpse state`
+  }
+  const causeEr = cause ? `因${cause}的能力而` : ''
+  return input.stateKind === 'fake-dead'
+    ? `${actor}${prefix}${causeEr}假死了`
+    : `${actor}${prefix}${causeEr}进入了活尸状态`
+}
+
 export interface RecordComposerState {
   session: ComposerSession | null
   actorIds: string[]
@@ -273,6 +481,10 @@ export interface RecordComposerState {
   imageUploadError: string | null
   /** Tracks whether content/selection/phase was changed during an edit session. */
   editDirty: boolean
+  /** Active state for split nomination / session speech / session vote flow (#5). */
+  nominationSplit?: NominationSplitModeState | null
+  /** Active state for isolated proxy-report flow (#6). */
+  proxyReport?: ProxyReportState | null
 }
 
 export const INITIAL_COMPOSER_STATE: RecordComposerState = {
@@ -462,7 +674,25 @@ export type RecordComposerAction =
   | { type: 'SET_CUSTOM_LEARN_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_LEARN'; commitDirectly: boolean }
   | { type: 'PICK_NOMINATE_EXECUTE_OPTION'; option: NominateExecuteOption }
-  | { type: 'PICK_NOMINATE_TARGET'; target: Player }
+  | { type: 'START_NOMINATE_SPLIT' }
+  | { type: 'PICK_NOMINATE_SPLIT_STORYTELLER'; sessionId?: string }
+  | { type: 'PICK_NOMINATE_TARGET'; target: Player; sessionId?: string }
+  | {
+      type: 'OPEN_NOMINATION_SESSION_SPEECH'
+      phaseId: string
+      session: NominationSessionRecord
+      speaker: 'nominator' | 'nominee'
+    }
+  | {
+      type: 'OPEN_NOMINATION_SESSION_DIALOGUE'
+      phaseId: string
+      session: NominationSessionRecord
+    }
+  | {
+      type: 'OPEN_NOMINATION_SESSION_VOTE'
+      phaseId: string
+      session: NominationSessionRecord
+    }
   | { type: 'SET_NOMINATE_VOTE_COUNT'; value: string }
   | { type: 'SET_NOMINATE_VOTER_MODE'; mode: NominateVoterRecordMode }
   | { type: 'TOGGLE_NOMINATE_VOTER'; playerId: string }
@@ -480,6 +710,7 @@ export type RecordComposerAction =
   | { type: 'PICK_DEATH_REVIVE_CATEGORY'; category: DeathReviveCategory }
   | { type: 'PICK_DEATH_REVIVE_OPTION'; option: DeathReviveOption }
   | { type: 'PICK_DEATH_REVIVE_TARGET'; target: Player }
+  | { type: 'PICK_SPECIAL_DEATH_STATE'; stateKind: SpecialDeathStateKind }
   | { type: 'PICK_ROLE_CHANGE_OPTION'; option: RoleChangeOption }
   | { type: 'SET_ROLE_CHANGE_TARGET_PLAYER'; playerId: string | null }
   | { type: 'TOGGLE_ROLE_CHANGE_OVERRIDE'; checked: boolean }
@@ -493,9 +724,23 @@ export type RecordComposerAction =
   | { type: 'SET_CUSTOM_ALIGNMENT_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_ALIGNMENT'; commitDirectly: boolean }
   | { type: 'PICK_CLAIM_ROLE'; role: RoleDef }
+  | {
+      type: 'PICK_CLAIM_FACTION_OR_ALIGNMENT'
+      kind: ClaimFactionOrAlignmentKind
+    }
+  | { type: 'OPEN_CLAIM_DIRECT_LEARN' }
   | { type: 'OPEN_CLAIM_CUSTOM' }
   | { type: 'SET_CUSTOM_CLAIM_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_CLAIM'; commitDirectly: boolean }
+  | { type: 'OPEN_PROXY_REPORT' }
+  | { type: 'SET_PROXY_TARGET_PLAYER'; playerId: string | null }
+  | { type: 'PICK_PROXY_ROLE'; role: RoleDef }
+  | { type: 'APPLY_PROXY_ABILITY_SUGGESTION'; suggestion: AbilitySuggestion }
+  | {
+      type: 'OPEN_PROXY_UNIVERSAL_ACTION'
+      actionId: 'choose' | 'learn' | 'custom'
+      learnOptionId?: LearnOption['id']
+    }
   | { type: 'SET_ABILITY_MODE'; mode: 'gain' | 'lose' }
   | { type: 'SET_ABILITY_TARGET_PLAYER'; playerId: string | null }
   | { type: 'PICK_GAIN_ABILITY_ROLE'; role: RoleDef }
@@ -558,6 +803,7 @@ export type RecordComposerAction =
         | 'player-from-claim-picker'
         | 'claim-picker-from-custom'
         | 'claim-followup-to-picker'
+        | 'proxy-followup-to-picker'
         | 'player-from-gain-ability'
         | 'gain-ability-from-custom'
         | 'status-from-mad'
@@ -819,6 +1065,9 @@ export function resolveActionPrefix(
 ): string {
   const locale = getCurrentLocale()
   const isEn = locale === 'en'
+  if (state.proxyReport?.active && state.proxyReport.roleId) {
+    return buildProxyReportPrefix(state.proxyReport, locale)
+  }
   if (state.pending.claimActionMode) return getClaimPrefixTag(locale)
   if (subject.kind === 'multi-player' && subject.memberPlayerIds.length > 1) {
     const together = isEn ? 'together' : '一起'
@@ -1176,6 +1425,26 @@ export function computeLiveStepPreview(
   const causePlayerName = resolveCauseToken(state)
 
   if (recordPicker === 'nominate-votes' && pending.pendingNominateOptionId) {
+    const votes = Number.parseInt(pending.nominateVoteCount, 10)
+    const safeVotes = Number.isFinite(votes) ? votes : 0
+    const voterTokens =
+      pending.nominateVoterMode === 'show'
+        ? pending.nominateVoterIds.map(playerMentionToken)
+        : undefined
+    if (state.nominationSplit?.kind === 'vote') {
+      return {
+        snippet: composeSplitNominationVoteSnippet({
+          nominatorToken: playerMentionToken(state.nominationSplit.nominatorId),
+          targetToken: state.nominationSplit.targetId
+            ? playerMentionToken(state.nominationSplit.targetId)
+            : undefined,
+          targetStoryteller: state.nominationSplit.targetStoryteller,
+          voteCount: safeVotes,
+          voterTokens,
+        }),
+        icon: 'nominate-execute',
+      }
+    }
     const nominateOpt = getNominateExecuteOptions().find(
       (o) => o.id === pending.pendingNominateOptionId,
     )
@@ -1183,7 +1452,6 @@ export function computeLiveStepPreview(
       nominateOpt &&
       (!nominateOpt.needsTargetPlayer || pending.pendingNominateTargetId)
     ) {
-      const votes = Number.parseInt(pending.nominateVoteCount, 10)
       return {
         snippet: composeNominateExecuteSnippet({
           actorName: actorToken,
@@ -1191,11 +1459,8 @@ export function computeLiveStepPreview(
           targetName: pending.pendingNominateTargetId
             ? playerMentionToken(pending.pendingNominateTargetId)
             : undefined,
-          votes: Number.isFinite(votes) ? votes : 0,
-          voterNames:
-            pending.nominateVoterMode === 'show'
-              ? pending.nominateVoterIds.map(playerMentionToken)
-              : undefined,
+          votes: safeVotes,
+          voterNames: voterTokens,
           actionPrefix: resolveActionPrefix(state, subject, 'active'),
         }),
         icon: 'nominate-execute',
@@ -1433,6 +1698,8 @@ function withClearedSteps(state: RecordComposerState): RecordComposerState {
     ...state,
     pending: EMPTY_RECORD_STEP_PENDING,
     abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+    nominationSplit: null,
+    proxyReport: null,
   }
 }
 
@@ -1474,6 +1741,8 @@ function resetComposerFields(
     abilityChain: INITIAL_ABILITY_CHAIN_STATE,
     recordPicker: 'root',
     editDirty: false,
+    nominationSplit: null,
+    proxyReport: null,
     ...overrides,
   }
 }
@@ -1486,7 +1755,10 @@ function pushCurrentStep(state: RecordComposerState): RecordFlowSnapshot[] {
     prevDraftVoteRecords: state.draftVoteRecords,
     prevDraftFangGuJump: state.draftFangGuJump,
     prevDraftCustomQuickActionIds: state.draftCustomQuickActionIds,
-    abilityChainSnapshot: { ...state.abilityChain },
+    abilityChainSnapshot: {
+      ...state.abilityChain,
+      ...(state.proxyReport ? { __proxyReport: { ...state.proxyReport } } : {}),
+    },
     picker: state.recordPicker,
     pending: state.pending,
   })
@@ -1555,6 +1827,9 @@ function finishRecordAction(
 }
 
 function resolveSubjectHomePicker(state: RecordComposerState): RecordPicker {
+  if (state.proxyReport?.active && state.proxyReport.roleId) {
+    return 'claim-role-followup'
+  }
   if (state.pending.pendingClaimFollowUpRoleId) {
     return 'claim-role-followup'
   }
@@ -1577,9 +1852,25 @@ function resolveSubjectHomePicker(state: RecordComposerState): RecordPicker {
 }
 
 function navigateToSubjectHome(state: RecordComposerState): RecordComposerState {
+  if (state.proxyReport?.active && state.proxyReport.roleId) {
+    return {
+      ...state,
+      abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+      pending: {
+        ...state.pending,
+        pendingCausePlayerId: null,
+        claimActionMode: true,
+        roleChangeQuery: '',
+      },
+      proxyReport: { ...state.proxyReport, step: 'followup' },
+      recordPicker: 'claim-role-followup',
+    }
+  }
   return {
     ...state,
     abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+    nominationSplit: null,
+    proxyReport: null,
     pending: {
       ...state.pending,
       pendingCausePlayerId: null,
@@ -1600,6 +1891,7 @@ function commitRecordEvent(
   extraFangGuJump = false,
   extraCustomQuickActionIds?: readonly string[],
   extraCustomQuickActionGroupId?: GroupEntityId,
+  extraPayload?: Record<string, unknown>,
 ): RecordComposerTransition {
   if (!state.session) return { state }
   const finalText = formatRecordFinalText(draftText, state.endWithPeriod)
@@ -1655,6 +1947,13 @@ function commitRecordEvent(
     )
   ) {
     payloadObj.nightSlotKey = state.session.focusNightSlotKey
+  }
+  if (state.nominationSplit?.kind === 'session-note') {
+    payloadObj[NOMINATION_SESSION_ID_PAYLOAD_KEY] =
+      state.nominationSplit.sessionId
+  }
+  if (extraPayload) {
+    Object.assign(payloadObj, extraPayload)
   }
   const snapshot = captureComposerSnapshot(state)
   if (snapshot) {
@@ -2179,6 +2478,12 @@ function reduceSubmitComposer(
       ...(state.actionId === CUSTOM_ACTION_OPTION_ID &&
       state.customActionText.trim()
         ? { customActionText: state.customActionText.trim() }
+        : {}),
+      ...(state.nominationSplit?.kind === 'session-note'
+        ? {
+            [NOMINATION_SESSION_ID_PAYLOAD_KEY]:
+              state.nominationSplit.sessionId,
+          }
         : {}),
       ...(snapshot ? { [COMPOSER_SNAPSHOT_PAYLOAD_KEY]: snapshot } : {}),
     }
@@ -3784,6 +4089,7 @@ function reduceNavigateBack(
       if (state.recordPicker === 'nominate-target') {
         return {
           ...state,
+          nominationSplit: null,
           pending: {
             ...pending,
             pendingNominateOptionId: null,
@@ -3794,6 +4100,7 @@ function reduceNavigateBack(
       }
       return navigateToSubjectHome({
         ...state,
+        nominationSplit: null,
         pending: {
           ...pending,
           pendingNominateOptionId: null,
@@ -3801,6 +4108,9 @@ function reduceNavigateBack(
         },
       })
     case 'nominate-votes-back': {
+      if (state.nominationSplit?.kind === 'vote') {
+        return resetComposerFields(state, { session: null })
+      }
       const isSt = pending.pendingNominateOptionId === 'nominate-storyteller'
       return {
         ...state,
@@ -4065,6 +4375,7 @@ function reduceNavigateBack(
     case 'player-from-claim-picker':
       return navigateToSubjectHome({
         ...state,
+        proxyReport: null,
         pending: { ...pending, roleChangeQuery: '', customClaimText: '' },
       })
     case 'claim-picker-from-custom':
@@ -4077,6 +4388,7 @@ function reduceNavigateBack(
       return {
         ...state,
         abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+        proxyReport: null,
         pending: {
           ...pending,
           pendingClaimFollowUpRoleId: null,
@@ -4084,6 +4396,25 @@ function reduceNavigateBack(
           roleChangeQuery: '',
         },
         recordPicker: pending.pendingGroupId ? 'group-menu' : 'player',
+      }
+    case 'proxy-followup-to-picker':
+      return {
+        ...state,
+        abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+        proxyReport: state.proxyReport
+          ? { ...state.proxyReport, step: 'role-picker', roleId: null }
+          : {
+              active: true,
+              step: 'role-picker',
+              roleId: null,
+              targetPlayerId: null,
+            },
+        pending: {
+          ...pending,
+          claimActionMode: false,
+          roleChangeQuery: '',
+        },
+        recordPicker: 'claim-role-picker',
       }
     case 'player-from-gain-ability':
       return navigateToSubjectHome({
@@ -4147,16 +4478,29 @@ function reduceUndoStep(state: RecordComposerState): RecordComposerState {
     popped.snapshot.picker === 'choose-players'
       ? state.abilityChain.lastWizardFollowUp
       : null
+  const rawSnapshotChain = popped.snapshot.abilityChainSnapshot as
+    | (Partial<AbilityChainState> & { __proxyReport?: ProxyReportState })
+    | undefined
+  const restoredProxyReport = rawSnapshotChain?.__proxyReport
+    ? { ...rawSnapshotChain.__proxyReport }
+    : null
+  const cleanedSnapshotChain = rawSnapshotChain
+    ? (() => {
+        const copy = { ...rawSnapshotChain }
+        delete copy.__proxyReport
+        return copy
+      })()
+    : undefined
   const nextChain: AbilityChainState = savedWizard
     ? {
         ...INITIAL_ABILITY_CHAIN_STATE,
         chooseFollowUp: savedWizard.followUp,
         chooseExpectedCount: savedWizard.expectedCount,
       }
-    : popped.snapshot.abilityChainSnapshot
+    : cleanedSnapshotChain
       ? {
           ...INITIAL_ABILITY_CHAIN_STATE,
-          ...(popped.snapshot.abilityChainSnapshot as Partial<AbilityChainState>),
+          ...cleanedSnapshotChain,
         }
       : INITIAL_ABILITY_CHAIN_STATE
   const nextTargetIds = popped.snapshot.pending.pendingPlayerId
@@ -4183,6 +4527,7 @@ function reduceUndoStep(state: RecordComposerState): RecordComposerState {
     editingRawText: false,
     pending: popped.snapshot.pending,
     abilityChain: nextChain,
+    proxyReport: restoredProxyReport,
     targetIds: nextTargetIds,
     targetSlotIndex: nextTargetSlotIndex,
     recordPicker: popped.snapshot.picker,
@@ -4193,11 +4538,12 @@ function reduceAbilitySuggestion(
   state: RecordComposerState,
   suggestion: AbilitySuggestion,
   ctx: RecordComposerContext,
-  options?: { claimMode?: boolean; suppressSideEffects?: boolean },
+  options?: { claimMode?: boolean; proxyMode?: boolean; suppressSideEffects?: boolean },
 ): RecordComposerTransition {
   const subject = resolveActiveSubject(state, ctx)
   if (!subject) return { state: fallbackToRoot(state) }
-  const claimMode = Boolean(options?.claimMode)
+  const proxyMode = Boolean(options?.proxyMode && state.proxyReport?.active)
+  const claimMode = Boolean(options?.claimMode || proxyMode)
   const suppressSync = claimMode || Boolean(options?.suppressSideEffects)
   const resolvedSuggestion = claimMode
     ? sanitizeClaimSuggestion(suggestion)
@@ -4214,7 +4560,10 @@ function reduceAbilitySuggestion(
     },
   }
   const locale = getCurrentLocale()
-  const claimTag = getClaimPrefixTag(locale)
+  const claimTag =
+    proxyMode && state.proxyReport
+      ? buildProxyReportPrefix(state.proxyReport, locale)
+      : getClaimPrefixTag(locale)
   const rawActionPrefix = resolveActionPrefix(base, subject, 'active')
   const actorWithPrefix = claimMode
     ? locale === 'en'
@@ -4526,6 +4875,8 @@ function reducePickPlayerAction(
   const cleared: RecordComposerState = {
     ...state,
     abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+    nominationSplit: null,
+    proxyReport: null,
     pending: {
       ...state.pending,
       pendingCausePlayerId: null,
@@ -5109,7 +5460,46 @@ function reduceRecordComposerInner(
           ? mergeRecordIcons(state.draftIcons, liveStep.icon)
           : state.draftIcons
         const extraVoteRecords: PhaseVoteRecord[] = []
+        let extraNominationPayload: Record<string, unknown> | undefined
         if (
+          state.recordPicker === 'nominate-votes' &&
+          state.nominationSplit?.kind === 'vote'
+        ) {
+          const parsedVotes = Number.parseInt(pending.nominateVoteCount, 10)
+          const safeVotes = Number.isFinite(parsedVotes) ? parsedVotes : 0
+          const nomVote: NominationVotePayload = {
+            sessionId: state.nominationSplit.sessionId,
+            nominatorId: state.nominationSplit.nominatorId,
+            ...(state.nominationSplit.targetId
+              ? { targetId: state.nominationSplit.targetId }
+              : {}),
+            ...(state.nominationSplit.targetStoryteller
+              ? { targetStoryteller: true }
+              : {}),
+            voteCount: safeVotes,
+          }
+          extraNominationPayload = {
+            [NOMINATION_VOTE_PAYLOAD_KEY]: nomVote,
+            [NOMINATION_SESSION_ID_PAYLOAD_KEY]: state.nominationSplit.sessionId,
+          }
+          if (
+            pending.nominateVoterMode !== 'none' &&
+            pending.nominateVoterIds.length > 0
+          ) {
+            extraVoteRecords.push({
+              voterIds: [...pending.nominateVoterIds],
+              ...(state.nominationSplit.targetId
+                ? { nomineeId: state.nominationSplit.targetId }
+                : {}),
+              ...(state.nominationSplit.targetStoryteller
+                ? { nomineeStoryteller: true }
+                : {}),
+              votes: safeVotes,
+              hiddenInText: pending.nominateVoterMode === 'stats-only',
+              sessionId: state.nominationSplit.sessionId,
+            })
+          }
+        } else if (
           state.recordPicker === 'nominate-votes' &&
           pending.nominateVoterMode !== 'none' &&
           pending.nominateVoterIds.length > 0
@@ -5143,6 +5533,8 @@ function reduceRecordComposerInner(
             extraVoteRecords.length > 0 ? extraVoteRecords : undefined,
             false,
             extraCustomIds,
+            undefined,
+            extraNominationPayload,
           )
         }
       }
@@ -6116,6 +6508,7 @@ function reduceRecordComposerInner(
         return {
           state: {
             ...state,
+            nominationSplit: null,
             pending: {
               ...pending,
               pendingNominateOptionId: opt.id,
@@ -6133,6 +6526,7 @@ function reduceRecordComposerInner(
         return {
           state: {
             ...state,
+            nominationSplit: null,
             pending: {
               ...pending,
               pendingNominateOptionId: opt.id,
@@ -6175,8 +6569,99 @@ function reduceRecordComposerInner(
         ),
       }
     }
+    case 'START_NOMINATE_SPLIT': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      return {
+        state: {
+          ...state,
+          nominationSplit: { kind: 'start' },
+          pending: {
+            ...pending,
+            pendingNominateOptionId: 'nominate-player-no-votes',
+            pendingNominateTargetId: null,
+            nominateVoteCount: '0',
+            nominateVoteCountManual: false,
+            nominateVoterMode: ctx.defaultNominateVoterMode ?? 'none',
+            nominateVoterIds: [],
+          },
+          recordPicker: 'nominate-target',
+        },
+      }
+    }
+    case 'PICK_NOMINATE_SPLIT_STORYTELLER': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || !state.session) return { state: fallbackToRoot(state) }
+      const nominatorId =
+        subject.kind === 'player'
+          ? subject.player.id
+          : subject.memberPlayerIds[0] ?? ''
+      if (!nominatorId) return { state }
+      const sessionId = action.sessionId?.trim() || createNominationSessionId()
+      const nomSession: NominationSessionPayload = {
+        id: sessionId,
+        nominatorId,
+        targetStoryteller: true,
+        status: 'open',
+      }
+      const snippet = composeSplitNominationOpenSnippet({
+        nominatorToken: subject.actorToken,
+        targetStoryteller: true,
+      })
+      return commitRecordEvent(
+        { ...state, actorIds: [nominatorId], targetIds: [] },
+        appendRecordSnippet(state.text, snippet),
+        mergeRecordIcons(state.draftIcons, 'nominate-execute'),
+        undefined,
+        ctx,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        {
+          [NOMINATION_SESSION_PAYLOAD_KEY]: nomSession,
+          [NOMINATION_SESSION_ID_PAYLOAD_KEY]: sessionId,
+        },
+      )
+    }
     case 'PICK_NOMINATE_TARGET': {
       const subject = resolveActiveSubject(state, ctx)
+      if (state.nominationSplit?.kind === 'start') {
+        if (!subject || !state.session) {
+          return { state: { ...state, nominationSplit: null, recordPicker: 'nominate-execute' } }
+        }
+        const nominatorId =
+          subject.kind === 'player'
+            ? subject.player.id
+            : subject.memberPlayerIds[0] ?? ''
+        if (!nominatorId) return { state }
+        const sessionId = action.sessionId?.trim() || createNominationSessionId()
+        const nomSession: NominationSessionPayload = {
+          id: sessionId,
+          nominatorId,
+          targetId: action.target.id,
+          status: 'open',
+        }
+        const snippet = composeSplitNominationOpenSnippet({
+          nominatorToken: subject.actorToken,
+          targetToken: playerMentionToken(action.target.id),
+        })
+        return commitRecordEvent(
+          { ...state, actorIds: [nominatorId], targetIds: [action.target.id] },
+          appendRecordSnippet(state.text, snippet),
+          mergeRecordIcons(state.draftIcons, 'nominate-execute'),
+          undefined,
+          ctx,
+          undefined,
+          false,
+          undefined,
+          undefined,
+          {
+            [NOMINATION_SESSION_PAYLOAD_KEY]: nomSession,
+            [NOMINATION_SESSION_ID_PAYLOAD_KEY]: sessionId,
+          },
+        )
+      }
       const opt = pending.pendingNominateOptionId
         ? getNominateExecuteOptions().find(
             (o) => o.id === pending.pendingNominateOptionId,
@@ -6212,6 +6697,116 @@ function reduceRecordComposerInner(
           }),
           'nominate-execute',
         ),
+      }
+    }
+    case 'OPEN_NOMINATION_SESSION_SPEECH': {
+      const locale = getCurrentLocale()
+      const isEn = locale === 'en'
+      const { session: nom, speaker } = action
+      const isNominator = speaker === 'nominator'
+      const speakerId = isNominator
+        ? nom.nominatorId
+        : nom.targetStoryteller
+          ? undefined
+          : nom.targetId
+      const prefill = isNominator
+        ? isEn
+          ? `${playerMentionToken(nom.nominatorId)} spoke: `
+          : `${playerMentionToken(nom.nominatorId)} 发言：`
+        : nom.targetStoryteller
+          ? isEn
+            ? 'Storyteller spoke: '
+            : '说书人 发言：'
+          : nom.targetId
+            ? isEn
+              ? `${playerMentionToken(nom.targetId)} spoke: `
+              : `${playerMentionToken(nom.targetId)} 发言：`
+            : isEn
+              ? 'Defense speech: '
+              : '被提名方发言：'
+      return {
+        state: resetComposerFields(state, {
+          session: {
+            phaseId: action.phaseId,
+            mode: 'record',
+            ...(speakerId ? { entryPlayerId: speakerId } : {}),
+          },
+          actorIds: speakerId ? [speakerId] : [''],
+          targetIds: nom.targetId ? [nom.targetId] : [''],
+          text: prefill,
+          editingRawText: true,
+          recordPicker: 'ready',
+          endWithPeriod: true,
+          nominationSplit: {
+            kind: 'session-note',
+            sessionId: nom.id,
+            nominatorId: nom.nominatorId,
+            ...(nom.targetId ? { targetId: nom.targetId } : {}),
+            ...(nom.targetStoryteller ? { targetStoryteller: true } : {}),
+          },
+        }),
+      }
+    }
+    case 'OPEN_NOMINATION_SESSION_DIALOGUE': {
+      const { session: nom } = action
+      return {
+        state: resetComposerFields(state, {
+          session: {
+            phaseId: action.phaseId,
+            mode: 'custom',
+          },
+          actorIds: [''],
+          actorSlotIndex: 0,
+          targetIds: [''],
+          targetSlotIndex: 0,
+          pickField: 'actor',
+          text: '',
+          endWithPeriod: true,
+          nominationSplit: {
+            kind: 'session-note',
+            sessionId: nom.id,
+            nominatorId: nom.nominatorId,
+            ...(nom.targetId ? { targetId: nom.targetId } : {}),
+            ...(nom.targetStoryteller ? { targetStoryteller: true } : {}),
+          },
+        }),
+      }
+    }
+    case 'OPEN_NOMINATION_SESSION_VOTE': {
+      const { session: nom } = action
+      return {
+        state: resetComposerFields(state, {
+          session: {
+            phaseId: action.phaseId,
+            mode: 'record',
+            entryPlayerId: nom.nominatorId,
+          },
+          actorIds: [nom.nominatorId],
+          targetIds: nom.targetId ? [nom.targetId] : [''],
+          endWithPeriod: true,
+          pending: {
+            ...EMPTY_RECORD_STEP_PENDING,
+            pendingPlayerId: nom.nominatorId,
+            pendingNominateOptionId: nom.targetStoryteller
+              ? 'nominate-storyteller'
+              : 'nominate-player-with-votes',
+            pendingNominateTargetId: nom.targetStoryteller
+              ? null
+              : (nom.targetId ?? null),
+            nominateVoteCount: '0',
+            nominateVoteCountManual: false,
+            nominateVoterMode: ctx.defaultNominateVoterMode ?? 'none',
+            nominateVoterIds: [],
+          },
+          nominationSplit: {
+            kind: 'vote',
+            sessionId: nom.id,
+            nominatorId: nom.nominatorId,
+            ...(nom.targetId ? { targetId: nom.targetId } : {}),
+            ...(nom.targetStoryteller ? { targetStoryteller: true } : {}),
+          },
+          recordPicker: 'nominate-votes',
+        }),
       }
     }
     case 'SET_NOMINATE_VOTE_COUNT':
@@ -6291,6 +6886,87 @@ function reduceRecordComposerInner(
       }
     }
     case 'CONFIRM_NOMINATE_VOTES': {
+      const parsedVotes = Number.parseInt(pending.nominateVoteCount, 10)
+      const safeVotes = Number.isFinite(parsedVotes) ? parsedVotes : 0
+      const voterNames =
+        pending.nominateVoterMode === 'show'
+          ? pending.nominateVoterIds.map(playerMentionToken)
+          : undefined
+
+      if (state.nominationSplit?.kind === 'vote') {
+        const nom = state.nominationSplit
+        const nomVote: NominationVotePayload = {
+          sessionId: nom.sessionId,
+          nominatorId: nom.nominatorId,
+          ...(nom.targetId ? { targetId: nom.targetId } : {}),
+          ...(nom.targetStoryteller ? { targetStoryteller: true } : {}),
+          voteCount: safeVotes,
+        }
+        const voteRecords: PhaseVoteRecord[] | undefined =
+          pending.nominateVoterMode !== 'none' &&
+          pending.nominateVoterIds.length > 0
+            ? [
+                {
+                  voterIds: [...pending.nominateVoterIds],
+                  ...(nom.targetId ? { nomineeId: nom.targetId } : {}),
+                  ...(nom.targetStoryteller
+                    ? { nomineeStoryteller: true }
+                    : {}),
+                  votes: safeVotes,
+                  hiddenInText: pending.nominateVoterMode === 'stats-only',
+                  sessionId: nom.sessionId,
+                },
+              ]
+            : undefined
+        const snippet = composeSplitNominationVoteSnippet({
+          nominatorToken: playerMentionToken(nom.nominatorId),
+          targetToken: nom.targetId
+            ? playerMentionToken(nom.targetId)
+            : undefined,
+          targetStoryteller: nom.targetStoryteller,
+          voteCount: safeVotes,
+          voterTokens: voterNames,
+        })
+        const extraPayload: Record<string, unknown> = {
+          [NOMINATION_VOTE_PAYLOAD_KEY]: nomVote,
+          [NOMINATION_SESSION_ID_PAYLOAD_KEY]: nom.sessionId,
+        }
+        if (action.commitDirectly) {
+          return commitRecordEvent(
+            state,
+            appendRecordSnippet(state.text, snippet),
+            mergeRecordIcons(state.draftIcons, 'nominate-execute'),
+            undefined,
+            ctx,
+            voteRecords,
+            false,
+            undefined,
+            undefined,
+            extraPayload,
+          )
+        }
+        const nextReady = finishRecordAction(
+          state,
+          snippet,
+          'nominate-execute',
+          false,
+          undefined,
+          voteRecords,
+        )
+        return {
+          state: {
+            ...nextReady,
+            nominationSplit: {
+              kind: 'session-note',
+              sessionId: nom.sessionId,
+              nominatorId: nom.nominatorId,
+              ...(nom.targetId ? { targetId: nom.targetId } : {}),
+              ...(nom.targetStoryteller ? { targetStoryteller: true } : {}),
+            },
+          },
+        }
+      }
+
       const subject = resolveActiveSubject(state, ctx)
       const opt = pending.pendingNominateOptionId
         ? getNominateExecuteOptions().find(
@@ -6308,12 +6984,6 @@ function reduceRecordComposerInner(
       if (opt.needsTargetPlayer && !target) {
         return { state: { ...state, recordPicker: 'nominate-target' } }
       }
-      const parsedVotes = Number.parseInt(pending.nominateVoteCount, 10)
-      const safeVotes = Number.isFinite(parsedVotes) ? parsedVotes : 0
-      const voterNames =
-        pending.nominateVoterMode === 'show'
-          ? pending.nominateVoterIds.map(playerMentionToken)
-          : undefined
       const voteRecords: PhaseVoteRecord[] | undefined =
         pending.nominateVoterMode !== 'none' &&
         pending.nominateVoterIds.length > 0
@@ -6543,6 +7213,22 @@ function reduceRecordComposerInner(
             actorName: subject.actorToken,
             optionId: pending.pendingDeathReviveOptionId,
             targetName: playerMentionToken(action.target.id),
+            causePlayerName: resolveCauseToken(state),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
+          }),
+          'death-revive',
+        ),
+      }
+    }
+    case 'PICK_SPECIAL_DEATH_STATE': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      return {
+        state: finishRecordAction(
+          state,
+          composeSpecialDeathStateSnippet({
+            actorName: subject.actorToken,
+            stateKind: action.stateKind,
             causePlayerName: resolveCauseToken(state),
             actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
@@ -6949,6 +7635,7 @@ function reduceRecordComposerInner(
       return {
         state: {
           ...state,
+          proxyReport: null,
           recordStepHistory: nextHistory,
           text: appendRecordSnippet(state.text, snippet),
           draftIcons: mergeRecordIcons(state.draftIcons, 'claim-role'),
@@ -6963,6 +7650,211 @@ function reduceRecordComposerInner(
           },
           recordPicker: 'claim-role-followup',
         },
+      }
+    }
+    case 'PICK_CLAIM_FACTION_OR_ALIGNMENT': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const snippet = composeClaimFactionOrAlignmentSnippet({
+        actorName: subject.actorToken,
+        kind: action.kind,
+      })
+      return {
+        state: finishRecordAction(
+          { ...state, proxyReport: null },
+          snippet,
+          'claim-role',
+        ),
+      }
+    }
+    case 'OPEN_CLAIM_DIRECT_LEARN': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      return {
+        state: {
+          ...state,
+          proxyReport: null,
+          abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+          pending: {
+            ...pending,
+            claimActionMode: true,
+            pendingClaimFollowUpRoleId: null,
+            pendingCausePlayerId: null,
+            pendingLearnOptionId: null,
+            learnNumberValue: '0',
+            learnNumberSuffix: '',
+            learnYesNoNote: '',
+            learnPlayerIds: [],
+            learnRoleIds: [],
+            learnNoteText: '',
+            learnAlignmentTargetId: '',
+            customLearnText: '',
+            roleChangeQuery: '',
+          },
+          recordPicker: 'learn',
+        },
+      }
+    }
+    case 'OPEN_PROXY_REPORT': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      return {
+        state: {
+          ...state,
+          abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+          nominationSplit: null,
+          proxyReport: {
+            active: true,
+            step: 'role-picker',
+            roleId: null,
+            targetPlayerId: null,
+          },
+          pending: {
+            ...pending,
+            roleChangeQuery: '',
+            customClaimText: '',
+            claimActionMode: false,
+            pendingClaimFollowUpRoleId: null,
+            pendingCausePlayerId: null,
+          },
+          recordPicker: 'claim-role-picker',
+        },
+      }
+    }
+    case 'SET_PROXY_TARGET_PLAYER': {
+      const cur = state.proxyReport ?? {
+        active: true,
+        step: 'role-picker' as const,
+        roleId: null,
+        targetPlayerId: null,
+      }
+      return {
+        state: {
+          ...state,
+          proxyReport: {
+            ...cur,
+            active: true,
+            targetPlayerId: action.playerId,
+          },
+        },
+      }
+    }
+    case 'PICK_PROXY_ROLE': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const cur = state.proxyReport ?? {
+        active: true,
+        step: 'role-picker' as const,
+        roleId: null,
+        targetPlayerId: null,
+      }
+      return {
+        state: {
+          ...state,
+          abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+          proxyReport: {
+            active: true,
+            step: 'followup',
+            roleId: action.role.id,
+            targetPlayerId: cur.targetPlayerId,
+          },
+          pending: {
+            ...pending,
+            roleChangeQuery: '',
+            claimActionMode: true,
+            pendingClaimFollowUpRoleId: null,
+            pendingCausePlayerId: null,
+          },
+          recordPicker: 'claim-role-followup',
+        },
+      }
+    }
+    case 'APPLY_PROXY_ABILITY_SUGGESTION':
+      return reduceAbilitySuggestion(state, action.suggestion, ctx, {
+        claimMode: true,
+        proxyMode: true,
+      })
+    case 'OPEN_PROXY_UNIVERSAL_ACTION': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || !state.proxyReport?.active) {
+        return { state: fallbackToRoot(state) }
+      }
+      const proxyBase: RecordComposerState = {
+        ...state,
+        abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+        pending: {
+          ...pending,
+          claimActionMode: true,
+          pendingCausePlayerId: null,
+          roleChangeQuery: '',
+        },
+      }
+      if (action.actionId === 'choose') {
+        return {
+          state: {
+            ...proxyBase,
+            pending: {
+              ...proxyBase.pending,
+              pendingChooseOptionId: null,
+              choosePlayerIds: [],
+              chooseNoteText: '',
+              customChooseText: '',
+            },
+            recordPicker: 'choose',
+          },
+        }
+      }
+      if (action.actionId === 'learn') {
+        const pickerByOpt: Record<LearnOption['id'], RecordPicker> = {
+          'learn-number': 'learn-number',
+          'learn-yes-no': 'learn-yes-no',
+          'learn-player-is-role': 'learn-player-is-role-target',
+          'learn-two-players-role': 'learn-two-players-targets',
+          'learn-players': 'learn-players',
+          'learn-roles': 'learn-roles',
+          'learn-alignment': 'learn-alignment',
+          'learn-custom': 'learn-custom',
+        }
+        const nextPicker: RecordPicker = action.learnOptionId
+          ? pickerByOpt[action.learnOptionId]
+          : 'learn'
+        return {
+          state: {
+            ...proxyBase,
+            pending: {
+              ...proxyBase.pending,
+              pendingLearnOptionId: action.learnOptionId ?? null,
+              learnNumberValue: '0',
+              learnNumberSuffix: '',
+              learnYesNoNote: '',
+              learnPlayerIds: [],
+              learnRoleIds: [],
+              learnNoteText: '',
+              learnAlignmentTargetId: '',
+              customLearnText: '',
+            },
+            recordPicker: nextPicker,
+          },
+        }
+      }
+      const nextHistory = pushCurrentStep(proxyBase)
+      const locale = getCurrentLocale()
+      const proxyPrefix = buildProxyReportPrefix(state.proxyReport, locale)
+      return {
+        state: enterReady(
+          {
+            ...proxyBase,
+            recordStepHistory: nextHistory,
+            text: appendRecordSnippet(
+              proxyBase.text,
+              locale === 'en'
+                ? `${subject.actorToken} ${proxyPrefix} `
+                : `${subject.actorToken}${proxyPrefix}`,
+            ),
+            draftIcons: mergeRecordIcons(proxyBase.draftIcons, 'claim-role'),
+          },
+          true,
+        ),
       }
     }
     case 'OPEN_CLAIM_CUSTOM':
@@ -7576,13 +8468,26 @@ export function getComposerPromptText(
   }
   if (subject) {
     const label = subject.displayLabel
-    const claimHint = pending.claimActionMode
+    const proxyRoleObj =
+      state.proxyReport?.active && state.proxyReport.roleId
+        ? match.script.roles.find((r) => r.id === state.proxyReport!.roleId)
+        : undefined
+    const claimHint = state.proxyReport?.active
       ? isEn
-        ? ' · [Claimed]'
-        : ' · 【声称】'
-      : ''
+        ? ' · [Proxy]'
+        : ' · 【代报】'
+      : pending.claimActionMode
+        ? isEn
+          ? ' · [Claimed]'
+          : ' · 【声称】'
+        : ''
     const locClaimRole = claimedFollowUpRole
       ? localizeRoleName(claimedFollowUpRole, locale)
+      : isEn
+        ? 'role'
+        : '角色'
+    const locProxyRole = proxyRoleObj
+      ? localizeRoleName(proxyRoleObj, locale)
       : isEn
         ? 'role'
         : '角色'
@@ -7592,6 +8497,19 @@ export function getComposerPromptText(
     const locOverrideRole = pendingRoleChangeOverrideRole
       ? localizeRoleName(pendingRoleChangeOverrideRole, locale)
       : ''
+
+    if (state.proxyReport?.active) {
+      if (state.proxyReport.step === 'role-picker' && recordPicker === 'claim-role-picker') {
+        return isEn
+          ? `${label} · Proxy Report — pick the role to report (optional target player above)`
+          : `${label} · 代报信息 — 优先选择要代报的角色（顶部可选指定被代报玩家）`
+      }
+      if (state.proxyReport.step === 'followup' && recordPicker === 'claim-role-followup') {
+        return isEn
+          ? `${label} · [Proxy] "${locProxyRole}" — pick a suggested or structured learn action (isolated)`
+          : `${label} · 【代报】「${locProxyRole}」— 选择能力推荐或结构化得知（隔离模式，不改真实状态）`
+      }
+    }
 
     switch (recordPicker) {
       case 'claim-role-followup':
@@ -7603,10 +8521,20 @@ export function getComposerPromptText(
           ? `${label} · Nominate / Execute — pick an action`
           : `${label} · 提名/处决 — 点一项继续`
       case 'nominate-target':
+        if (state.nominationSplit?.kind === 'start') {
+          return isEn
+            ? `Start nomination by ${label} — pick nominee to open session immediately`
+            : `${label}发起提名 — 点选被提名目标后立即写入开启记录，随后可插发言再记票`
+        }
         return isEn
           ? `Who did ${label} nominate? — Pick nominee`
           : `${label}提名谁？ — 点选被提名玩家`
       case 'nominate-votes':
+        if (state.nominationSplit?.kind === 'vote') {
+          return isEn
+            ? 'Close nomination & count votes — select vote count (and optional voters) to finish'
+            : '结束本次提名并记票 — 选择票数（可选记录投票玩家）后写入独立投票记录'
+        }
         return isEn
           ? 'Select vote count (and optional voters) to commit'
           : '选择本次提名票数（可选记录投票玩家）后可直接写入记录'

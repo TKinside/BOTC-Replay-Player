@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   CUSTOM_SCRIPT_AUTHOR_META_KEY,
@@ -869,7 +869,68 @@ export function ExportPanel({
                 <ul className={listGapClass}>
                   {phase.events.map((event) => (
                     <li key={event.id} className={itemTextClass}>
-                      {event.runs.length > 0 && (
+                      {event.structuredList ? (
+                        <div
+                          data-testid="export-structured-list"
+                          className="flex flex-col gap-1"
+                        >
+                          {event.structuredList.headerRuns &&
+                            event.structuredList.headerRuns.length > 0 && (
+                              <div className="whitespace-pre-wrap break-words">
+                                <ExportRunsView
+                                  runs={event.structuredList.headerRuns}
+                                  palette={doc.palette}
+                                  iconSize={inlineIconSize}
+                                />
+                              </div>
+                            )}
+                          <div
+                            data-testid="export-structured-grid"
+                            className="grid items-baseline gap-x-2 gap-y-1 border-l-2 pl-2.5"
+                            style={{
+                              borderColor: 'rgba(156, 122, 60, 0.5)',
+                              gridTemplateColumns:
+                                'minmax(0, max-content) max-content minmax(0, 1fr)',
+                            }}
+                          >
+                            {event.structuredList.rows.map((row, rowIdx) => (
+                              <Fragment key={`esr-${rowIdx}`}>
+                                <div className="min-w-0 max-w-[16rem] break-words sm:max-w-[20rem]">
+                                  <ExportRunsView
+                                    runs={row.leftRuns}
+                                    palette={doc.palette}
+                                    iconSize={inlineIconSize}
+                                  />
+                                </div>
+                                <div className="shrink-0 whitespace-nowrap text-[0.92em]">
+                                  <ExportRunsView
+                                    runs={row.connectorRuns}
+                                    palette={doc.palette}
+                                    iconSize={inlineIconSize}
+                                  />
+                                </div>
+                                <div className="min-w-0 break-words">
+                                  <ExportRunsView
+                                    runs={row.rightRuns}
+                                    palette={doc.palette}
+                                    iconSize={inlineIconSize}
+                                  />
+                                </div>
+                              </Fragment>
+                            ))}
+                          </div>
+                          {event.structuredList.footerRuns &&
+                            event.structuredList.footerRuns.length > 0 && (
+                              <div className="whitespace-pre-wrap break-words">
+                                <ExportRunsView
+                                  runs={event.structuredList.footerRuns}
+                                  palette={doc.palette}
+                                  iconSize={inlineIconSize}
+                                />
+                              </div>
+                            )}
+                        </div>
+                      ) : event.runs.length > 0 ? (
                         <div className="whitespace-pre-wrap break-words">
                           <ExportRunsView
                             runs={event.runs}
@@ -877,7 +938,7 @@ export function ExportPanel({
                             iconSize={inlineIconSize}
                           />
                         </div>
-                      )}
+                      ) : null}
                       {event.images.length > 0 && (
                         <div
                           className={`${
@@ -962,6 +1023,84 @@ export function ExportPanel({
   )
 }
 
+function ExportDeathVariantShroud({
+  variant,
+}: {
+  variant: 'fake-dead' | 'living-corpse'
+}) {
+  if (variant === 'fake-dead') {
+    return (
+      <svg
+        data-testid="export-fake-dead-shroud"
+        aria-hidden="true"
+        width={11}
+        height={16}
+        viewBox="0 0 36 52"
+        fill="none"
+        className="pointer-events-none shrink-0 select-none"
+      >
+        <path
+          d="M3 1.5h30l1 9.5H2L3 1.5Z"
+          fill="rgba(139, 94, 26, 0.14)"
+          stroke="#7c5a2a"
+          strokeWidth="2.2"
+          strokeDasharray="4 2.8"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M2.5 11h31v38.5L18 37.8 2.5 49.5V11Z"
+          fill="rgba(246, 241, 229, 0.45)"
+          stroke="#7c5a2a"
+          strokeWidth="2.4"
+          strokeDasharray="4.5 3"
+          strokeLinejoin="round"
+        />
+        <circle
+          cx="18"
+          cy="24.5"
+          r="5"
+          stroke="#8B5E1A"
+          strokeWidth="2"
+          strokeDasharray="3 2"
+        />
+      </svg>
+    )
+  }
+  return (
+    <svg
+      data-testid="export-living-corpse-shroud"
+      aria-hidden="true"
+      width={11}
+      height={16}
+      viewBox="0 0 36 52"
+      fill="none"
+      className="pointer-events-none shrink-0 select-none"
+    >
+      <path
+        d="M3 1.5h30l1 9.5H2L3 1.5Z"
+        fill="#6b2147"
+        stroke="#4a102b"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M2.5 11h31v38.5L18 37.8 2.5 49.5V11Z"
+        fill="#4c1d3d"
+        stroke="#8e2236"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M11 20.5 25 31.5M25 20.5 11 31.5"
+        stroke="#f3d4e3"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeOpacity="0.9"
+      />
+    </svg>
+  )
+}
+
 function ExportRunsView({
   runs,
   palette,
@@ -975,6 +1114,29 @@ function ExportRunsView({
     <>
       {runs.map((run, idx) => {
         if (run.kind === 'text') {
+          if (run.badgeKind) {
+            const isProxy = run.badgeKind === 'proxy'
+            return (
+              <span
+                key={`t-${idx}`}
+                data-testid={
+                  isProxy ? 'export-proxy-badge' : 'export-claim-badge'
+                }
+                className="mx-0.5 inline-flex items-center rounded-[2px] border px-1 py-px text-[0.92em] font-semibold leading-none"
+                style={{
+                  color: run.color,
+                  borderColor: isProxy
+                    ? 'rgba(139, 94, 26, 0.42)'
+                    : 'rgba(53, 83, 107, 0.36)',
+                  backgroundColor: isProxy
+                    ? 'rgba(139, 94, 26, 0.10)'
+                    : 'rgba(53, 83, 107, 0.08)',
+                }}
+              >
+                {run.text}
+              </span>
+            )
+          }
           return (
             <span
               key={`t-${idx}`}
@@ -1012,7 +1174,10 @@ function ExportRunsView({
                 label,
                 color: palette.statusBracket,
               }))
-        const showShroud = Boolean(run.dead) && run.showShroud !== false
+        const deathState =
+          run.deathState ?? (run.dead ? 'dead' : undefined)
+        const isTrueDead = deathState === 'dead'
+        const showShroud = Boolean(deathState) && run.showShroud !== false
         const showIcon = Boolean(run.role) && !run.hideIcon
         return (
           <span
@@ -1020,13 +1185,21 @@ function ExportRunsView({
             className="inline-flex items-center gap-0.5 align-middle"
             style={{ color: run.color }}
           >
-            {showShroud && <ShroudBadge size="inline" className="shrink-0" />}
+            {showShroud &&
+              (deathState === 'dead' ? (
+                <ShroudBadge size="inline" className="shrink-0" />
+              ) : deathState ? (
+                <ExportDeathVariantShroud variant={deathState} />
+              ) : null)}
             {showIcon && run.role && (
               <RoleIcon role={run.role} size={iconSize} className="mx-px" />
             )}
             <span
-              data-dead-player-label={run.dead ? 'true' : undefined}
-              className={run.dead ? 'line-through decoration-[1.5px]' : undefined}
+              data-dead-player-label={isTrueDead ? 'true' : undefined}
+              data-death-state={deathState}
+              className={
+                isTrueDead ? 'line-through decoration-[1.5px]' : undefined
+              }
             >
               {run.label}
             </span>

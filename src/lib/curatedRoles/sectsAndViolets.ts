@@ -375,9 +375,14 @@ export const SECTS_AND_VIOLETS_CURATED_SPECS: readonly CuratedRoleSpec[] = [
               : `{target${i}:玩家${i}}是{role${i}:角色${i}}`,
           )
         }
+        if (count === 1) {
+          return isEn
+            ? `{actor} publicly juggled: ${pairs[0]}`
+            : `{actor}公开杂耍猜测：${pairs[0]}`
+        }
         return isEn
-          ? `{actor} publicly juggled: ${pairs.join(', ')}`
-          : `{actor}公开杂耍猜测：${pairs.join('、')}`
+          ? `{actor} publicly juggled:\n${pairs.join('\n')}`
+          : `{actor}公开杂耍猜测：\n${pairs.join('\n')}`
       }
       return [
         makeCuratedActionSuggestion({

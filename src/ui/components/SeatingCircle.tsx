@@ -11,7 +11,14 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, LayoutGroup, animate, motion, useMotionValue, useTransform } from 'motion/react'
-import { type Match, type PhaseKind, type Player, type RoleDef } from '@/domain'
+import {
+  type ManualPlayerStatusOverrides,
+  type Match,
+  type PhaseKind,
+  type Player,
+  type RoleDef,
+  type StatusSourceAttribution,
+} from '@/domain'
 import {
   findClosestSwapTargetSeat,
   SEAT_DRAG_THRESHOLD_PX,
@@ -25,7 +32,20 @@ import {
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import type { TableNightOrderResult } from '@/lib/nightOrder'
 import {
+  addPlayerCustomStatusOverride,
   deriveLivePlayerStatuses,
+  isRealGrimoireDead,
+  isTownSquareDead,
+  localizeCustomStatusLabel,
+  NO_ABILITY_STATUS_KEY,
+  NO_ABILITY_STATUS_LABEL,
+  removePlayerStatusOverride,
+  resetPlayerStatusOverrides,
+  resolvePlayerDeathState,
+  setPlayerDeathStateOverride,
+  togglePlayerStatusOverride,
+  type ManualStatusSourceInput,
+  type PlayerDeathState,
   type PlayerLiveStatus,
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
@@ -35,7 +55,10 @@ import {
   localizeScriptLogoUrl,
   localizeScriptName,
 } from '@/lib/roleLocalization'
-import type { StatusColorSpec } from '@/lib/statusColors'
+import {
+  SPECIAL_DEATH_STATE_COLORS,
+  type StatusColorSpec,
+} from '@/lib/statusColors'
 import tableCenterDiscUrl from '@/assets/images/table-center-disc.webp'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
@@ -60,11 +83,13 @@ import {
 } from '../lib/seatingCircleLayout'
 import {
   buildStatusPillItems,
+  getBuiltinConditionToggles,
   type StatusPillItem,
 } from '../lib/statusBadgeStyle'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { NightOrderBadge } from './NightOrderBadge'
 import { RoleIcon } from './RoleIcon'
+import { ShroudBadge } from './ShroudBadge'
 import { CrystalMistOverlay } from './motion/CrystalMistOverlay'
 import { ShroudDropOverlay } from './motion/ShroudDropOverlay'
 
@@ -96,6 +121,10 @@ interface SeatingCircleProps {
   managingPlayerId?: string | null
   /** Dual-trigger callback (right-click & hover mini button) to toggle status manager. */
   onToggleManagePlayer?: (playerId: string) => void
+  /** Optional status override updater; enables built-in seat status quick menu when `onToggleManagePlayer` is not externally controlled. */
+  onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
+  /** Optional callback to jump to and highlight a source log event in the Event Log tab. */
+  onJumpToEvent?: (eventId: string) => void
   /** Optional 1px astrolabe action arcs & involved seats highlighted from log timeline. */
   narrativeArcs?: SeatingNarrativeArcs | null
   /** Optional top copperplate phase banner rendered during Replay phase transitions. */
@@ -133,6 +162,8 @@ export const SeatingCircle = memo(function SeatingCircle({
   nextHighlightLayoutId,
   managingPlayerId = null,
   onToggleManagePlayer,
+  onUpdateStatusOverrides,
+  onJumpToEvent,
   narrativeArcs = null,
   replayPhaseBanner = null,
   replayMotionScale = 1,
@@ -167,6 +198,46 @@ export const SeatingCircle = memo(function SeatingCircle({
   const activeStatusSync =
     statusSyncProp === undefined ? internalStatusSync : statusSyncProp
   const statusByPlayer = activeStatusSync?.byPlayerId
+
+  const [internalManagingPlayerId, setInternalManagingPlayerId] = useState<
+    string | null
+  >(null)
+  const useInternalManager =
+    !onToggleManagePlayer &&
+    Boolean(activeStatusSync && (onUpdateStatusOverrides || onJumpToEvent))
+  const effectiveManagingPlayerId = useInternalManager
+    ? internalManagingPlayerId
+    : managingPlayerId
+  const effectiveToggleManage = useInternalManager
+    ? (pid: string) =>
+        setInternalManagingPlayerId((cur) => (cur === pid ? null : pid))
+    : onToggleManagePlayer
+
+  const playersById = useMemo(
+    () => new Map(players.map((p) => [p.id, p])),
+    [players],
+  )
+  const rolesById = useMemo(
+    () => new Map(match.script.roles.map((r) => [r.id, r])),
+    [match.script.roles],
+  )
+  const townSquareAliveCount = useMemo(() => {
+    if (!activeStatusSync || players.length === 0) return undefined
+    return players.filter(
+      (p) => !isTownSquareDead(statusByPlayer?.get(p.id)),
+    ).length
+  }, [activeStatusSync, players, statusByPlayer])
+  const majorityThreshold =
+    townSquareAliveCount !== undefined && townSquareAliveCount > 0
+      ? Math.ceil(townSquareAliveCount / 2)
+      : undefined
+  const managingPlayer = useMemo(
+    () =>
+      useInternalManager && effectiveManagingPlayerId
+        ? players.find((p) => p.id === effectiveManagingPlayerId) ?? null
+        : null,
+    [useInternalManager, effectiveManagingPlayerId, players],
+  )
 
   const nextActorSlotKey =
     nightFocus !== 'all' && nightProgress?.nightKind === nightFocus
@@ -373,6 +444,8 @@ export const SeatingCircle = memo(function SeatingCircle({
           <RoundTableCenterpiece
             scriptName={localizeScriptName(match.script, locale)}
             playerCount={players.length}
+            townSquareAliveCount={townSquareAliveCount}
+            majorityThreshold={majorityThreshold}
             logoUrl={showLogoImage ? scriptLogoUrl : undefined}
             onLogoError={() => {
               if (scriptLogoUrl) setLogoFailedUrl(scriptLogoUrl)
@@ -455,8 +528,10 @@ export const SeatingCircle = memo(function SeatingCircle({
                 roleLabel={seatRoleLabel}
                 liveStatus={statusByPlayer?.get(player.id)}
                 customStatusColors={activeStatusSync?.customStatusColors}
+                playersById={playersById}
+                rolesById={rolesById}
                 selected={player.id === selectedPlayerId}
-                managing={managingPlayerId === player.id}
+                managing={effectiveManagingPlayerId === player.id}
                 showSeat={match.settings.showSeatNumbers}
                 tokenWidth={geometry.tokenWidth}
                 iconSize={geometry.iconSize}
@@ -486,8 +561,8 @@ export const SeatingCircle = memo(function SeatingCircle({
                   onSelectPlayer(player.id)
                 }}
                 onToggleManage={
-                  onToggleManagePlayer
-                    ? () => onToggleManagePlayer(player.id)
+                  effectiveToggleManage
+                    ? () => effectiveToggleManage(player.id)
                     : undefined
                 }
               />
@@ -512,6 +587,21 @@ export const SeatingCircle = memo(function SeatingCircle({
           motionScale={replayMotionScale}
         />
       </div>
+
+      {managingPlayer && activeStatusSync ? (
+        <SeatStatusQuickManager
+          match={match}
+          players={players}
+          playersById={playersById}
+          rolesById={rolesById}
+          player={managingPlayer}
+          liveStatus={statusByPlayer?.get(managingPlayer.id)}
+          statusSync={activeStatusSync}
+          onUpdateStatusOverrides={onUpdateStatusOverrides}
+          onJumpToEvent={onJumpToEvent}
+          onClose={() => setInternalManagingPlayerId(null)}
+        />
+      ) : null}
 
       {dragVisual && draggingSeatMeta && typeof document !== 'undefined'
         ? createPortal(
@@ -839,9 +929,472 @@ function AstrolabeBackdrop() {
   )
 }
 
+function formatSingleStatusSource(
+  attr: StatusSourceAttribution,
+  playersById: ReadonlyMap<string, Player | EffectivePlayer>,
+  rolesById: ReadonlyMap<string, RoleDef>,
+  locale: 'zh-CN' | 'en',
+): string {
+  const isEn = locale === 'en'
+  const sourcePlayer = attr.sourcePlayerId
+    ? playersById.get(attr.sourcePlayerId)
+    : undefined
+  const seatPrefix = sourcePlayer
+    ? isEn
+      ? `#${sourcePlayer.seatIndex + 1} ${sourcePlayer.name}`
+      : `${sourcePlayer.seatIndex + 1}号 ${sourcePlayer.name}`
+    : ''
+  const roleDef = attr.sourceRoleId ? rolesById.get(attr.sourceRoleId) : undefined
+  const roleLabel = roleDef
+    ? localizeRoleName(roleDef, locale)
+    : attr.sourceRoleName ?? ''
+  const kindLabel =
+    attr.sourceKind === 'manual'
+      ? isEn
+        ? 'Manual'
+        : '手动'
+      : isEn
+        ? 'Log'
+        : '日志'
+  const core = [seatPrefix, roleLabel].filter(Boolean).join(' ')
+  if (!core) return kindLabel
+  return isEn ? `${core} (${kindLabel})` : `${core}（${kindLabel}）`
+}
+
+function formatStatusSourcesSummary(
+  attributions: readonly StatusSourceAttribution[] | undefined,
+  playersById: ReadonlyMap<string, Player | EffectivePlayer>,
+  rolesById: ReadonlyMap<string, RoleDef>,
+  locale: 'zh-CN' | 'en',
+): string {
+  if (!attributions || attributions.length === 0) return ''
+  const parts: string[] = []
+  for (const attr of attributions) {
+    const text = formatSingleStatusSource(attr, playersById, rolesById, locale)
+    if (text && !parts.includes(text)) parts.push(text)
+  }
+  if (parts.length === 0) return ''
+  const joined = parts.join(locale === 'en' ? '; ' : '、')
+  return locale === 'en' ? `Source: ${joined}` : `来源：${joined}`
+}
+
+function SeatStatusQuickManager({
+  match,
+  players,
+  playersById,
+  rolesById,
+  player,
+  liveStatus,
+  statusSync,
+  onUpdateStatusOverrides,
+  onJumpToEvent,
+  onClose,
+}: {
+  match: Match
+  players: readonly (Player | EffectivePlayer)[]
+  playersById: ReadonlyMap<string, Player | EffectivePlayer>
+  rolesById: ReadonlyMap<string, RoleDef>
+  player: Player | EffectivePlayer
+  liveStatus?: PlayerLiveStatus
+  statusSync: PlayerStatusSyncResult
+  onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
+  onJumpToEvent?: (eventId: string) => void
+  onClose: () => void
+}) {
+  const { locale, t } = useLocale()
+  const [sourcePlayerId, setSourcePlayerId] = useState('')
+  const [customInput, setCustomInput] = useState('')
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const deathState = resolvePlayerDeathState(liveStatus)
+  const pillItems = buildStatusPillItems(
+    liveStatus,
+    statusSync.customStatusColors,
+    locale,
+  )
+  const builtinToggles = getBuiltinConditionToggles(locale)
+  const hasNoAbility = Boolean(
+    liveStatus?.customStatuses.includes(NO_ABILITY_STATUS_LABEL),
+  )
+
+  const buildManualSource = (): ManualStatusSourceInput | undefined => {
+    if (!sourcePlayerId) return undefined
+    const sp = playersById.get(sourcePlayerId)
+    if (!sp) return undefined
+    const { trueRole } = resolveSeatRoles(sp, match.script.roles, locale)
+    return {
+      sourcePlayerId: sp.id,
+      ...(trueRole
+        ? {
+            sourceRoleId: trueRole.id,
+            sourceRoleName: localizeRoleName(trueRole, locale),
+          }
+        : {}),
+    }
+  }
+
+  const deathOptions: ReadonlyArray<{
+    state: PlayerDeathState
+    label: string
+    hint?: string
+    activeClass: string
+  }> = [
+    {
+      state: 'alive',
+      label: t('editor:deathState.alive'),
+      activeClass:
+        'border-[var(--brass)] bg-[var(--bg-elevated)] font-semibold text-[var(--ink)]',
+    },
+    {
+      state: 'fake-dead',
+      label: t('editor:deathState.fakeDead'),
+      hint: t('editor:deathState.fakeDeadDesc'),
+      activeClass:
+        'border-dashed border-[#35536B] bg-[#35536B]/14 font-semibold text-[#263D50]',
+    },
+    {
+      state: 'living-corpse',
+      label: t('editor:deathState.livingCorpse'),
+      hint: t('editor:deathState.livingCorpseDesc'),
+      activeClass:
+        'border-[#7A2A48] bg-[#7A2A48]/14 font-semibold text-[#6F2B27]',
+    },
+    {
+      state: 'dead',
+      label: t('editor:deathState.dead'),
+      activeClass:
+        'border-[var(--ink)] bg-[var(--ink)] text-[#FBF8F0] font-semibold',
+    },
+  ]
+
+  const isRealDead = isRealGrimoireDead(liveStatus)
+
+  return (
+    <div
+      data-testid="seating-circle-status-manager"
+      className="relative z-20 mt-2.5 rounded-[2px] border border-[var(--brass)]/75 bg-[var(--bg-panel)]/95 p-3 shadow-sm"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--line)]/75 pb-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-[var(--ink)]">
+              {match.settings.showSeatNumbers
+                ? `${player.seatIndex + 1}. ${player.name}`
+                : player.name}
+            </span>
+            <span className="text-[11px] text-[var(--ink-muted)]">
+              {t('editor:statusSource.seatStatusTitle')}
+            </span>
+            {isRealDead && deathState === 'living-corpse' ? (
+              <span className="rounded-[2px] border border-[#8E3B36]/45 bg-[#8E3B36]/10 px-1 py-px text-[10px] font-medium text-[#6F2B27]">
+                {t('editor:deathState.livingCorpseDesc')}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {liveStatus?.hasManualOverride && onUpdateStatusOverrides ? (
+            <button
+              type="button"
+              data-testid="seat-circle-reset-overrides-btn"
+              onClick={() =>
+                onUpdateStatusOverrides(
+                  resetPlayerStatusOverrides(match, player.id),
+                )
+              }
+              className="btn-ghost min-h-7 px-2 text-[11px] text-[var(--accent-soft)]"
+            >
+              {t('editor:seatingStatus.resetSync')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            data-testid="seat-circle-status-manager-close"
+            onClick={onClose}
+            className="btn-ghost min-h-7 px-2 text-xs text-[var(--ink-muted)]"
+          >
+            {t('common:actions.close')}
+          </button>
+        </div>
+      </div>
+
+      {/* 4-state mutually exclusive death state switcher */}
+      {onUpdateStatusOverrides ? (
+        <div className="mt-2.5">
+          <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+            {t('editor:statusSource.deathStateLabel')}
+          </p>
+          <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+            {deathOptions.map((opt) => {
+              const active = deathState === opt.state
+              return (
+                <button
+                  key={opt.state}
+                  type="button"
+                  aria-pressed={active}
+                  title={opt.hint ?? opt.label}
+                  data-testid={`seat-death-state-btn-${opt.state}`}
+                  onClick={() =>
+                    onUpdateStatusOverrides(
+                      setPlayerDeathStateOverride(
+                        match,
+                        statusSync,
+                        player.id,
+                        opt.state,
+                      ),
+                    )
+                  }
+                  className={`min-h-8 rounded-[2px] border px-2 py-1 text-xs transition-colors ${
+                    active
+                      ? opt.activeClass
+                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:border-[var(--brass)]/75 hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Active statuses with source attribution & jump-to-event */}
+      {pillItems.length > 0 ? (
+        <div className="mt-2.5">
+          <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+            {t('editor:statusSource.activeStatusesLabel')}
+          </p>
+          <ul className="mt-1.5 space-y-1">
+            {pillItems.map((item) => {
+              const sources = liveStatus?.statusSources?.[item.key] ?? []
+              return (
+                <li
+                  key={item.key}
+                  data-testid={`seat-status-detail-${item.key}`}
+                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-[var(--line)]/75 bg-[var(--bg-elevated)] px-2 py-1 text-[11px]"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span
+                      style={item.pillStyle}
+                      className="rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium leading-none"
+                    >
+                      {item.label}
+                    </span>
+                    {sources.length > 0 ? (
+                      <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
+                        {sources.map((attr, idx) => {
+                          const srcText = formatSingleStatusSource(
+                            attr,
+                            playersById,
+                            rolesById,
+                            locale,
+                          )
+                          return (
+                            <span
+                              key={`${attr.sourceEventId ?? 'manual'}-${attr.sourcePlayerId ?? idx}-${idx}`}
+                              className="inline-flex items-center gap-1"
+                            >
+                              <span>
+                                {t('editor:statusSource.sourcePrefix')}
+                                {srcText}
+                              </span>
+                              {attr.sourceEventId && onJumpToEvent ? (
+                                <button
+                                  type="button"
+                                  data-testid={`seat-status-jump-${item.key}`}
+                                  onClick={() =>
+                                    onJumpToEvent(attr.sourceEventId!)
+                                  }
+                                  className="rounded-[2px] border border-[var(--crystal)]/45 bg-[var(--crystal)]/8 px-1.5 py-px text-[10px] font-medium text-[var(--crystal)] hover:bg-[var(--crystal)]/15"
+                                >
+                                  {t('editor:statusSource.jumpToEvent')}
+                                </button>
+                              ) : null}
+                            </span>
+                          )
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                  {onUpdateStatusOverrides ? (
+                    <button
+                      type="button"
+                      aria-label={t('editor:seatingStatus.removePillAria', {
+                        label: item.label,
+                      })}
+                      onClick={() =>
+                        onUpdateStatusOverrides(
+                          removePlayerStatusOverride(
+                            match,
+                            statusSync,
+                            player.id,
+                            item.key,
+                          ),
+                        )
+                      }
+                      className="rounded px-1.5 py-0.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--danger)]"
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ) : null}
+
+      {/* Manual status add with optional source player */}
+      {onUpdateStatusOverrides ? (
+        <div className="mt-2.5 space-y-2 border-t border-[var(--line)]/65 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
+              <span className="shrink-0">
+                {t('editor:statusSource.optionalSourceLabel')}
+              </span>
+              <select
+                data-testid="seat-status-source-player-select"
+                value={sourcePlayerId}
+                onChange={(e) => setSourcePlayerId(e.target.value)}
+                className="min-h-7 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+              >
+                <option value="">
+                  {t('editor:statusSource.noSourceOption')}
+                </option>
+                {players.map((p) => {
+                  const { trueRole } = resolveSeatRoles(
+                    p,
+                    match.script.roles,
+                    locale,
+                  )
+                  const rName = trueRole
+                    ? localizeRoleName(trueRole, locale)
+                    : ''
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.seatIndex + 1}. {p.name}
+                      {rName ? ` · ${rName}` : ''}
+                    </option>
+                  )
+                })}
+              </select>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {builtinToggles.map((item) => {
+              const active = Boolean(liveStatus?.conditions.includes(item.id))
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`seat-circle-toggle-${item.id}`}
+                  style={active ? item.activeStyle : undefined}
+                  onClick={() =>
+                    onUpdateStatusOverrides(
+                      togglePlayerStatusOverride(
+                        match,
+                        statusSync,
+                        player.id,
+                        item.id,
+                        active ? undefined : buildManualSource(),
+                      ),
+                    )
+                  }
+                  className={
+                    active
+                      ? 'rounded-[2px] border px-2 py-1 text-[11px] transition-colors'
+                      : 'rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)]'
+                  }
+                >
+                  {active ? `${item.label} ×` : `+ ${item.label}`}
+                </button>
+              )
+            })}
+            <button
+              type="button"
+              aria-pressed={hasNoAbility}
+              data-testid="seat-circle-toggle-no-ability"
+              onClick={() =>
+                onUpdateStatusOverrides(
+                  togglePlayerStatusOverride(
+                    match,
+                    statusSync,
+                    player.id,
+                    NO_ABILITY_STATUS_KEY,
+                    hasNoAbility ? undefined : buildManualSource(),
+                  ),
+                )
+              }
+              className={
+                hasNoAbility
+                  ? 'rounded-[2px] border border-[var(--accent)]/60 bg-[var(--accent)]/12 px-2 py-1 text-[11px] font-medium text-[var(--accent)]'
+                  : 'rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)]'
+              }
+            >
+              {hasNoAbility
+                ? `${localizeCustomStatusLabel(NO_ABILITY_STATUS_LABEL, locale)} ×`
+                : `+ ${localizeCustomStatusLabel(NO_ABILITY_STATUS_LABEL, locale)}`}
+            </button>
+          </div>
+
+          <form
+            className="flex gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const trimmed = customInput.trim()
+              if (!trimmed) return
+              onUpdateStatusOverrides(
+                addPlayerCustomStatusOverride(
+                  match,
+                  statusSync,
+                  player.id,
+                  trimmed,
+                  buildManualSource(),
+                ),
+              )
+              setCustomInput('')
+            }}
+          >
+            <input
+              type="text"
+              data-testid="seat-circle-custom-status-input"
+              value={customInput}
+              onChange={(e) => setCustomInput(e.target.value)}
+              placeholder={t('editor:statusSource.customStatusLabel')}
+              className="min-h-7 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
+            />
+            <button
+              type="submit"
+              data-testid="seat-circle-custom-status-add"
+              disabled={!customInput.trim()}
+              className="btn-secondary min-h-7 shrink-0 px-2.5 text-xs font-medium"
+            >
+              {t('editor:seatingStatus.add')}
+            </button>
+          </form>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function RoundTableCenterpiece({
   scriptName,
   playerCount,
+  townSquareAliveCount,
+  majorityThreshold,
   logoUrl,
   onLogoError,
   compact,
@@ -849,12 +1402,22 @@ function RoundTableCenterpiece({
 }: {
   scriptName: string
   playerCount: number
+  townSquareAliveCount?: number
+  majorityThreshold?: number
   logoUrl?: string
   onLogoError: () => void
   compact: boolean
   centerSizeClass: string
 }) {
   const { t } = useLocale()
+  const aliveSummaryLabel =
+    townSquareAliveCount !== undefined && majorityThreshold !== undefined
+      ? t('editor:deathState.townSquareAliveSummary', {
+          alive: townSquareAliveCount,
+          total: playerCount,
+          majority: majorityThreshold,
+        })
+      : null
   const motionOn = useMotionEnabled()
   const [hovered, setHovered] = useState(false)
   const scriptKey = `${scriptName}|${logoUrl ?? ''}`
@@ -941,6 +1504,15 @@ function RoundTableCenterpiece({
           <span className="relative z-10 mt-1 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums drop-shadow-[0_1px_1px_rgb(251_248_240_/_0.92)]">
             {t('editor:circle.playerCount', { count: playerCount })}
           </span>
+          {aliveSummaryLabel ? (
+            <span
+              data-testid="round-table-alive-summary"
+              title={aliveSummaryLabel}
+              className="relative z-10 mt-0.5 max-w-[96%] truncate rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-elevated)]/85 px-1.5 py-px text-[9.5px] font-medium text-[var(--ink)] tabular-nums"
+            >
+              {aliveSummaryLabel}
+            </span>
+          ) : null}
         </div>
       </div>
     )
@@ -994,6 +1566,15 @@ function RoundTableCenterpiece({
             <div className="text-[10px] font-medium text-[var(--ink-muted)] tabular-nums sm:text-[11px]">
               {t('editor:circle.playerCount', { count: playerCount })}
             </div>
+            {aliveSummaryLabel ? (
+              <div
+                data-testid="round-table-alive-summary"
+                title={aliveSummaryLabel}
+                className="mt-0.5 max-w-full truncate text-[9px] font-medium text-[var(--crystal)] tabular-nums sm:text-[10px]"
+              >
+                {aliveSummaryLabel}
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
@@ -1232,6 +1813,8 @@ function SeatToken({
   roleLabel,
   liveStatus,
   customStatusColors,
+  playersById,
+  rolesById,
   selected,
   managing,
   showSeat,
@@ -1264,6 +1847,8 @@ function SeatToken({
   roleLabel: string
   liveStatus?: PlayerLiveStatus
   customStatusColors?: ReadonlyMap<string, StatusColorSpec>
+  playersById: ReadonlyMap<string, Player | EffectivePlayer>
+  rolesById: ReadonlyMap<string, RoleDef>
   selected: boolean
   managing: boolean
   showSeat: boolean
@@ -1291,7 +1876,10 @@ function SeatToken({
 }) {
   const { locale, isEn, t } = useLocale()
   const motionOn = useMotionEnabled()
-  const dead = Boolean(liveStatus?.dead)
+  const deathState = resolvePlayerDeathState(liveStatus)
+  const isTrueDead = deathState === 'dead'
+  const isFakeDead = deathState === 'fake-dead'
+  const isLivingCorpse = deathState === 'living-corpse'
   const effectiveAlignment =
     'alignment' in player && player.alignment !== undefined
       ? player.alignment
@@ -1316,9 +1904,30 @@ function SeatToken({
   const statusTitleSuffix =
     pillItems.length > 0
       ? t('editor:circle.statusTag', {
-          statuses: pillItems.map((p) => p.label).join(isEn ? ', ' : '、'),
+          statuses: pillItems
+            .map((p) => {
+              const srcSummary = formatStatusSourcesSummary(
+                liveStatus?.statusSources?.[p.key],
+                playersById,
+                rolesById,
+                locale,
+              )
+              return srcSummary ? `${p.label}（${srcSummary}）` : p.label
+            })
+            .join(isEn ? ', ' : '、'),
         })
       : ''
+  const deathTitleTag = isTrueDead
+    ? t('editor:circle.deadTag')
+    : isFakeDead
+      ? isEn
+        ? ' [Fake Dead]'
+        : ' [假死]'
+      : isLivingCorpse
+        ? isEn
+          ? ' [Living Corpse]'
+          : ' [活尸]'
+        : ''
   const customAlignSuffix = customAlignLabel ? ` · ${customAlignLabel}` : ''
   const manageHintSuffix = onToggleManage
     ? t('editor:circle.manageHintSuffix')
@@ -1464,10 +2073,17 @@ function SeatToken({
         onPointerDown={onPointerDown}
         onClick={onClick}
         aria-pressed={selected}
-        title={`${player.name} · ${roleLabel}${customAlignSuffix}${dead ? t('editor:circle.deadTag') : ''}${statusTitleSuffix}${manageHintSuffix}`}
+        data-death-state={deathState}
+        title={`${player.name} · ${roleLabel}${customAlignSuffix}${deathTitleTag}${statusTitleSuffix}${manageHintSuffix}`}
         // Selection = outer container border only. Keep RoleIcon parchment disc untouched.
-        className={`relative z-10 flex w-full select-none flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1 py-1 text-center transition active:scale-95 ${
+        className={`relative z-10 flex w-full select-none flex-col items-center gap-0.5 rounded border px-1 py-1 text-center transition active:scale-95 ${
           draggable ? 'touch-none cursor-grab active:cursor-grabbing' : ''
+        } ${
+          isFakeDead
+            ? 'bg-[#35536B]/[0.06]'
+            : isLivingCorpse
+              ? 'bg-[#7A2A48]/[0.06]'
+              : 'bg-[var(--bg-elevated)]/92'
         } ${
           isFocusedSeat
             ? 'shadow-[0_6px_14px_-6px_rgb(43_36_29_/_0.26)]'
@@ -1481,7 +2097,11 @@ function SeatToken({
                 : 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35'
               : managing
                 ? 'border-[var(--brass)] ring-1 ring-[var(--brass)]/45 shadow-xs'
-                : 'border-[var(--line)] hover:border-[var(--line-ornament)]'
+                : isFakeDead
+                  ? 'border-dashed border-[#35536B]/85 hover:border-[#35536B]'
+                  : isLivingCorpse
+                    ? 'border-[#7A2A48]/85 ring-1 ring-[#8E3B36]/35 ring-offset-1 ring-offset-[var(--bg-elevated)] hover:border-[#8E3B36]'
+                    : 'border-[var(--line)] hover:border-[var(--line-ornament)]'
         }`}
         style={{ minHeight: compactText ? 58 : 68 }}
       >
@@ -1492,7 +2112,7 @@ function SeatToken({
         )}
         <span
           className={`pointer-events-none relative inline-flex items-center justify-center ${
-            dead ? 'opacity-70 saturate-75' : ''
+            isTrueDead ? 'opacity-70 saturate-75' : ''
           }`}
         >
           <RoleIcon
@@ -1503,15 +2123,31 @@ function SeatToken({
             seatLabel={showSeat ? player.seatIndex + 1 : undefined}
           />
           <ShroudDropOverlay
-            dead={dead}
+            dead={isTrueDead}
             size={iconSize <= 36 ? 'sm' : 'md'}
             topClass="-top-1.5"
           />
+          {isFakeDead ? (
+            <span className="pointer-events-none absolute -top-1.5 left-1/2 z-10 -translate-x-1/2">
+              <ShroudBadge
+                variant="fake-dead"
+                size={iconSize <= 36 ? 'sm' : 'md'}
+              />
+            </span>
+          ) : null}
+          {isLivingCorpse ? (
+            <span className="pointer-events-none absolute -top-1.5 left-1/2 z-10 -translate-x-1/2">
+              <ShroudBadge
+                variant="living-corpse"
+                size={iconSize <= 36 ? 'sm' : 'md'}
+              />
+            </span>
+          ) : null}
         </span>
         <span
           className={`pointer-events-none w-full truncate font-semibold leading-tight text-[var(--ink)] ${
             compactText ? 'text-[10px]' : 'text-[11px]'
-          } ${dead ? 'opacity-70' : ''}`}
+          } ${isTrueDead ? 'opacity-70' : ''}`}
           style={alignmentColor ? { color: alignmentColor } : undefined}
         >
           {player.name}
@@ -1519,37 +2155,90 @@ function SeatToken({
         <span
           className={`pointer-events-none w-full truncate leading-tight text-[var(--ink-muted)] ${
             compactText ? 'text-[9px]' : 'text-[10px]'
-          } ${dead ? 'opacity-70' : ''}`}
+          } ${isTrueDead ? 'opacity-70' : ''}`}
           style={alignmentColor ? { color: alignmentColor } : undefined}
         >
           {roleLabel}
         </span>
-        {pillItems.length > 0 && (
+        {(isFakeDead || isLivingCorpse || pillItems.length > 0) && (
           <span className="mt-0.5 flex max-w-full flex-wrap items-center justify-center gap-0.5">
+            {isFakeDead ? (
+              <span
+                data-testid={`seat-death-badge-${player.id}`}
+                data-death-state="fake-dead"
+                title={
+                  isEn
+                    ? 'Fake Dead (Really Alive · Appears Dead)'
+                    : '假死（真实存活 · 广场显死）'
+                }
+                style={{
+                  color: SPECIAL_DEATH_STATE_COLORS['fake-dead'].text,
+                  backgroundColor: SPECIAL_DEATH_STATE_COLORS['fake-dead'].bg,
+                  borderColor: SPECIAL_DEATH_STATE_COLORS['fake-dead'].border,
+                }}
+                className="rounded border border-dashed px-1 py-px text-[8px] font-semibold leading-none"
+              >
+                {isEn ? '[Fake Dead]' : '[假死]'}
+              </span>
+            ) : null}
+            {isLivingCorpse ? (
+              <span
+                data-testid={`seat-death-badge-${player.id}`}
+                data-death-state="living-corpse"
+                title={
+                  isEn
+                    ? 'Living Corpse (Really Dead · Appears Alive)'
+                    : '活尸（真实死亡 · 广场显活）'
+                }
+                style={{
+                  color: SPECIAL_DEATH_STATE_COLORS['living-corpse'].text,
+                  backgroundColor:
+                    SPECIAL_DEATH_STATE_COLORS['living-corpse'].bg,
+                  borderColor:
+                    SPECIAL_DEATH_STATE_COLORS['living-corpse'].border,
+                }}
+                className="rounded border px-1 py-px text-[8px] font-semibold leading-none"
+              >
+                {isEn ? '[Living Corpse]' : '[活尸]'}
+              </span>
+            ) : null}
             <AnimatePresence initial={false}>
-              {visiblePills.map((item) => (
-                <motion.span
-                  key={item.key}
-                  layout="position"
-                  data-testid={`seat-status-pill-${player.id}-${item.label}`}
-                  style={item.pillStyle}
-                  initial={motionOn ? { opacity: 0, scale: 0.72, y: -3 } : false}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={
-                    motionOn
-                      ? {
-                          opacity: 0,
-                          scale: 0.78,
-                          transition: { duration: 0.12, ease: MOTION_EASE_IN },
-                        }
-                      : { opacity: 0, transition: { duration: 0 } }
-                  }
-                  transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
-                  className="max-w-[3.2rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none"
-                >
-                  {item.label}
-                </motion.span>
-              ))}
+              {visiblePills.map((item) => {
+                const sourceTooltip = formatStatusSourcesSummary(
+                  liveStatus?.statusSources?.[item.key],
+                  playersById,
+                  rolesById,
+                  locale,
+                )
+                return (
+                  <motion.span
+                    key={item.key}
+                    layout="position"
+                    data-testid={`seat-status-pill-${player.id}-${item.label}`}
+                    title={
+                      sourceTooltip
+                        ? `${item.label} · ${sourceTooltip}`
+                        : item.label
+                    }
+                    style={item.pillStyle}
+                    initial={motionOn ? { opacity: 0, scale: 0.72, y: -3 } : false}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={
+                      motionOn
+                        ? {
+                            opacity: 0,
+                            scale: 0.78,
+                            transition: { duration: 0.12, ease: MOTION_EASE_IN },
+                          }
+                        : { opacity: 0, transition: { duration: 0 } }
+                    }
+                    transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                    className="max-w-[3.2rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none"
+                  >
+                    {item.label}
+                  </motion.span>
+                )
+              })}
             </AnimatePresence>
             {extraCount > 0 && (
               <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-px text-[8px] leading-none text-[var(--ink-muted)]">

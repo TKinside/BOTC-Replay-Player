@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { officialRoleLibrary } from '@/adapters/script'
+import { FABLED_AUTO_IMPORT_PAYLOAD_KEY, type RoleDef } from '@/domain'
 import {
   aggregateFrequentPlayerRoster,
   analyzeTableComposition,
+  buildFabledAutoImportEvents,
   composeDemonBluffsSetupSnippet,
+  composeFabledSetupSnippet,
   findConflictingBluffRoleIds,
   getStandardFactionDistribution,
   isGenericPlaceholderPlayerName,
   listEligibleBluffRoles,
+  listOfficialSpecialFabledRoles,
+  listScriptFabledRoles,
 } from './grimoireSetup'
 
 describe('grimoireSetup helpers', () => {
@@ -189,5 +194,94 @@ describe('grimoireSetup helpers', () => {
       roster.frequentPlayers.find((p) => p.name === '阿徒')?.alreadySeated,
     ).toBe(true)
     expect(roster.frequentPlayers.some((p) => p.name === '3号玩家')).toBe(false)
+  })
+
+  it('extracts script Fabled/Loric roles, composes per-line ability snippets with official fallbacks, and builds auto-import event drafts', () => {
+    const scriptRoles: RoleDef[] = [
+      { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' },
+      {
+        id: 'bootlegger',
+        name: '私货商人',
+        faction: 'loric',
+        source: 'script-json',
+        // No ability on script role -> falls back to official localized ability
+      },
+      {
+        id: 'djinn',
+        name: '灯神',
+        faction: 'fabled',
+        ability: '自定义相克规则：所有玩家额外投票一次。',
+        source: 'script-json',
+      },
+      {
+        id: 'custom_fabled',
+        name: '自定义传奇',
+        faction: 'fabled',
+        ability: '每晚说书人宣布一条线索。',
+        source: 'script-json',
+      },
+    ]
+
+    const extracted = listScriptFabledRoles(scriptRoles, 'zh-CN')
+    expect(extracted.map((r) => r.id)).toEqual([
+      'bootlegger',
+      'djinn',
+      'custom_fabled',
+    ])
+    expect(listOfficialSpecialFabledRoles('zh-CN').length).toBeGreaterThanOrEqual(20)
+
+    const zhSnippet = composeFabledSetupSnippet(
+      ['bootlegger', 'djinn', 'custom_fabled', 'nonexistent'],
+      scriptRoles,
+      'zh-CN',
+    )
+    const zhLines = zhSnippet.split('\n')
+    expect(zhLines).toHaveLength(3)
+    expect(zhLines[0]).toMatch(/^@@bootlegger：.+自制/)
+    expect(zhLines[1]).toBe('@@djinn：自定义相克规则：所有玩家额外投票一次。')
+    expect(zhLines[2]).toBe('@@custom_fabled：每晚说书人宣布一条线索。')
+
+    const enSnippet = composeFabledSetupSnippet(
+      ['bootlegger', 'sentinel'],
+      scriptRoles,
+      'en',
+    )
+    const enLines = enSnippet.split('\n')
+    expect(enLines).toHaveLength(2)
+    expect(enLines[0]).toMatch(/^@@bootlegger: .+/)
+    expect(enLines[1]).toMatch(/^@@sentinel: .+Outsider/i)
+
+    const drafts = buildFabledAutoImportEvents(
+      ['bootlegger', 'djinn'],
+      scriptRoles,
+      'phase-setup',
+      'zh-CN',
+    )
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0]).toMatchObject({
+      typeId: 'announce',
+      phaseId: 'phase-setup',
+      payload: {
+        [FABLED_AUTO_IMPORT_PAYLOAD_KEY]: true,
+        fabledRoleIds: ['bootlegger', 'djinn'],
+      },
+    })
+    expect(drafts[0]?.text.split('\n')).toHaveLength(2)
+    expect(buildFabledAutoImportEvents(['bootlegger'], scriptRoles, '', 'zh-CN')).toEqual([])
+
+    // Legacy snapshot compatibility: bare official Fabled/Loric IDs stored with faction: 'unknown'
+    const legacyRoles: RoleDef[] = [
+      { id: 'angel', name: 'angel', faction: 'unknown', source: 'script-json' },
+      { id: 'djinn', name: 'djinn', faction: 'unknown', source: 'script-json' },
+      { id: 'bootlegger', name: 'bootlegger', faction: 'unknown', source: 'script-json' },
+      { id: 'mystery_homebrew', name: 'mystery_homebrew', faction: 'unknown', source: 'script-json' },
+    ]
+    const rescued = listScriptFabledRoles(legacyRoles, 'zh-CN')
+    expect(rescued.map((r) => [r.id, r.faction, r.name])).toEqual([
+      ['angel', 'fabled', '天使'],
+      ['djinn', 'fabled', '灯神'],
+      ['bootlegger', 'loric', '私货商人'],
+    ])
+    expect(rescued.every((r) => Boolean(r.ability))).toBe(true)
   })
 })

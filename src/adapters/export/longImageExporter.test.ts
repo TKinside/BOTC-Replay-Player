@@ -12,6 +12,7 @@ import {
   fetchCanvasSafeRoleIconBlob,
   isHostCircuitOpen,
   isSameOriginOrData,
+  measureStructuredList,
   normalizeExportImageUrl,
   preloadExportAssetsForTest,
   tokenizeForWrap,
@@ -1568,3 +1569,309 @@ describe('event image attachment fallback, budget & local data URL decoding', ()
     }
   })
 })
+
+describe('export @@ bluffs, structured 3-column lists, proxy badges, and 3-state death', () => {
+  function makeMockCanvasCtx() {
+    return {
+      font: '',
+      measureText: (text: string) => ({
+        width: [...text].reduce(
+          (acc, ch) => acc + (/[\u4e00-\u9fff]/.test(ch) ? 15 : 8.5),
+          0,
+        ),
+      }),
+    } as unknown as CanvasRenderingContext2D
+  }
+
+  it('renders @@roleId demon bluffs as icon + localized role runs with zero raw @@', () => {
+    const match = sampleMatch({
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'tb-bluff',
+        name: '暗流涌动',
+        roles: [
+          { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' },
+          { id: 'chef', name: '厨师', faction: 'townsfolk', source: 'official' },
+          { id: 'butler', name: '管家', faction: 'outsider', source: 'official' },
+          { id: '自制角色', name: '自制角色', faction: 'townsfolk', source: 'user' },
+        ],
+      },
+      events: [
+        {
+          id: 'e-bluffs',
+          typeId: 'announce',
+          phaseId: 'setup',
+          at: '2026-01-01T00:01:00.000Z',
+          payload: {},
+          text: '恶魔伪装：@@washerwoman、@@chef、@@butler、@@自制角色。',
+        },
+      ],
+    })
+    const doc = buildExportDocument(match)
+    const ev = doc.phases[0]!.events[0]!
+    expect(ev.plainText).toBe('恶魔伪装：洗衣妇、厨师、管家、自制角色。')
+    expect(ev.plainText).not.toContain('@@')
+    const roleRuns = ev.runs.filter((r) => r.kind === 'role')
+    expect(roleRuns.map((r) => r.label)).toEqual(['洗衣妇', '厨师', '管家', '自制角色'])
+    expect(ev.runs.some((r) => r.kind === 'text' && r.text.includes('@@'))).toBe(false)
+  })
+
+  it('builds structuredList for Kazali/Juggler/Alsaahir/Fabled and aligns columns cleanly on Canvas 2D', () => {
+    const roles = [
+      { id: 'kazali', name: '卡扎力', faction: 'demon' as const, source: 'official' as const },
+      { id: 'baron', name: '男爵', faction: 'minion' as const, source: 'official' as const },
+      { id: 'spy', name: '间谍', faction: 'minion' as const, source: 'official' as const },
+      { id: 'poisoner', name: '投毒者', faction: 'minion' as const, source: 'official' as const },
+      { id: 'juggler', name: '杂耍艺人', faction: 'townsfolk' as const, source: 'official' as const },
+      { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk' as const, source: 'official' as const },
+      { id: 'empath', name: '共情者', faction: 'townsfolk' as const, source: 'official' as const },
+      { id: 'drunk', name: '酒鬼', faction: 'outsider' as const, source: 'official' as const },
+      { id: 'chef', name: '厨师', faction: 'townsfolk' as const, source: 'official' as const },
+    ]
+    const players = [
+      { id: 'p1', seatIndex: 0, name: '一', roleId: 'kazali' },
+      { id: 'p2', seatIndex: 1, name: '名字特别长的玩家二', roleId: 'washerwoman' },
+      { id: 'p3', seatIndex: 2, name: '三', roleId: 'empath' },
+      { id: 'p4', seatIndex: 3, name: '四', roleId: 'drunk' },
+      { id: 'p5', seatIndex: 4, name: '五', roleId: 'juggler' },
+    ]
+    const match = sampleMatch({
+      script: { origin: { kind: 'townsquare-json' }, id: 'exp', name: '测试', roles },
+      players,
+      events: [
+        {
+          id: 'e-kazali',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:10:00.000Z',
+          payload: {},
+          text: '@#p1首夜指派爪牙，@#p2现在是邪恶阵营的@男爵，@#p3现在是邪恶阵营的@间谍，@#p4现在是邪恶阵营的@投毒者。',
+        },
+        {
+          id: 'e-juggler',
+          typeId: 'custom',
+          phaseId: 'day-1',
+          at: '2026-01-01T00:20:00.000Z',
+          payload: {},
+          text: '@#p5公开杂耍猜测：\n@#p2是@洗衣妇\n@#p3是@共情者\n@#p4是@酒鬼\n@#p1是@厨师',
+        },
+        {
+          id: 'e-prose',
+          typeId: 'custom',
+          phaseId: 'day-1',
+          at: '2026-01-01T00:30:00.000Z',
+          payload: {},
+          text: '@#p1选择了@#p2，@#p2死亡了。',
+        },
+      ],
+    })
+    const doc = buildExportDocument(match)
+    const nightPhase = doc.phases.find((p) => p.id === 'night-1')!
+    const dayPhase = doc.phases.find((p) => p.id === 'day-1')!
+    const kazaliEv = nightPhase.events[0]!
+    expect(kazaliEv.structuredList?.kind).toBe('role-change')
+    expect(kazaliEv.structuredList?.rows).toHaveLength(3)
+    expect(kazaliEv.structuredList?.headerRuns?.length).toBeGreaterThan(0)
+
+    const jugglerEv = dayPhase.events[0]!
+    expect(jugglerEv.structuredList?.kind).toBe('guess-pair')
+    expect(jugglerEv.structuredList?.rows).toHaveLength(4)
+
+    const proseEv = dayPhase.events[1]!
+    expect(proseEv.structuredList).toBeUndefined()
+
+    const mockCtx = makeMockCanvasCtx()
+    const measured = measureStructuredList(mockCtx, kazaliEv.structuredList!, 640)
+    expect(measured.rows).toHaveLength(3)
+    expect(measured.connX).toBeGreaterThan(measured.leftX)
+    expect(measured.rightX).toBeGreaterThan(measured.connX)
+    expect(measured.rightColWidth).toBeGreaterThanOrEqual(120)
+    expect(measured.totalHeight).toBeGreaterThan(measured.rowsHeight)
+  })
+
+  it('emits proxy/claim badge runs and 3-state death shrouds (dead / fake-dead / living-corpse)', () => {
+    const roles = [
+      { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk' as const, source: 'official' as const },
+      { id: 'zombuul', name: '僵怖', faction: 'demon' as const, source: 'official' as const },
+      { id: 'imp', name: '小恶魔', faction: 'demon' as const, source: 'official' as const },
+    ]
+    const players = [
+      { id: 'p1', seatIndex: 0, name: '真死甲', roleId: 'washerwoman' },
+      { id: 'p2', seatIndex: 1, name: '假死乙', roleId: 'zombuul' },
+      { id: 'p3', seatIndex: 2, name: '活尸丙', roleId: 'imp' },
+    ]
+    const statuses = new Map<string, any>([
+      ['p1', { dead: true, conditions: [], customStatuses: [], hasManualOverride: false }],
+      ['p2', { dead: false, fakeDead: true, conditions: [], customStatuses: [], hasManualOverride: false }],
+      ['p3', { dead: false, livingCorpse: true, conditions: [], customStatuses: [], hasManualOverride: false }],
+    ])
+
+    const runs = buildEventRichRuns(
+      '@#p1【代报】@#p2 与 @#p3【声称】得知了：1。',
+      { roles, players },
+      new Map(),
+      statuses,
+    )
+    const proxyBadge = runs.find((r) => r.kind === 'text' && r.badgeKind === 'proxy')
+    const claimBadge = runs.find((r) => r.kind === 'text' && r.badgeKind === 'claim')
+    expect(proxyBadge).toMatchObject({ kind: 'text', text: '【代报】', badgeKind: 'proxy' })
+    expect(claimBadge).toMatchObject({ kind: 'text', text: '【声称】', badgeKind: 'claim' })
+
+    const p1Run = runs.find((r) => r.kind === 'player' && r.player.id === 'p1')
+    const p2Run = runs.find((r) => r.kind === 'player' && r.player.id === 'p2')
+    const p3Run = runs.find((r) => r.kind === 'player' && r.player.id === 'p3')
+    expect(p1Run).toMatchObject({ dead: true, deathState: 'dead' })
+    expect(p2Run).toMatchObject({ deathState: 'fake-dead', statusLabels: ['假死'] })
+    expect(p2Run && p2Run.kind === 'player' ? p2Run.dead : undefined).toBeUndefined()
+    expect(p3Run).toMatchObject({ deathState: 'living-corpse', statusLabels: ['活尸'] })
+    expect(p3Run && p3Run.kind === 'player' ? p3Run.dead : undefined).toBeUndefined()
+
+    const mockCtx = makeMockCanvasCtx()
+    const lines = wrapRichRuns(mockCtx, runs, 900)
+    const allPieces = lines.flatMap((l) => l.pieces)
+    const shrouds = allPieces.filter((p) => p.kind === 'shroud')
+    expect(shrouds.map((s) => s.variant)).toEqual(['dead', 'fake-dead', 'living-corpse'])
+    expect(
+      allPieces.some(
+        (p) => p.kind === 'text' && p.text.includes('真死甲') && p.strikethrough === true,
+      ),
+    ).toBe(true)
+    expect(
+      allPieces.some(
+        (p) => p.kind === 'text' && p.text.includes('假死乙') && p.strikethrough === true,
+      ),
+    ).toBe(false)
+    expect(
+      allPieces.some(
+        (p) => p.kind === 'text' && p.text.includes('活尸丙') && p.strikethrough === true,
+      ),
+    ).toBe(false)
+    expect(
+      allPieces.some((p) => p.kind === 'text' && p.badgeKind === 'proxy'),
+    ).toBe(true)
+  })
+
+  it('resolves non-script official Fabled @@id tokens in export runs and plainText without raw @@', () => {
+    const match = sampleMatch({
+      events: [
+        {
+          id: 'e-fabled-manual',
+          typeId: 'announce',
+          phaseId: 'setup',
+          at: '2026-01-01T00:05:00.000Z',
+          payload: {},
+          text: '@@ferryman：在最后一天，所有死亡玩家重获投票标记。\n@@djinn：使用灯神的相克规则。',
+        },
+      ],
+    })
+    const docZh = buildExportDocument(match, undefined, 'zh-CN')
+    const evZh = docZh.phases[0]!.events[0]!
+    expect(evZh.plainText).not.toContain('@@')
+    expect(evZh.plainText).toContain('摆渡人')
+    expect(evZh.plainText).toContain('灯神')
+    expect(evZh.structuredList?.kind).toBe('ability-list')
+    expect(evZh.structuredList?.rows).toHaveLength(2)
+    expect(evZh.structuredList?.rows[0]!.leftRuns[0]).toMatchObject({
+      kind: 'role',
+      label: '摆渡人',
+    })
+
+    const docEn = buildExportDocument(match, undefined, 'en')
+    const evEn = docEn.phases[0]!.events[0]!
+    expect(evEn.plainText).not.toContain('@@')
+    expect(evEn.plainText).toContain('Ferryman')
+    expect(evEn.structuredList?.rows[0]!.leftRuns[0]).toMatchObject({
+      kind: 'role',
+      label: 'Ferryman',
+    })
+  })
+
+  it('keeps dead, living-corpse, and alive mixed rows pixel-aligned with unified leftColWidth and connX (and aligns sibling lists in same phase)', () => {
+    const roles = [
+      { id: 'kazali', name: '卡扎力', faction: 'demon' as const, source: 'official' as const },
+      { id: 'lordoftyphon', name: '堤丰之首', faction: 'demon' as const, source: 'official' as const },
+      { id: 'poisoner', name: '投毒者', faction: 'minion' as const, source: 'official' as const },
+      { id: 'empath', name: '共情者', faction: 'townsfolk' as const, source: 'official' as const },
+      { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk' as const, source: 'official' as const },
+      { id: 'baron', name: '男爵', faction: 'minion' as const, source: 'official' as const },
+      { id: 'spy', name: '间谍', faction: 'minion' as const, source: 'official' as const },
+      { id: 'scarletwoman', name: '红唇女郎', faction: 'minion' as const, source: 'official' as const },
+    ]
+    const players = [
+      { id: 'p1', seatIndex: 0, name: '1号玩家', roleId: 'kazali' },
+      { id: 'p4', seatIndex: 3, name: '4号玩家', roleId: 'lordoftyphon' },
+      { id: 'p5', seatIndex: 4, name: '5号玩家', roleId: 'poisoner' },
+      { id: 'p7', seatIndex: 6, name: '7号玩家', roleId: 'empath' },
+      { id: 'p8', seatIndex: 7, name: '8号玩家', roleId: 'washerwoman' },
+    ]
+    const statuses = new Map<string, any>([
+      ['p5', { dead: false, conditions: [], customStatuses: [], hasManualOverride: false }],
+      ['p7', { dead: false, livingCorpse: true, conditions: [], customStatuses: [], hasManualOverride: false }],
+      ['p8', { dead: true, conditions: [], customStatuses: [], hasManualOverride: false }],
+    ])
+
+    const kazaliStructured = {
+      kind: 'role-change' as const,
+      headerRuns: buildEventRichRuns('@#p1 选择将', { roles, players }, new Map(), statuses),
+      rows: [
+        {
+          leftRuns: buildEventRichRuns('@#p5', { roles, players }, new Map(), statuses),
+          connectorRuns: buildEventRichRuns('变为', { roles, players }),
+          rightRuns: buildEventRichRuns('@@poisoner', { roles, players }),
+        },
+        {
+          leftRuns: buildEventRichRuns('@#p7', { roles, players }, new Map(), statuses),
+          connectorRuns: buildEventRichRuns('变为', { roles, players }),
+          rightRuns: buildEventRichRuns('@@baron', { roles, players }),
+        },
+        {
+          leftRuns: buildEventRichRuns('@#p8', { roles, players }, new Map(), statuses),
+          connectorRuns: buildEventRichRuns('变为', { roles, players }),
+          rightRuns: buildEventRichRuns('@@spy', { roles, players }),
+        },
+      ],
+    }
+
+    const typhonStructured = {
+      kind: 'role-change' as const,
+      headerRuns: buildEventRichRuns('@#p4 将相邻玩家变为爪牙：', { roles, players }, new Map(), statuses),
+      rows: [
+        {
+          leftRuns: buildEventRichRuns('@#p7', { roles, players }, new Map(), statuses),
+          connectorRuns: buildEventRichRuns('变为', { roles, players }),
+          rightRuns: buildEventRichRuns('@@scarletwoman', { roles, players }),
+        },
+        {
+          leftRuns: buildEventRichRuns('@#p8', { roles, players }, new Map(), statuses),
+          connectorRuns: buildEventRichRuns('变为', { roles, players }),
+          rightRuns: buildEventRichRuns('@@baron', { roles, players }),
+        },
+      ],
+    }
+
+    const mockCtx = makeMockCanvasCtx()
+    const measuredKazali = measureStructuredList(mockCtx, kazaliStructured, 640)
+    // Every mixed row (alive / living-corpse / dead) stays single-line in leftColWidth without overflow
+    expect(measuredKazali.rows.every((r) => r.leftLines.length === 1)).toBe(true)
+    const maxActualLeftW = Math.max(
+      ...measuredKazali.rows.map((r) =>
+        r.leftLines[0]!.pieces.reduce((sum, p) => sum + p.width, 0),
+      ),
+    )
+    expect(measuredKazali.leftColWidth).toBeGreaterThanOrEqual(Math.ceil(maxActualLeftW))
+    expect(measuredKazali.connX).toBe(measuredKazali.leftX + measuredKazali.leftColWidth + 12)
+    expect(measuredKazali.rightX).toBe(
+      measuredKazali.connX + measuredKazali.connColWidth + 12,
+    )
+
+    // When sharing phase-level column widths, Kazali and Typhon share identical connX & rightX
+    const sharedMin = {
+      minLeftColWidth: measuredKazali.leftColWidth,
+      minConnColWidth: measuredKazali.connColWidth,
+    }
+    const measuredTyphon = measureStructuredList(mockCtx, typhonStructured, 640, undefined, undefined, sharedMin)
+    expect(measuredTyphon.connX).toBe(measuredKazali.connX)
+    expect(measuredTyphon.rightX).toBe(measuredKazali.rightX)
+  })
+})
+

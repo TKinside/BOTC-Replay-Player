@@ -15,8 +15,10 @@ import {
   removePlayer as domainRemovePlayer,
   replaceMatchOpeningSetup as domainReplaceMatchOpeningSetup,
   reconcileMatchOpeningSetup as domainReconcileMatchOpeningSetup,
+  FABLED_AUTO_IMPORT_PAYLOAD_KEY,
   setMatchCustomScriptAuthor,
   setMatchDemonBluffs,
+  setMatchFabledRoles,
   setMatchPlayerAwards,
   toggleMatchPlayerAward,
   updateMatchPlayerAwardNote,
@@ -59,6 +61,10 @@ import {
   type BulkPlayerRenameConflict,
 } from '@/lib/playerRename'
 import { buildMatchSummary, type MatchSummary } from '@/lib/matchSummary'
+import {
+  buildFabledAutoImportEvents,
+  listScriptFabledRoles,
+} from '@/lib/grimoireSetup'
 import { buildSampleMatch, findExistingSampleMatch } from '@/lib/sampleMatch'
 import type { AppLocale } from '@/i18n'
 import {
@@ -140,7 +146,7 @@ export class MatchService {
     title?: string,
     options?: Pick<
       CreateEmptyMatchOptions,
-      'initialSeatNames' | 'initialPhaseMode'
+      'initialSeatNames' | 'initialPhaseMode' | 'autoImportScriptFabled' | 'locale'
     >,
   ): Promise<Match> {
     const { officialRoleLibrary } = await import(
@@ -151,6 +157,8 @@ export class MatchService {
       script: officialRoleLibrary.buildEditionSnapshot(editionId),
       initialSeatNames: options?.initialSeatNames,
       initialPhaseMode: options?.initialPhaseMode,
+      autoImportScriptFabled: options?.autoImportScriptFabled,
+      locale: options?.locale,
     })
     await this.persistLocal(match)
     return match
@@ -161,7 +169,7 @@ export class MatchService {
     title?: string,
     options?: Pick<
       CreateEmptyMatchOptions,
-      'initialSeatNames' | 'initialPhaseMode'
+      'initialSeatNames' | 'initialPhaseMode' | 'autoImportScriptFabled' | 'locale'
     >,
   ): Promise<Match> {
     const match = createEmptyMatch({
@@ -169,6 +177,8 @@ export class MatchService {
       script,
       initialSeatNames: options?.initialSeatNames,
       initialPhaseMode: options?.initialPhaseMode,
+      autoImportScriptFabled: options?.autoImportScriptFabled,
+      locale: options?.locale,
     })
     await this.persistLocal(match)
     return match
@@ -178,7 +188,7 @@ export class MatchService {
     title?: string,
     options?: Pick<
       CreateEmptyMatchOptions,
-      'initialSeatNames' | 'initialPhaseMode'
+      'initialSeatNames' | 'initialPhaseMode' | 'autoImportScriptFabled' | 'locale'
     >,
   ): Promise<Match> {
     return this.createFromOfficialEdition('tb', title, options)
@@ -204,13 +214,24 @@ export class MatchService {
   async createFromScriptJson(
     text: string,
     title?: string,
+    options?: Pick<
+      CreateEmptyMatchOptions,
+      'initialSeatNames' | 'initialPhaseMode' | 'autoImportScriptFabled' | 'locale'
+    >,
   ): Promise<{ match?: Match; parse: TownsquareParseOutcome }> {
     const { parseTownsquareScriptText } = await import(
       '@/adapters/script/townsquareJson'
     )
     const parse = parseTownsquareScriptText(text)
     if (!parse.ok) return { parse }
-    const match = createEmptyMatch({ title, script: parse.snapshot })
+    const match = createEmptyMatch({
+      title,
+      script: parse.snapshot,
+      initialSeatNames: options?.initialSeatNames,
+      initialPhaseMode: options?.initialPhaseMode,
+      autoImportScriptFabled: options?.autoImportScriptFabled,
+      locale: options?.locale,
+    })
     await this.persistLocal(match)
     return { match, parse }
   }
@@ -271,26 +292,40 @@ export class MatchService {
   async importScriptIntoMatch(
     match: Match,
     text: string,
+    options?: {
+      clearIncompatibleRoles?: boolean
+      syncScriptFabled?: boolean
+      locale?: AppLocale
+    },
   ): Promise<{ match?: Match; parse: TownsquareParseOutcome }> {
     const { parseTownsquareScriptText } = await import(
       '@/adapters/script/townsquareJson'
     )
     const parse = parseTownsquareScriptText(text)
     if (!parse.ok) return { parse }
-    const next = await this.save(setScript(match, parse.snapshot))
+    const switched = applyScriptWithOptionalFabledSync(
+      match,
+      parse.snapshot,
+      options,
+    )
+    const next = await this.save(switched)
     return { match: next, parse }
   }
 
   async applyOfficialEdition(
     match: Match,
     editionId: OfficialEditionId,
-    options?: { clearIncompatibleRoles?: boolean },
+    options?: {
+      clearIncompatibleRoles?: boolean
+      syncScriptFabled?: boolean
+      locale?: AppLocale
+    },
   ): Promise<Match> {
     const { officialRoleLibrary } = await import(
       '@/adapters/script/officialRoleLibrary'
     )
     return this.save(
-      setScript(
+      applyScriptWithOptionalFabledSync(
         match,
         officialRoleLibrary.buildEditionSnapshot(editionId),
         options,
@@ -305,9 +340,13 @@ export class MatchService {
   async setScriptSnapshot(
     match: Match,
     script: ScriptSnapshot,
-    options?: { clearIncompatibleRoles?: boolean },
+    options?: {
+      clearIncompatibleRoles?: boolean
+      syncScriptFabled?: boolean
+      locale?: AppLocale
+    },
   ): Promise<Match> {
-    return this.save(setScript(match, script, options))
+    return this.save(applyScriptWithOptionalFabledSync(match, script, options))
   }
 
   async setScriptVersion(
@@ -374,6 +413,15 @@ export class MatchService {
     roleIds: readonly string[],
   ): Promise<Match> {
     const next = setMatchDemonBluffs(match, roleIds)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async setFabledRoles(
+    match: Match,
+    roleIds: readonly string[],
+  ): Promise<Match> {
+    const next = setMatchFabledRoles(match, roleIds)
     if (next === match) return match
     return this.save(next)
   }
@@ -571,6 +619,52 @@ export class MatchService {
     options?: LongImageExportOptions,
   ): Promise<Blob> {
     return this.exporter.exportMatch(match, options)
+  }
+}
+
+function applyScriptWithOptionalFabledSync(
+  match: Match,
+  script: ScriptSnapshot,
+  options?: {
+    clearIncompatibleRoles?: boolean
+    syncScriptFabled?: boolean
+    locale?: AppLocale
+  },
+): Match {
+  const updated = setScript(match, script, {
+    clearIncompatibleRoles: options?.clearIncompatibleRoles,
+    syncScriptFabled: options?.syncScriptFabled,
+  })
+  if (!options?.syncScriptFabled) return updated
+
+  const fabledIds = listScriptFabledRoles(script.roles, options.locale).map(
+    (r) => r.id,
+  )
+  const withSyncedFabled = setMatchFabledRoles(updated, fabledIds)
+  const setupPhase = withSyncedFabled.phases.find((p) => p.kind === 'setup')
+  const withoutOldAuto = withSyncedFabled.events.filter(
+    (ev) => ev.payload?.[FABLED_AUTO_IMPORT_PAYLOAD_KEY] !== true,
+  )
+  if (!setupPhase) {
+    return withoutOldAuto.length === withSyncedFabled.events.length
+      ? withSyncedFabled
+      : { ...withSyncedFabled, events: withoutOldAuto }
+  }
+  const at = nowIso()
+  const drafts = buildFabledAutoImportEvents(
+    fabledIds,
+    script.roles,
+    setupPhase.id,
+    options.locale,
+  )
+  const nextAutoEvents: GameEvent[] = drafts.map((draft) => ({
+    id: newId('evt'),
+    at,
+    ...draft,
+  }))
+  return {
+    ...withSyncedFabled,
+    events: [...nextAutoEvents, ...withoutOldAuto],
   }
 }
 

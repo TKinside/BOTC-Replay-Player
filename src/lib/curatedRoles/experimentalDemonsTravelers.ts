@@ -124,20 +124,26 @@ export const EXPERIMENTAL_DEMONS_TRAVELERS_CURATED_SPECS: readonly CuratedRoleSp
     buildSuggestions: (_ctx, locale) => {
       const isEn = locale === 'en'
       const buildMinionBranch = (count: number) => {
-        const pairs = Array.from({ length: count }, (_, idx) => {
+        const rows = Array.from({ length: count }, (_, idx) => {
           const n = idx + 1
           return isEn
             ? `{target${n}:Player ${n}} is now Evil {role${n}:Minion ${n}}`
             : `{target${n}:玩家${n}}现在是邪恶阵营的{role${n}:爪牙${n}}`
-        }).join(isEn ? ', ' : '，')
+        })
+        const template =
+          count === 1
+            ? isEn
+              ? `{actor} assigned Minions on Night 1: ${rows[0]}`
+              : `{actor}首夜指派爪牙，${rows[0]}`
+            : isEn
+              ? `{actor} assigned Minions on Night 1:\n${rows.join('\n')}`
+              : `{actor}首夜指派爪牙：\n${rows.join('\n')}`
         return {
           id: `minions-${count}`,
           label: isEn
             ? `Assign ${count} Minion${count === 1 ? '' : 's'}`
             : `指派 ${count} 名邪恶爪牙`,
-          template: isEn
-            ? `{actor} assigned Minions on Night 1: ${pairs}`
-            : `{actor}首夜指派爪牙，${pairs}`,
+          template,
         }
       }
       return [
@@ -600,20 +606,26 @@ export const EXPERIMENTAL_DEMONS_TRAVELERS_CURATED_SPECS: readonly CuratedRoleSp
     buildSuggestions: (_ctx, locale) => {
       const isEn = locale === 'en'
       const buildNeighborBranch = (count: number) => {
-        const pairs = Array.from({ length: count }, (_, idx) => {
+        const rows = Array.from({ length: count }, (_, idx) => {
           const n = idx + 1
           return isEn
             ? `{target${n}:Neighbor ${n}} is now Evil {role${n}:Minion ${n}}`
             : `邻座{target${n}:邻座玩家${n}}现在是邪恶阵营的{role${n}:爪牙${n}}`
-        }).join(isEn ? ', ' : '，')
+        })
+        const template =
+          count === 1
+            ? isEn
+              ? `Due to {actor}, ${rows[0]}`
+              : `受{actor}能力影响，${rows[0]}`
+            : isEn
+              ? `Due to {actor}:\n${rows.join('\n')}`
+              : `受{actor}能力影响：\n${rows.join('\n')}`
         return {
           id: `neighbors-${count}`,
           label: isEn
             ? `Turn ${count} neighbor${count === 1 ? '' : 's'} into Minions`
             : `转化 ${count} 名邻座为邪恶爪牙`,
-          template: isEn
-            ? `Due to {actor}, ${pairs}`
-            : `受{actor}能力影响，${pairs}`,
+          template,
         }
       }
       return [

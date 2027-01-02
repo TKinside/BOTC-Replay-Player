@@ -87,8 +87,8 @@ export const EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS: readonly CuratedRoleSpec[] = 
           timingOverride: ['day'],
           worksWhileDeadOverride: false,
           template: isEn
-            ? '{actor} publicly guessed: {players1:Guessed Demons} as Demon(s), {players2:Guessed Minions} as Minion(s)'
-            : '{actor}公开猜测：{players1:猜测的恶魔}是恶魔，{players2:猜测的爪牙}是爪牙',
+            ? '{actor} publicly guessed:\n{players1:Guessed Demons} as Demon(s)\n{players2:Guessed Minions} as Minion(s)'
+            : '{actor}公开猜测：\n{players1:猜测的恶魔}是恶魔\n{players2:猜测的爪牙}是爪牙',
           steps: [
             {
               kind: 'branch',
@@ -104,8 +104,8 @@ export const EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS: readonly CuratedRoleSpec[] = 
                     ? 'Demons & Minions'
                     : '猜测恶魔与爪牙（常规）',
                   template: isEn
-                    ? '{actor} publicly guessed: {players1:Guessed Demons} as Demon(s), {players2:Guessed Minions} as Minion(s)'
-                    : '{actor}公开猜测：{players1:猜测的恶魔}是恶魔，{players2:猜测的爪牙}是爪牙',
+                    ? '{actor} publicly guessed:\n{players1:Guessed Demons} as Demon(s)\n{players2:Guessed Minions} as Minion(s)'
+                    : '{actor}公开猜测：\n{players1:猜测的恶魔}是恶魔\n{players2:猜测的爪牙}是爪牙',
                 },
                 {
                   id: 'minions-only',
@@ -113,8 +113,8 @@ export const EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS: readonly CuratedRoleSpec[] = 
                     ? 'Minions only (no Demon in play)'
                     : '仅猜测爪牙（场上无恶魔，如召唤师）',
                   template: isEn
-                    ? '{actor} publicly guessed: no Demon in play, {players2:Guessed Minions} as Minion(s)'
-                    : '{actor}公开猜测：场上无恶魔，{players2:猜测的爪牙}是爪牙',
+                    ? '{actor} publicly guessed:\nno Demon in play\n{players2:Guessed Minions} as Minion(s)'
+                    : '{actor}公开猜测：\n场上无恶魔\n{players2:猜测的爪牙}是爪牙',
                 },
                 {
                   id: 'demons-only',
@@ -122,8 +122,8 @@ export const EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS: readonly CuratedRoleSpec[] = 
                     ? 'Demons only (no Minions in play)'
                     : '仅猜测恶魔（场上无爪牙）',
                   template: isEn
-                    ? '{actor} publicly guessed: {players1:Guessed Demons} as Demon(s), no Minions in play'
-                    : '{actor}公开猜测：{players1:猜测的恶魔}是恶魔，场上无爪牙',
+                    ? '{actor} publicly guessed:\n{players1:Guessed Demons} as Demon(s)\nno Minions in play'
+                    : '{actor}公开猜测：\n{players1:猜测的恶魔}是恶魔\n场上无爪牙',
                 },
                 {
                   id: 'no-evil',

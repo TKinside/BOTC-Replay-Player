@@ -146,7 +146,9 @@
     "lockedWithCount": "{{count}} local matches recorded. Sign in to unlock full win rates, role stats, and cloud sync.",
     "lockedEmpty": "Sign in to unlock career win rates, player radar charts, and cloud sync.",
     "lockedRegisterBtn": "Sign Up to Unlock Stats",
-    "lockedLoginBtn": "Sign In to Unlock Stats"
+    "lockedLoginBtn": "Sign In to Unlock Stats",
+    "autoImportFabledLabel": "Auto-import script Fabled to Setup",
+    "autoImportFabledHint": "Automatically adds script Fabled / Loric roles with ability text to Setup"
   },
   "guestSyncBanner": {
     "text": "{{count}} local replay(s) are stored only in this browser and can be lost if site data is cleared. Sign up free for automatic cloud sync, 30-day trash recovery, stats, and replay.",

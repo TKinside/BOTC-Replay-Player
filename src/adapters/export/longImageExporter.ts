@@ -13,10 +13,12 @@ import { compositeIconResolver } from '@/adapters/icons'
 import {
   buildExportDocument,
   EXPORT_PALETTE,
+  type ExportDeathState,
   type ExportDocument,
   type ExportEventItem,
   type ExportInlineRun,
   type ExportPhaseSection,
+  type ExportStructuredList,
 } from '@/lib/exportLayout'
 import {
   getExportMetrics,
@@ -104,7 +106,7 @@ type LoadedAssets = {
 }
 
 export type InlinePiece =
-  | { kind: 'shroud'; width: number }
+  | { kind: 'shroud'; variant?: ExportDeathState; width: number }
   | { kind: 'icon'; role: RoleDef; width: number }
   | {
       kind: 'text'
@@ -112,11 +114,35 @@ export type InlinePiece =
       color: string
       bold?: boolean
       strikethrough?: boolean
+      badgeKind?: 'claim' | 'proxy'
       width: number
     }
 
 export type WrappedInlineLine = {
   pieces: InlinePiece[]
+}
+
+export type MeasuredStructuredRow = {
+  leftLines: WrappedInlineLine[]
+  connectorLines: WrappedInlineLine[]
+  rightLines: WrappedInlineLine[]
+  height: number
+}
+
+export type MeasuredStructuredList = {
+  headerLines: WrappedInlineLine[]
+  rows: MeasuredStructuredRow[]
+  footerLines: WrappedInlineLine[]
+  indentX: number
+  leftX: number
+  connX: number
+  rightX: number
+  leftColWidth: number
+  connColWidth: number
+  rightColWidth: number
+  rowsStartOffsetY: number
+  rowsHeight: number
+  totalHeight: number
 }
 
 type ImageBox = {
@@ -130,6 +156,7 @@ type ImageBox = {
 type MeasuredEvent = {
   event: ExportEventItem
   lines: WrappedInlineLine[]
+  measuredStructured?: MeasuredStructuredList
   imageBoxes: ImageBox[]
   imagesHeight: number
   totalHeight: number
@@ -1504,13 +1531,26 @@ async function preloadExportAssets(
       if (rec.overrideRole) uniqueRoles.set(rec.overrideRole.id, rec.overrideRole)
     }
   }
+  const collectRunsRoles = (runs: readonly ExportInlineRun[] | undefined) => {
+    if (!runs) return
+    for (const run of runs) {
+      if (run.kind === 'role') uniqueRoles.set(run.role.id, run.role)
+      else if (run.kind === 'player' && run.role) {
+        uniqueRoles.set(run.role.id, run.role)
+      }
+    }
+  }
   for (const phase of doc.phases) {
     for (const event of phase.events) {
-      for (const run of event.runs) {
-        if (run.kind === 'role') uniqueRoles.set(run.role.id, run.role)
-        else if (run.kind === 'player' && run.role) {
-          uniqueRoles.set(run.role.id, run.role)
+      collectRunsRoles(event.runs)
+      if (event.structuredList) {
+        collectRunsRoles(event.structuredList.headerRuns)
+        for (const row of event.structuredList.rows) {
+          collectRunsRoles(row.leftRuns)
+          collectRunsRoles(row.connectorRuns)
+          collectRunsRoles(row.rightRuns)
         }
+        collectRunsRoles(event.structuredList.footerRuns)
       }
     }
   }
@@ -1736,7 +1776,7 @@ export function wrapRichRuns(
   let currentWidth = 0
 
   const flushLine = () => {
-    lines.push({ pieces: mergeTextPieces(currentPieces) })
+    lines.push({ pieces: mergeTextPieces(currentPieces, ctx, metrics) })
     currentPieces = []
     currentWidth = 0
   }
@@ -1803,13 +1843,36 @@ export function wrapRichRuns(
 
   for (const run of runs) {
     if (run.kind === 'text') {
+      if (run.badgeKind) {
+        setBodyFont(true)
+        const textW = ctx.measureText(run.text).width
+        const badgeTotalW = textW + 10
+        if (currentPieces.length > 0 && currentWidth + badgeTotalW > maxWidth) {
+          flushLine()
+        }
+        currentPieces.push({
+          kind: 'text',
+          text: run.text,
+          color: run.color,
+          bold: true,
+          badgeKind: run.badgeKind,
+          width: badgeTotalW,
+        })
+        currentWidth += badgeTotalW
+        continue
+      }
       pushTextChunk(run.text, run.color, run.bold)
       continue
     }
 
     setBodyFont(false)
-    const isDead = run.kind === 'player' && Boolean(run.dead)
-    const showShroud = isDead && run.showShroud !== false
+    const deathState: ExportDeathState | undefined =
+      run.kind === 'player'
+        ? (run.deathState ?? (run.dead ? 'dead' : undefined))
+        : undefined
+    const isTrueDead = deathState === 'dead'
+    const showShroud =
+      run.kind === 'player' && Boolean(deathState) && run.showShroud !== false
     const role = run.hideIcon ? undefined : run.role
     if (showShroud || role) {
       const shroudW = showShroud ? inlineShroudW + INLINE_SHROUD_GAP : 0
@@ -1828,7 +1891,11 @@ export function wrapRichRuns(
           flushLine()
         }
         if (showShroud) {
-          currentPieces.push({ kind: 'shroud', width: shroudW })
+          currentPieces.push({
+            kind: 'shroud',
+            variant: deathState,
+            width: shroudW,
+          })
           currentWidth += shroudW
         }
         if (role) {
@@ -1840,13 +1907,13 @@ export function wrapRichRuns(
             kind: 'text',
             text: firstToken,
             color: run.color,
-            ...(isDead ? { strikethrough: true } : {}),
+            ...(isTrueDead ? { strikethrough: true } : {}),
             width: firstTokenW,
           })
           currentWidth += firstTokenW
         }
         if (tokens.length > 1) {
-          pushTextChunk(tokens.slice(1).join(''), run.color, false, isDead)
+          pushTextChunk(tokens.slice(1).join(''), run.color, false, isTrueDead)
         }
       } else {
         const chars = [...run.label]
@@ -1859,7 +1926,11 @@ export function wrapRichRuns(
           flushLine()
         }
         if (showShroud) {
-          currentPieces.push({ kind: 'shroud', width: shroudW })
+          currentPieces.push({
+            kind: 'shroud',
+            variant: deathState,
+            width: shroudW,
+          })
           currentWidth += shroudW
         }
         if (role) {
@@ -1871,17 +1942,17 @@ export function wrapRichRuns(
             kind: 'text',
             text: firstChar,
             color: run.color,
-            ...(isDead ? { strikethrough: true } : {}),
+            ...(isTrueDead ? { strikethrough: true } : {}),
             width: firstW,
           })
           currentWidth += firstW
         }
         if (chars.length > 1) {
-          appendChars(chars.slice(1).join(''), run.color, false, isDead)
+          appendChars(chars.slice(1).join(''), run.color, false, isTrueDead)
         }
       }
     } else {
-      pushTextChunk(run.label, run.color, false, isDead)
+      pushTextChunk(run.label, run.color, false, isTrueDead)
     }
 
     if (run.kind === 'player') {
@@ -1918,30 +1989,194 @@ export function wrapRichRuns(
   }
 
   if (currentPieces.length > 0 || lines.length === 0) {
-    lines.push({ pieces: mergeTextPieces(currentPieces) })
+    lines.push({ pieces: mergeTextPieces(currentPieces, ctx, metrics) })
   }
 
   return lines
 }
 
-function mergeTextPieces(pieces: InlinePiece[]): InlinePiece[] {
+function mergeTextPieces(
+  pieces: InlinePiece[],
+  ctx?: CanvasRenderingContext2D,
+  metrics: ExportMetrics = DEFAULT_METRICS,
+): InlinePiece[] {
   const out: InlinePiece[] = []
   for (const piece of pieces) {
     const prev = out[out.length - 1]
     if (
       piece.kind === 'text' &&
       prev?.kind === 'text' &&
+      !piece.badgeKind &&
+      !prev.badgeKind &&
       prev.color === piece.color &&
       Boolean(prev.bold) === Boolean(piece.bold) &&
       Boolean(prev.strikethrough) === Boolean(piece.strikethrough)
     ) {
       prev.text += piece.text
       prev.width += piece.width
+      if (ctx) {
+        ctx.font = `${prev.bold ? 500 : 400} ${metrics.bodyFontSize}px ${FONT_STACK}`
+        const measured = ctx.measureText(prev.text).width
+        if (Number.isFinite(measured) && measured > prev.width) {
+          prev.width = measured
+        }
+      }
     } else {
       out.push({ ...piece })
     }
   }
   return out
+}
+
+const STRUCTURED_LIST_INDENT_X = 12
+const STRUCTURED_LIST_COL_GAP = 12
+const STRUCTURED_LIST_ROW_GAP = 3
+const STRUCTURED_LIST_SECTION_GAP = 4
+
+function measureInlineRunsSingleLineWidth(
+  ctx: CanvasRenderingContext2D,
+  runs: readonly ExportInlineRun[],
+  metrics: ExportMetrics,
+  palette: ExportPalette,
+): number {
+  if (runs.length === 0) return 0
+  const lines = wrapRichRuns(ctx, runs, 100_000, metrics, palette)
+  let maxW = 0
+  for (const line of lines) {
+    const lineW = line.pieces.reduce((sum, piece) => sum + piece.width, 0)
+    if (lineW > maxW) maxW = lineW
+  }
+  return Math.ceil(maxW)
+}
+
+/**
+ * Measure a structured 3-column list with exact pixel alignment across all rows
+ * (left column + connector column + right column) and guard caps so long left
+ * labels never crush the right column.
+ */
+export function measureStructuredList(
+  ctx: CanvasRenderingContext2D,
+  structured: ExportStructuredList,
+  maxWidth: number,
+  metrics: ExportMetrics = DEFAULT_METRICS,
+  palette: ExportPalette = EXPORT_PALETTE,
+  minColumnWidths?: {
+    minLeftColWidth?: number
+    minConnColWidth?: number
+  },
+): MeasuredStructuredList {
+  const headerLines =
+    structured.headerRuns && structured.headerRuns.length > 0
+      ? wrapRichRuns(ctx, structured.headerRuns, maxWidth, metrics, palette)
+      : []
+  const footerLines =
+    structured.footerRuns && structured.footerRuns.length > 0
+      ? wrapRichRuns(ctx, structured.footerRuns, maxWidth, metrics, palette)
+      : []
+
+  const indentX = STRUCTURED_LIST_INDENT_X
+  const innerWidth = Math.max(180, maxWidth - indentX)
+
+  let rawMaxLeft = 0
+  let rawMaxConn = 0
+  for (const row of structured.rows) {
+    const lw = measureInlineRunsSingleLineWidth(
+      ctx,
+      row.leftRuns,
+      metrics,
+      palette,
+    )
+    const cw = measureInlineRunsSingleLineWidth(
+      ctx,
+      row.connectorRuns,
+      metrics,
+      palette,
+    )
+    if (lw > rawMaxLeft) rawMaxLeft = lw
+    if (cw > rawMaxConn) rawMaxConn = cw
+  }
+
+  const maxConnCap = Math.min(Math.round(innerWidth * 0.24), 140)
+  const connColWidth = Math.min(
+    Math.max(rawMaxConn, minColumnWidths?.minConnColWidth ?? 0),
+    maxConnCap,
+  )
+  const maxLeftCap = Math.max(110, Math.round(innerWidth * 0.48))
+  const leftColWidth = Math.min(
+    Math.max(rawMaxLeft, minColumnWidths?.minLeftColWidth ?? 0, 24),
+    maxLeftCap,
+  )
+  const leftX = indentX
+  const connX = leftX + leftColWidth + STRUCTURED_LIST_COL_GAP
+  const rightX =
+    connColWidth > 0 ? connX + connColWidth + STRUCTURED_LIST_COL_GAP : connX
+  const rightColWidth = Math.max(120, maxWidth - rightX)
+
+  const measuredRows: MeasuredStructuredRow[] = structured.rows.map((row) => {
+    const leftLines =
+      row.leftRuns.length > 0
+        ? wrapRichRuns(ctx, row.leftRuns, leftColWidth + 1, metrics, palette)
+        : []
+    const connectorLines =
+      connColWidth > 0 && row.connectorRuns.length > 0
+        ? wrapRichRuns(
+            ctx,
+            row.connectorRuns,
+            Math.max(connColWidth + 1, 24),
+            metrics,
+            palette,
+          )
+        : []
+    const rightLines =
+      row.rightRuns.length > 0
+        ? wrapRichRuns(ctx, row.rightRuns, rightColWidth, metrics, palette)
+        : []
+    const lineCount = Math.max(
+      1,
+      leftLines.length,
+      connectorLines.length,
+      rightLines.length,
+    )
+    return {
+      leftLines,
+      connectorLines,
+      rightLines,
+      height: lineCount * metrics.bodyLineHeight,
+    }
+  })
+
+  const headerHeight = headerLines.length * metrics.bodyLineHeight
+  const gapAfterHeader =
+    headerHeight > 0 && measuredRows.length > 0
+      ? STRUCTURED_LIST_SECTION_GAP
+      : 0
+  const rowsStartOffsetY = headerHeight + gapAfterHeader
+  const rowsHeight = measuredRows.reduce(
+    (sum, r, idx) =>
+      sum + r.height + (idx < measuredRows.length - 1 ? STRUCTURED_LIST_ROW_GAP : 0),
+    0,
+  )
+  const footerHeight = footerLines.length * metrics.bodyLineHeight
+  const gapBeforeFooter =
+    rowsHeight > 0 && footerHeight > 0 ? STRUCTURED_LIST_SECTION_GAP : 0
+  const totalHeight =
+    rowsStartOffsetY + rowsHeight + gapBeforeFooter + footerHeight
+
+  return {
+    headerLines,
+    rows: measuredRows,
+    footerLines,
+    indentX,
+    leftX,
+    connX,
+    rightX,
+    leftColWidth,
+    connColWidth,
+    rightColWidth,
+    rowsStartOffsetY,
+    rowsHeight,
+    totalHeight,
+  }
 }
 
 function measurePhases(
@@ -1951,12 +2186,51 @@ function measurePhases(
   metrics: ExportMetrics,
 ): MeasuredPhase[] {
   return doc.phases.map((phase) => {
+    // Unify column vertical axis across same-kind structured lists within the same phase
+    // (e.g. Kazali + Lord of Typhon in Night 1, or Juggler + Alsaahir in Day 1).
+    const phaseSharedWidths = new Map<
+      ExportStructuredList['kind'],
+      { minLeftColWidth: number; minConnColWidth: number }
+    >()
+    for (const event of phase.events) {
+      if (!event.structuredList) continue
+      const probe = measureStructuredList(
+        ctx,
+        event.structuredList,
+        metrics.contentWidth,
+        metrics,
+        doc.palette,
+      )
+      const prev = phaseSharedWidths.get(event.structuredList.kind)
+      if (!prev) {
+        phaseSharedWidths.set(event.structuredList.kind, {
+          minLeftColWidth: probe.leftColWidth,
+          minConnColWidth: probe.connColWidth,
+        })
+      } else {
+        prev.minLeftColWidth = Math.max(prev.minLeftColWidth, probe.leftColWidth)
+        prev.minConnColWidth = Math.max(prev.minConnColWidth, probe.connColWidth)
+      }
+    }
+
     const measuredEvents: MeasuredEvent[] = phase.events.map((event) => {
+      const measuredStructured = event.structuredList
+        ? measureStructuredList(
+            ctx,
+            event.structuredList,
+            metrics.contentWidth,
+            metrics,
+            doc.palette,
+            phaseSharedWidths.get(event.structuredList.kind),
+          )
+        : undefined
       const lines =
-        event.runs.length > 0
+        !measuredStructured && event.runs.length > 0
           ? wrapRichRuns(ctx, event.runs, metrics.contentWidth, metrics, doc.palette)
           : []
-      const textHeight = lines.length * metrics.bodyLineHeight
+      const textHeight = measuredStructured
+        ? measuredStructured.totalHeight
+        : lines.length * metrics.bodyLineHeight
       const { boxes, totalHeight: imagesHeight } = layoutEventImages(
         event.images,
         assets.eventImages,
@@ -1968,6 +2242,7 @@ function measurePhases(
       return {
         event,
         lines,
+        ...(measuredStructured ? { measuredStructured } : {}),
         imageBoxes: boxes,
         imagesHeight,
         totalHeight,
@@ -2674,6 +2949,78 @@ function drawDemonBluffsStrip(
   ctx.restore()
 }
 
+function drawWrappedInlineLine(
+  ctx: CanvasRenderingContext2D,
+  line: WrappedInlineLine,
+  startX: number,
+  midY: number,
+  assets: LoadedAssets,
+  metrics: ExportMetrics,
+) {
+  let x = startX
+  for (const piece of line.pieces) {
+    if (piece.kind === 'shroud') {
+      drawInlineShroud(ctx, x, midY, metrics.inlineIconSize, piece.variant)
+      x += piece.width
+    } else if (piece.kind === 'icon') {
+      drawInlineRoleIcon(
+        ctx,
+        piece.role,
+        assets,
+        x,
+        midY,
+        metrics.inlineIconSize,
+      )
+      x += piece.width
+    } else if (piece.badgeKind) {
+      const padX = 3
+      const marginX = 2
+      const boxX = x + marginX
+      const boxW = Math.max(12, piece.width - marginX * 2)
+      const boxH = Math.round(metrics.bodyFontSize * 1.24)
+      const boxY = midY - boxH / 2
+      ctx.save()
+      roundedRectPath(ctx, boxX, boxY, boxW, boxH, 2.5)
+      ctx.fillStyle =
+        piece.badgeKind === 'proxy'
+          ? 'rgba(139, 94, 26, 0.11)'
+          : 'rgba(53, 83, 107, 0.09)'
+      ctx.fill()
+      ctx.strokeStyle =
+        piece.badgeKind === 'proxy'
+          ? 'rgba(139, 94, 26, 0.45)'
+          : 'rgba(53, 83, 107, 0.38)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+      ctx.font = `600 ${Math.max(11, metrics.bodyFontSize - 1)}px ${FONT_STACK}`
+      ctx.fillStyle = piece.color
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(piece.text, boxX + padX, midY + 0.5)
+      ctx.restore()
+      x += piece.width
+    } else {
+      ctx.save()
+      ctx.font = `${piece.bold ? 500 : 400} ${metrics.bodyFontSize}px ${FONT_STACK}`
+      ctx.fillStyle = piece.color
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(piece.text, x, midY)
+      if (piece.strikethrough && piece.width > 0) {
+        ctx.beginPath()
+        ctx.strokeStyle = piece.color
+        ctx.lineWidth = 1.4
+        const strikeY = Math.round(midY) + 0.5
+        ctx.moveTo(x, strikeY)
+        ctx.lineTo(x + piece.width, strikeY)
+        ctx.stroke()
+      }
+      ctx.restore()
+      x += piece.width
+    }
+  }
+}
+
 function drawPhaseBand(
   ctx: CanvasRenderingContext2D,
   mp: MeasuredPhase,
@@ -2722,51 +3069,109 @@ function drawPhaseBand(
   }
 
   for (const me of mp.measuredEvents) {
-    // Draw rich wrapped text lines
-    for (const line of me.lines) {
-      let x = metrics.padX
-      const midY = cursorY + metrics.bodyLineHeight / 2
-
-      for (const piece of line.pieces) {
-        if (piece.kind === 'shroud') {
-          drawInlineShroud(ctx, x, midY, metrics.inlineIconSize)
-          x += piece.width
-        } else if (piece.kind === 'icon') {
-          drawInlineRoleIcon(
-            ctx,
-            piece.role,
-            assets,
-            x,
-            midY,
-            metrics.inlineIconSize,
-          )
-          x += piece.width
-        } else {
-          ctx.save()
-          ctx.font = `${piece.bold ? 500 : 400} ${metrics.bodyFontSize}px ${FONT_STACK}`
-          ctx.fillStyle = piece.color
-          ctx.textAlign = 'left'
-          ctx.textBaseline = 'middle'
-          ctx.fillText(piece.text, x, midY)
-          if (piece.strikethrough && piece.width > 0) {
-            ctx.beginPath()
-            ctx.strokeStyle = piece.color
-            ctx.lineWidth = 1.4
-            const strikeY = Math.round(midY) + 0.5
-            ctx.moveTo(x, strikeY)
-            ctx.lineTo(x + piece.width, strikeY)
-            ctx.stroke()
-          }
-          ctx.restore()
-          x += piece.width
-        }
+    const hadText = Boolean(me.measuredStructured || me.lines.length > 0)
+    if (me.measuredStructured) {
+      const ms = me.measuredStructured
+      const blockTopY = cursorY
+      for (const line of ms.headerLines) {
+        drawWrappedInlineLine(
+          ctx,
+          line,
+          metrics.padX,
+          cursorY + metrics.bodyLineHeight / 2,
+          assets,
+          metrics,
+        )
+        cursorY += metrics.bodyLineHeight
       }
-      cursorY += metrics.bodyLineHeight
+      if (ms.headerLines.length > 0 && ms.rows.length > 0) {
+        cursorY += STRUCTURED_LIST_SECTION_GAP
+      }
+      if (ms.rows.length > 0) {
+        const railTop = blockTopY + ms.rowsStartOffsetY + 2
+        const railBottom = blockTopY + ms.rowsStartOffsetY + ms.rowsHeight - 2
+        ctx.save()
+        ctx.strokeStyle =
+          doc.theme === 'parchment'
+            ? 'rgba(156, 122, 60, 0.55)'
+            : 'rgba(156, 122, 60, 0.45)'
+        ctx.lineWidth = 2
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(metrics.padX + 2, railTop)
+        ctx.lineTo(metrics.padX + 2, Math.max(railTop + 4, railBottom))
+        ctx.stroke()
+        ctx.restore()
+
+        ms.rows.forEach((row, rowIdx) => {
+          row.leftLines.forEach((line, lineIdx) => {
+            drawWrappedInlineLine(
+              ctx,
+              line,
+              metrics.padX + ms.leftX,
+              cursorY + lineIdx * metrics.bodyLineHeight + metrics.bodyLineHeight / 2,
+              assets,
+              metrics,
+            )
+          })
+          row.connectorLines.forEach((line, lineIdx) => {
+            drawWrappedInlineLine(
+              ctx,
+              line,
+              metrics.padX + ms.connX,
+              cursorY + lineIdx * metrics.bodyLineHeight + metrics.bodyLineHeight / 2,
+              assets,
+              metrics,
+            )
+          })
+          row.rightLines.forEach((line, lineIdx) => {
+            drawWrappedInlineLine(
+              ctx,
+              line,
+              metrics.padX + ms.rightX,
+              cursorY + lineIdx * metrics.bodyLineHeight + metrics.bodyLineHeight / 2,
+              assets,
+              metrics,
+            )
+          })
+          cursorY += row.height
+          if (rowIdx < ms.rows.length - 1) {
+            cursorY += STRUCTURED_LIST_ROW_GAP
+          }
+        })
+      }
+      if (ms.rows.length > 0 && ms.footerLines.length > 0) {
+        cursorY += STRUCTURED_LIST_SECTION_GAP
+      }
+      for (const line of ms.footerLines) {
+        drawWrappedInlineLine(
+          ctx,
+          line,
+          metrics.padX,
+          cursorY + metrics.bodyLineHeight / 2,
+          assets,
+          metrics,
+        )
+        cursorY += metrics.bodyLineHeight
+      }
+    } else {
+      // Draw rich wrapped text lines
+      for (const line of me.lines) {
+        drawWrappedInlineLine(
+          ctx,
+          line,
+          metrics.padX,
+          cursorY + metrics.bodyLineHeight / 2,
+          assets,
+          metrics,
+        )
+        cursorY += metrics.bodyLineHeight
+      }
     }
 
     // Draw attached images synced below the text
     if (me.imageBoxes.length > 0) {
-      if (me.lines.length > 0) cursorY += IMAGE_TOP_GAP
+      if (hadText) cursorY += IMAGE_TOP_GAP
       for (const box of me.imageBoxes) {
         const img = assets.eventImages.get(box.attachment.id)
         const bx = metrics.padX + box.x
@@ -3086,14 +3491,18 @@ function drawInlineRoleIcon(
 }
 
 /**
- * Draw the pure-vector Gothic swallowtail death shroud inline before a dead player's
- * role icon, matching `ShroudBadge.tsx` (`viewBox="0 0 36 52"`).
+ * Draw the pure-vector Gothic swallowtail death shroud inline before a player's
+ * role icon, supporting 3 death states:
+ * - `'dead'`: solid charcoal shroud (true dead)
+ * - `'fake-dead'`: hollow dashed amber-slate shroud (alive in grimoire, dead in square)
+ * - `'living-corpse'`: inverted burgundy-plum shroud with cross filigree (dead in grimoire, alive in square)
  */
 function drawInlineShroud(
   ctx: CanvasRenderingContext2D,
   x: number,
   midY: number,
   iconSize: number,
+  variant: ExportDeathState = 'dead',
 ) {
   const shroudW = Math.round(iconSize * 0.6)
   const shroudH = Math.round(iconSize * 0.85)
@@ -3103,6 +3512,81 @@ function drawInlineShroud(
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
 
+  if (variant === 'fake-dead') {
+    ctx.setLineDash([4.2, 2.8])
+    ctx.beginPath()
+    ctx.moveTo(3, 1.5)
+    ctx.lineTo(33, 1.5)
+    ctx.lineTo(34, 11)
+    ctx.lineTo(2, 11)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(139, 94, 26, 0.14)'
+    ctx.fill()
+    ctx.strokeStyle = '#7c5a2a'
+    ctx.lineWidth = 2.2
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.moveTo(2.5, 11)
+    ctx.lineTo(33.5, 11)
+    ctx.lineTo(33.5, 49.5)
+    ctx.lineTo(18, 37.8)
+    ctx.lineTo(2.5, 49.5)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(246, 241, 229, 0.45)'
+    ctx.fill()
+    ctx.strokeStyle = '#7c5a2a'
+    ctx.lineWidth = 2.4
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.arc(18, 24.5, 5, 0, Math.PI * 2)
+    ctx.strokeStyle = '#8B5E1A'
+    ctx.lineWidth = 2
+    ctx.stroke()
+    ctx.restore()
+    return
+  }
+
+  if (variant === 'living-corpse') {
+    ctx.beginPath()
+    ctx.moveTo(3, 1.5)
+    ctx.lineTo(33, 1.5)
+    ctx.lineTo(34, 11)
+    ctx.lineTo(2, 11)
+    ctx.closePath()
+    ctx.fillStyle = '#6b2147'
+    ctx.fill()
+    ctx.strokeStyle = '#4a102b'
+    ctx.lineWidth = 1.6
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.moveTo(2.5, 11)
+    ctx.lineTo(33.5, 11)
+    ctx.lineTo(33.5, 49.5)
+    ctx.lineTo(18, 37.8)
+    ctx.lineTo(2.5, 49.5)
+    ctx.closePath()
+    ctx.fillStyle = '#4c1d3d'
+    ctx.fill()
+    ctx.strokeStyle = '#8e2236'
+    ctx.lineWidth = 1.8
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.moveTo(11, 20.5)
+    ctx.lineTo(25, 31.5)
+    ctx.moveTo(25, 20.5)
+    ctx.lineTo(11, 31.5)
+    ctx.strokeStyle = 'rgba(243, 212, 227, 0.9)'
+    ctx.lineWidth = 2.4
+    ctx.stroke()
+    ctx.restore()
+    return
+  }
+
+  // Default: true dead solid shroud
   // Top folded header band
   ctx.beginPath()
   ctx.moveTo(3, 1.5)

@@ -3,8 +3,12 @@ import {
   type ManualPlayerStatusOverrides,
   type ManualStatusOverrideEntry,
   type Match,
+  type RoleDef,
+  type StatusSourceAttribution,
 } from '@/domain'
+import { cleanRoleId } from '@/adapters/script/normalize'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
+import { lookupCuratedRoleSpec } from './curatedRoleSuggestions'
 import {
   parseLogText,
   stripTextColorMarkup,
@@ -16,8 +20,10 @@ import {
   isPreacherLoseOwnAbilityClause,
   LOSE_OWN_ABILITY_TEST_RE,
   RESTORE_OWN_ABILITY_TEST_RE,
+  type EffectivePlayer,
   type PlayerTimeline,
 } from './playerTimeline'
+import { localizeRoleName } from './roleLocalization'
 import {
   BUILTIN_STATUS_COLORS,
   buildCustomStatusColorMap,
@@ -50,10 +56,24 @@ export function getBuiltinConditionLabel(
 }
 
 export const DEAD_STATUS_KEY = 'dead'
+export const FAKE_DEAD_STATUS_KEY = 'fake-dead'
+export const LIVING_CORPSE_STATUS_KEY = 'living-corpse'
 export const CUSTOM_STATUS_PREFIX = 'custom:'
 export const ONCE_USED_STATUS_PREFIX = 'once-used:'
 export const NO_ABILITY_STATUS_LABEL = '失能'
 export const NO_ABILITY_STATUS_KEY = `${CUSTOM_STATUS_PREFIX}${NO_ABILITY_STATUS_LABEL}`
+
+const DEATH_STATE_KEYS = [
+  DEAD_STATUS_KEY,
+  FAKE_DEAD_STATUS_KEY,
+  LIVING_CORPSE_STATUS_KEY,
+] as const
+
+export type PlayerDeathState =
+  | 'alive'
+  | 'dead'
+  | 'fake-dead'
+  | 'living-corpse'
 
 export function localizeCustomStatusLabel(
   label: string,
@@ -89,10 +109,66 @@ export function isOnceUsedStatusKey(key: string): boolean {
 
 export interface PlayerLiveStatus {
   dead: boolean
+  /** True when alive in the real grimoire but shown dead in Town Square (mutually exclusive with `dead` and `livingCorpse`). */
+  fakeDead?: boolean
+  /** True when dead in the real grimoire but shown alive in Town Square (mutually exclusive with `dead` and `fakeDead`). */
+  livingCorpse?: boolean
   conditions: BuiltinConditionId[]
   customStatuses: string[]
   /** True when at least one active or suppressed status comes from a manual override. */
   hasManualOverride: boolean
+  /** Optional source attribution list keyed by status key (`poisoned`, `drunk`, `mad`, `custom:...`). */
+  statusSources?: Record<string, StatusSourceAttribution[]>
+}
+
+/** True when the player is dead in the real grimoire (`dead` or `livingCorpse`). */
+export function isRealGrimoireDead(status?: PlayerLiveStatus): boolean {
+  return Boolean(status?.dead || status?.livingCorpse)
+}
+
+/** True when the player appears dead in Town Square (`dead` or `fakeDead`). */
+export function isTownSquareDead(status?: PlayerLiveStatus): boolean {
+  return Boolean(status?.dead || status?.fakeDead)
+}
+
+/** Resolve mutually exclusive death state (`alive` / `dead` / `fake-dead` / `living-corpse`). */
+export function resolvePlayerDeathState(
+  status?: PlayerLiveStatus,
+): PlayerDeathState {
+  if (status?.dead) return 'dead'
+  if (status?.fakeDead) return 'fake-dead'
+  if (status?.livingCorpse) return 'living-corpse'
+  return 'alive'
+}
+
+export interface ManualStatusSourceInput {
+  sourcePlayerId?: string
+  sourceRoleId?: string
+  sourceRoleName?: string
+}
+
+export type LinkedStatusWarningReason =
+  | 'source-dead'
+  | 'source-role-changed'
+  | 'source-interfered'
+
+export interface LinkedStatusWarning {
+  id: string
+  targetPlayerId: string
+  targetPlayerName: string
+  statusKey: string
+  statusLabel: string
+  sourcePlayerId: string
+  sourcePlayerName: string
+  sourceRoleId?: string
+  sourceRoleName?: string
+  currentSourceRoleId?: string
+  currentSourceRoleName?: string
+  sourceInterferenceLabels?: string[]
+  reason: LinkedStatusWarningReason
+  message: string
+  sourceEventId?: string
+  sourceKind: 'log' | 'manual'
 }
 
 export interface PlayerStatusSyncResult {
@@ -189,6 +265,20 @@ const IMPERSONAL_KILL_BEFORE_RE =
 const IMPERSONAL_REVIVE_BEFORE_RE =
   /(?:^|[，,。；;：:\s])(?:说书人(?:宣布)?|今日|白天|当晚|夜晚|最终)?复活了\s*$/
 const STATUS_NEGATION_RE = /(?:未|没有|不会|不再|解除)/
+const FAKE_DEAD_CLEAR_RE =
+  /^(?:解除假死|不再假死|退出假死(?:状态)?|(?:is\s+)?no\s+longer\s+fake[\s-]?dead|cleared\s+fake[\s-]?death)/i
+const FAKE_DEAD_ACTIVE_RE =
+  /^(?:(?:首次|再次|又)?(?:假死了?|进入(?:了)?假死(?:状态)?|处于假死(?:状态)?|(?:被)?标记为假死)(?:$|[\s，,。：:(（])|首次死亡\s*[，,]\s*实际仍存活|(?:(?:first\s+)?fake[\s-]?died|faked\s+death|entered\s+fake[\s-]?death|is\s+fake[\s-]?dead|(?:was\s+)?marked\s+(?:as\s+)?fake[\s-]?dead|died\s+for\s+the\s+first\s+time,\s*but\s+remains\s+alive\s+while\s+registering\s+as\s+dead)(?:$|[\s.,;:(!?]))/i
+const LIVING_CORPSE_CLEAR_RE =
+  /^(?:解除活尸(?:状态)?|不再(?:是|处于)活尸(?:状态)?|退出活尸(?:状态)?|(?:is\s+)?no\s+longer\s+(?:a\s+)?living[\s-]?corpse|cleared\s+living[\s-]?corpse)/i
+const LIVING_CORPSE_ACTIVE_RE =
+  /^(?:(?:首次|再次|又)?(?:进入(?:了)?活尸(?:状态)?|处于活尸(?:状态)?|(?:被)?标记为活尸|(?:成为|转为|变为)(?:了)?活尸|活尸状态)(?:$|[\s，,。：:(（])|(?:entered\s+(?:a\s+)?living[\s-]?corpse(?:\s+state)?|became\s+(?:a\s+)?living[\s-]?corpse|is\s+(?:a\s+)?living[\s-]?corpse|(?:was\s+)?marked\s+(?:as\s+)?(?:a\s+)?living[\s-]?corpse|living[\s-]?corpse(?:\s+state)?)(?:$|[\s.,;:(!?]))/i
+const CAUSATIVE_PRIOR_CLAUSE_RE =
+  /(?:使|令|让|导致|造成|选择|选了|指定|指向|对|向|发动|使用|触发|保护|投毒|下毒|灌醉|致疯|拜访|反刍|chose|selected|picked|made|caused|targeted|protected|used|poisoned|drunk)/i
+const LEADING_CAUSE_BEFORE_PLAYER_RE =
+  /(?:^|[，,。；;：:\s])(?:因为|由于|因|受|due\s+to|because\s+of|from)\s*$/i
+const LEADING_CAUSE_AFTER_PLAYER_RE =
+  /^(?:的)?(?:能力|技能|效果|影响|'s\s+(?:ability|power|effect)|’s\s+(?:ability|power|effect))/i
 
 function collectForwardPlayerGroup(
   segments: ReturnType<typeof parseLogText>,
@@ -272,12 +362,20 @@ export function readManualPlayerStatusOverrides(
     const cleanMap: Record<string, ManualStatusOverrideEntry> = {}
     for (const [key, entry] of Object.entries(rawMap)) {
       if (!isValidOverrideEntry(entry)) continue
-      cleanMap[key] = entry.overridesLogEventId
-        ? {
-            active: entry.active,
-            overridesLogEventId: entry.overridesLogEventId,
-          }
-        : { active: entry.active }
+      const cleaned: ManualStatusOverrideEntry = { active: entry.active }
+      if (entry.overridesLogEventId) {
+        cleaned.overridesLogEventId = entry.overridesLogEventId
+      }
+      if (typeof entry.sourcePlayerId === 'string' && entry.sourcePlayerId.trim()) {
+        cleaned.sourcePlayerId = entry.sourcePlayerId.trim()
+      }
+      if (typeof entry.sourceRoleId === 'string' && entry.sourceRoleId.trim()) {
+        cleaned.sourceRoleId = entry.sourceRoleId.trim()
+      }
+      if (typeof entry.sourceRoleName === 'string' && entry.sourceRoleName.trim()) {
+        cleaned.sourceRoleName = entry.sourceRoleName.trim()
+      }
+      cleanMap[key] = cleaned
     }
     if (Object.keys(cleanMap).length > 0) {
       out[playerId] = cleanMap
@@ -307,6 +405,86 @@ function leadingClause(text: string): string {
   return sentence.split(/[，,；;]/)[0] ?? sentence
 }
 
+function isTrackedAttributionStatusKey(key: string): boolean {
+  return (
+    key === 'poisoned' ||
+    key === 'drunk' ||
+    key === 'mad' ||
+    key.startsWith(CUSTOM_STATUS_PREFIX)
+  )
+}
+
+function buildLogSourceAttribution(
+  eventId: string,
+  sourcePlayerId: string | undefined,
+  eventPlayers: readonly EffectivePlayer[],
+  rolesById: ReadonlyMap<string, RoleDef>,
+  fallbackRole?: { roleId?: string; roleName?: string },
+): StatusSourceAttribution {
+  const attr: StatusSourceAttribution = {
+    sourceEventId: eventId,
+    sourceKind: 'log',
+  }
+  if (sourcePlayerId) {
+    attr.sourcePlayerId = sourcePlayerId
+    const sp = eventPlayers.find((p) => p.id === sourcePlayerId)
+    const trueRoleId = sp?.cognitiveOverrideRoleId ?? sp?.roleId
+    if (trueRoleId) {
+      attr.sourceRoleId = trueRoleId
+      const roleDef = rolesById.get(trueRoleId)
+      if (roleDef?.name) attr.sourceRoleName = roleDef.name
+    }
+  } else if (fallbackRole?.roleId || fallbackRole?.roleName) {
+    if (fallbackRole.roleId) attr.sourceRoleId = fallbackRole.roleId
+    if (fallbackRole.roleName) attr.sourceRoleName = fallbackRole.roleName
+  }
+  return attr
+}
+
+function upsertAttributionList(
+  list: StatusSourceAttribution[],
+  next: StatusSourceAttribution,
+): StatusSourceAttribution[] {
+  const byEventIdx =
+    next.sourceEventId !== undefined
+      ? list.findIndex((item) => item.sourceEventId === next.sourceEventId)
+      : -1
+  if (byEventIdx >= 0) {
+    const prev = list[byEventIdx]!
+    const merged: StatusSourceAttribution = {
+      sourceKind: next.sourceKind,
+      ...(next.sourceEventId ? { sourceEventId: next.sourceEventId } : {}),
+      ...(next.sourcePlayerId ?? prev.sourcePlayerId
+        ? { sourcePlayerId: next.sourcePlayerId ?? prev.sourcePlayerId }
+        : {}),
+      ...(next.sourceRoleId ?? prev.sourceRoleId
+        ? { sourceRoleId: next.sourceRoleId ?? prev.sourceRoleId }
+        : {}),
+      ...(next.sourceRoleName ?? prev.sourceRoleName
+        ? { sourceRoleName: next.sourceRoleName ?? prev.sourceRoleName }
+        : {}),
+    }
+    const copy = list.slice()
+    copy[byEventIdx] = merged
+    return copy
+  }
+
+  if (next.sourcePlayerId) {
+    const byPlayerIdx = list.findIndex(
+      (item) =>
+        item.sourceKind === next.sourceKind &&
+        item.sourcePlayerId === next.sourcePlayerId,
+    )
+    if (byPlayerIdx >= 0) {
+      const copy = list.slice()
+      copy[byPlayerIdx] = next
+      return copy
+    }
+  }
+
+  return [...list, next]
+}
+
 function recordLogStatus(
   activeByPlayer: Map<string, Map<string, boolean>>,
   lastEventByPlayer: Map<string, Map<string, string | undefined>>,
@@ -314,6 +492,8 @@ function recordLogStatus(
   statusKey: string,
   active: boolean,
   eventId: string,
+  sourcesByPlayer?: Map<string, Map<string, StatusSourceAttribution[]>>,
+  attribution?: StatusSourceAttribution,
 ): void {
   let activeMap = activeByPlayer.get(playerId)
   if (!activeMap) {
@@ -328,21 +508,145 @@ function recordLogStatus(
     lastEventByPlayer.set(playerId, eventMap)
   }
   eventMap.set(statusKey, eventId)
+
+  if (sourcesByPlayer && isTrackedAttributionStatusKey(statusKey)) {
+    let sourceMap = sourcesByPlayer.get(playerId)
+    if (!sourceMap) {
+      sourceMap = new Map()
+      sourcesByPlayer.set(playerId, sourceMap)
+    }
+    if (!active) {
+      sourceMap.delete(statusKey)
+    } else if (attribution) {
+      const existing = sourceMap.get(statusKey) ?? []
+      sourceMap.set(statusKey, upsertAttributionList(existing, attribution))
+    }
+  }
+}
+
+function recordLogDeathState(
+  activeByPlayer: Map<string, Map<string, boolean>>,
+  lastEventByPlayer: Map<string, Map<string, string | undefined>>,
+  playerId: string,
+  nextState: PlayerDeathState,
+  eventId: string,
+): void {
+  recordLogStatus(
+    activeByPlayer,
+    lastEventByPlayer,
+    playerId,
+    DEAD_STATUS_KEY,
+    nextState === 'dead',
+    eventId,
+  )
+  recordLogStatus(
+    activeByPlayer,
+    lastEventByPlayer,
+    playerId,
+    FAKE_DEAD_STATUS_KEY,
+    nextState === 'fake-dead',
+    eventId,
+  )
+  recordLogStatus(
+    activeByPlayer,
+    lastEventByPlayer,
+    playerId,
+    LIVING_CORPSE_STATUS_KEY,
+    nextState === 'living-corpse',
+    eventId,
+  )
+}
+
+function findLeadingCauseSource(
+  segments: ReturnType<typeof parseLogText>,
+  beforeSegIdx: number,
+): { sourcePlayerId?: string; sourceRoleId?: string; sourceRoleName?: string } | undefined {
+  for (let i = Math.min(beforeSegIdx - 1, segments.length - 2); i >= 1; i -= 1) {
+    const prev = segments[i - 1]
+    const curr = segments[i]
+    const next = segments[i + 1]
+    if (prev?.kind !== 'text' || !LEADING_CAUSE_BEFORE_PLAYER_RE.test(prev.value)) {
+      continue
+    }
+    if (next?.kind !== 'text' || !LEADING_CAUSE_AFTER_PLAYER_RE.test(next.value.replace(/^\s+/, ''))) {
+      continue
+    }
+    if (curr?.kind === 'player') {
+      return { sourcePlayerId: curr.player.id }
+    }
+    if (curr?.kind === 'role') {
+      return { sourceRoleId: curr.role.id, sourceRoleName: curr.role.name }
+    }
+  }
+  return undefined
+}
+
+function resolveClauseSourceAttribution(params: {
+  event: Match['events'][number]
+  targetPlayerId: string
+  causePlayerId?: string
+  explicitSourcePlayerId?: string
+  priorCausativePlayerId?: string
+  leadingCause?: { sourcePlayerId?: string; sourceRoleId?: string; sourceRoleName?: string }
+  eventPlayers: readonly EffectivePlayer[]
+  rolesById: ReadonlyMap<string, RoleDef>
+}): StatusSourceAttribution {
+  const {
+    event,
+    targetPlayerId,
+    causePlayerId,
+    explicitSourcePlayerId,
+    priorCausativePlayerId,
+    leadingCause,
+    eventPlayers,
+    rolesById,
+  } = params
+  const externalActor = event.actorPlayerIds?.find(
+    (id) => Boolean(id) && id !== targetPlayerId,
+  )
+  const sourcePlayerId =
+    explicitSourcePlayerId ??
+    causePlayerId ??
+    externalActor ??
+    (priorCausativePlayerId && priorCausativePlayerId !== targetPlayerId
+      ? priorCausativePlayerId
+      : undefined) ??
+    (leadingCause?.sourcePlayerId && leadingCause.sourcePlayerId !== targetPlayerId
+      ? leadingCause.sourcePlayerId
+      : undefined)
+  return buildLogSourceAttribution(
+    event.id,
+    sourcePlayerId,
+    eventPlayers,
+    rolesById,
+    sourcePlayerId || !leadingCause
+      ? undefined
+      : {
+          roleId: leadingCause.sourceRoleId,
+          roleName: leadingCause.sourceRoleName,
+        },
+  )
 }
 
 function buildPlayerStatusSnapshot(
   match: Match,
   logActiveByKey: Map<string, Map<string, boolean>>,
   logLastEventByKey: Map<string, Map<string, string | undefined>>,
+  logSourcesByKey: Map<string, Map<string, StatusSourceAttribution[]>>,
   overrides: ManualPlayerStatusOverrides,
+  playersForLookup: readonly EffectivePlayer[],
+  rolesById: ReadonlyMap<string, RoleDef>,
 ): Map<string, PlayerLiveStatus> {
   const snapshot = new Map<string, PlayerLiveStatus>()
+  const playerLookupById = new Map(playersForLookup.map((p) => [p.id, p]))
 
   for (const player of match.players) {
     const pid = player.id
     const activeMap = logActiveByKey.get(pid) ?? new Map<string, boolean>()
     const lastEventMap =
       logLastEventByKey.get(pid) ?? new Map<string, string | undefined>()
+    const sourceMap =
+      logSourcesByKey.get(pid) ?? new Map<string, StatusSourceAttribution[]>()
     const manualMap = overrides[pid] ?? {}
 
     const allKeys = new Set<string>([
@@ -351,18 +655,25 @@ function buildPlayerStatusSnapshot(
     ])
 
     let dead = false
+    let fakeDead = false
+    let livingCorpse = false
     const conditions: BuiltinConditionId[] = []
     const customStatuses: string[] = []
     let hasManualOverride = false
+    const statusSources: Record<string, StatusSourceAttribution[]> = {}
 
     const orderedKeys: string[] = [
       DEAD_STATUS_KEY,
+      FAKE_DEAD_STATUS_KEY,
+      LIVING_CORPSE_STATUS_KEY,
       'poisoned',
       'drunk',
       'mad',
       ...[...allKeys].filter(
         (k) =>
           k !== DEAD_STATUS_KEY &&
+          k !== FAKE_DEAD_STATUS_KEY &&
+          k !== LIVING_CORPSE_STATUS_KEY &&
           k !== 'poisoned' &&
           k !== 'drunk' &&
           k !== 'mad',
@@ -382,30 +693,87 @@ function buildPlayerStatusSnapshot(
       const manual = manualMap[key]
 
       let effective = logActive
+      let usedManualActivation = false
       if (manual && manual.overridesLogEventId === logEventId) {
         effective = manual.active
         if (manual.active !== logActive) {
           hasManualOverride = true
+        }
+        if (
+          manual.active &&
+          (!logActive ||
+            Boolean(
+              manual.sourcePlayerId ||
+                manual.sourceRoleId ||
+                manual.sourceRoleName,
+            ))
+        ) {
+          usedManualActivation = true
         }
       }
 
       if (!effective) continue
       if (key === DEAD_STATUS_KEY) {
         dead = true
+      } else if (key === FAKE_DEAD_STATUS_KEY) {
+        fakeDead = true
+      } else if (key === LIVING_CORPSE_STATUS_KEY) {
+        livingCorpse = true
       } else if (key === 'poisoned' || key === 'drunk' || key === 'mad') {
         conditions.push(key)
       } else {
         const customLabel = parseCustomStatusKey(key)
         if (customLabel) customStatuses.push(customLabel)
       }
+
+      if (isTrackedAttributionStatusKey(key)) {
+        if (usedManualActivation && manual) {
+          const manualAttr: StatusSourceAttribution = { sourceKind: 'manual' }
+          if (manual.sourcePlayerId) {
+            manualAttr.sourcePlayerId = manual.sourcePlayerId
+            const sp = playerLookupById.get(manual.sourcePlayerId)
+            const resolvedRoleId =
+              manual.sourceRoleId ?? sp?.cognitiveOverrideRoleId ?? sp?.roleId
+            if (resolvedRoleId) manualAttr.sourceRoleId = resolvedRoleId
+            const resolvedRoleName =
+              manual.sourceRoleName ??
+              (resolvedRoleId ? rolesById.get(resolvedRoleId)?.name : undefined)
+            if (resolvedRoleName) manualAttr.sourceRoleName = resolvedRoleName
+          } else {
+            if (manual.sourceRoleId) manualAttr.sourceRoleId = manual.sourceRoleId
+            if (manual.sourceRoleName) {
+              manualAttr.sourceRoleName = manual.sourceRoleName
+            }
+          }
+          statusSources[key] = [manualAttr]
+        } else {
+          const fromLog = sourceMap.get(key)
+          if (fromLog && fromLog.length > 0) {
+            statusSources[key] = fromLog.map((item) => ({ ...item }))
+          }
+        }
+      }
     }
 
-    snapshot.set(pid, {
+    // Guarantee mutual exclusivity among the three death states (priority: dead > fakeDead > livingCorpse).
+    if (dead) {
+      fakeDead = false
+      livingCorpse = false
+    } else if (fakeDead) {
+      livingCorpse = false
+    }
+
+    const live: PlayerLiveStatus = {
       dead,
+      ...(fakeDead ? { fakeDead: true } : {}),
+      ...(livingCorpse ? { livingCorpse: true } : {}),
       conditions,
       customStatuses,
       hasManualOverride,
-    })
+      ...(Object.keys(statusSources).length > 0 ? { statusSources } : {}),
+    }
+
+    snapshot.set(pid, live)
   }
 
   return snapshot
@@ -421,12 +789,18 @@ export function deriveLivePlayerStatuses(
   precomputedTimeline?: PlayerTimeline,
 ): PlayerStatusSyncResult {
   const timeline = precomputedTimeline ?? derivePlayerTimeline(match)
+  const rolesById = new Map(match.script.roles.map((r) => [r.id, r]))
   const logActiveByKey = new Map<string, Map<string, boolean>>()
   const logLastEventByKey = new Map<string, Map<string, string | undefined>>()
+  const logSourcesByKey = new Map<
+    string,
+    Map<string, StatusSourceAttribution[]>
+  >()
 
   for (const p of match.players) {
     logActiveByKey.set(p.id, new Map())
     logLastEventByKey.set(p.id, new Map())
+    logSourcesByKey.set(p.id, new Map())
   }
 
   const overrides = readManualPlayerStatusOverrides(match)
@@ -435,13 +809,18 @@ export function deriveLivePlayerStatuses(
   const orderedCustomLabels: string[] = []
 
   for (const event of orderedEvents) {
+    const eventPlayers =
+      timeline.playersBeforeEvent.get(event.id) ?? timeline.initialPlayers
     statusBeforeEvent.set(
       event.id,
       buildPlayerStatusSnapshot(
         match,
         logActiveByKey,
         logLastEventByKey,
+        logSourcesByKey,
         overrides,
+        eventPlayers,
+        rolesById,
       ),
     )
 
@@ -452,12 +831,11 @@ export function deriveLivePlayerStatuses(
         const isAdd = patch.op === 'add' || patch.op === 'replace'
         if (patch.statusId === 'alive') {
           if (isAdd) {
-            recordLogStatus(
+            recordLogDeathState(
               logActiveByKey,
               logLastEventByKey,
               patch.playerId,
-              DEAD_STATUS_KEY,
-              false,
+              'alive',
               event.id,
             )
             sawLifeTextChange = true
@@ -465,14 +843,67 @@ export function deriveLivePlayerStatuses(
           continue
         }
         if (patch.statusId === DEAD_STATUS_KEY) {
-          recordLogStatus(
-            logActiveByKey,
-            logLastEventByKey,
-            patch.playerId,
-            DEAD_STATUS_KEY,
-            isAdd,
-            event.id,
-          )
+          if (isAdd) {
+            recordLogDeathState(
+              logActiveByKey,
+              logLastEventByKey,
+              patch.playerId,
+              'dead',
+              event.id,
+            )
+          } else {
+            recordLogDeathState(
+              logActiveByKey,
+              logLastEventByKey,
+              patch.playerId,
+              'alive',
+              event.id,
+            )
+          }
+          sawLifeTextChange = true
+          continue
+        }
+        if (patch.statusId === FAKE_DEAD_STATUS_KEY) {
+          if (isAdd) {
+            recordLogDeathState(
+              logActiveByKey,
+              logLastEventByKey,
+              patch.playerId,
+              'fake-dead',
+              event.id,
+            )
+          } else {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              patch.playerId,
+              FAKE_DEAD_STATUS_KEY,
+              false,
+              event.id,
+            )
+          }
+          sawLifeTextChange = true
+          continue
+        }
+        if (patch.statusId === LIVING_CORPSE_STATUS_KEY) {
+          if (isAdd) {
+            recordLogDeathState(
+              logActiveByKey,
+              logLastEventByKey,
+              patch.playerId,
+              'living-corpse',
+              event.id,
+            )
+          } else {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              patch.playerId,
+              LIVING_CORPSE_STATUS_KEY,
+              false,
+              event.id,
+            )
+          }
           sawLifeTextChange = true
           continue
         }
@@ -481,6 +912,17 @@ export function deriveLivePlayerStatuses(
           patch.statusId === 'drunk' ||
           patch.statusId === 'mad'
         ) {
+          const externalActor = event.actorPlayerIds?.find(
+            (id) => Boolean(id) && id !== patch.playerId,
+          )
+          const attr = isAdd
+            ? buildLogSourceAttribution(
+                event.id,
+                externalActor,
+                eventPlayers,
+                rolesById,
+              )
+            : undefined
           recordLogStatus(
             logActiveByKey,
             logLastEventByKey,
@@ -488,12 +930,25 @@ export function deriveLivePlayerStatuses(
             patch.statusId,
             isAdd,
             event.id,
+            logSourcesByKey,
+            attr,
           )
           continue
         }
         const customLabel = parseCustomStatusKey(patch.statusId)
         if (customLabel) {
           orderedCustomLabels.push(customLabel)
+          const externalActor = event.actorPlayerIds?.find(
+            (id) => Boolean(id) && id !== patch.playerId,
+          )
+          const attr = isAdd
+            ? buildLogSourceAttribution(
+                event.id,
+                externalActor,
+                eventPlayers,
+                rolesById,
+              )
+            : undefined
           recordLogStatus(
             logActiveByKey,
             logLastEventByKey,
@@ -501,6 +956,8 @@ export function deriveLivePlayerStatuses(
             customStatusKey(customLabel),
             isAdd,
             event.id,
+            logSourcesByKey,
+            attr,
           )
         }
       }
@@ -508,8 +965,6 @@ export function deriveLivePlayerStatuses(
 
     const plainText = event.text ? stripTextColorMarkup(event.text) : ''
     if (plainText && !isSummaryReportText(plainText)) {
-      const eventPlayers =
-        timeline.playersBeforeEvent.get(event.id) ?? timeline.initialPlayers
       const segments = parseLogText(plainText, {
         roles: match.script.roles,
         players: eventPlayers,
@@ -521,12 +976,18 @@ export function deriveLivePlayerStatuses(
         eventPlayers,
       )
       const handledTargetSegIndices = new Set<number>()
+      let priorCausativePlayerId: string | undefined
+
       for (const clause of clauses) {
         if (clause.isClaimedAction) continue
 
         const trimmed = clause.predicateText.replace(/^\s+/, '')
         if (!trimmed) continue
         const group = clause.playerIds
+        const leadingCause = findLeadingCauseSource(
+          segments,
+          clause.predicateSegIndex,
+        )
 
         // Active transitive verb: `@#p2杀死了@#p1`, `@#p2复活了@#p1`, `@#p2投毒了@#p1`
         const nextAfterPred = segments[clause.predicateSegIndex + 1]
@@ -542,12 +1003,11 @@ export function deriveLivePlayerStatuses(
             !DEATH_NEGATION_RE.test(trail)
           ) {
             for (const pid of targetIds) {
-              recordLogStatus(
+              recordLogDeathState(
                 logActiveByKey,
                 logLastEventByKey,
                 pid,
-                DEAD_STATUS_KEY,
-                true,
+                'dead',
                 event.id,
               )
             }
@@ -560,12 +1020,11 @@ export function deriveLivePlayerStatuses(
             ACTIVE_REVIVE_VERB_EN_RE.test(trimmed)
           ) {
             for (const pid of targetIds) {
-              recordLogStatus(
+              recordLogDeathState(
                 logActiveByKey,
                 logLastEventByKey,
                 pid,
-                DEAD_STATUS_KEY,
-                false,
+                'alive',
                 event.id,
               )
             }
@@ -578,7 +1037,15 @@ export function deriveLivePlayerStatuses(
               ACTIVE_POISON_VERB_EN_RE.test(trimmed)) &&
             !STATUS_NEGATION_RE.test(trimmed)
           ) {
+            const explicitCaster = group[0]
             for (const pid of targetIds) {
+              const attr = resolveClauseSourceAttribution({
+                event,
+                targetPlayerId: pid,
+                explicitSourcePlayerId: explicitCaster,
+                eventPlayers,
+                rolesById,
+              })
               recordLogStatus(
                 logActiveByKey,
                 logLastEventByKey,
@@ -586,6 +1053,8 @@ export function deriveLivePlayerStatuses(
                 'poisoned',
                 true,
                 event.id,
+                logSourcesByKey,
+                attr,
               )
             }
             handledTargetSegIndices.add(clause.predicateSegIndex + 1)
@@ -605,12 +1074,11 @@ export function deriveLivePlayerStatuses(
             afterPlayer?.kind === 'player')
         ) {
           for (const pid of group) {
-            recordLogStatus(
+            recordLogDeathState(
               logActiveByKey,
               logLastEventByKey,
               pid,
-              DEAD_STATUS_KEY,
-              true,
+              'dead',
               event.id,
             )
           }
@@ -620,49 +1088,103 @@ export function deriveLivePlayerStatuses(
 
         const head = leadingClause(trimmed)
 
-        // Death vs execution immunity vs revival (including cause-unwrapped variants).
-        const executedNoDeath =
-          /^被处决\s*[，,]?\s*但/.test(trimmed) ||
-          /^(?:was\s+)?executed\b[^.!\n]*(?:but\s+did\s+not\s+die|did\s+not\s+die|survived)/i.test(
-            trimmed,
-          )
-        if (!executedNoDeath && !DEATH_NEGATION_RE.test(head)) {
-          if (
-            /^(?:再次|又)?(?:(?:夜晚|夜间|白天|当晚|当日)?死亡了|死于处决了?|死于[^\s，,。！？!?]*|被(?:处决|杀死|杀害|击杀|刀杀|刀了|斩杀|带走|毒死|炸死)了?|自杀了?|(?:夜晚|夜间|白天|当晚|当日)?死亡(?:$|[\s：:(（]))/.test(
-              head,
-            ) ||
-            /^(?:to\s+die\b|(?:again\s+)?(?:died|was\s+executed(?:\s+and\s+died)?|executed\s+and\s+died|(?:was\s+)?(?:killed|slayed|slain)(?:\s+by\b)?)(?:$|[\s.,;:(!?]))/i.test(
-              head,
+        // Fake-dead / Living-corpse dual states (checked before generic death patterns).
+        if (FAKE_DEAD_CLEAR_RE.test(head)) {
+          for (const pid of group) {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              FAKE_DEAD_STATUS_KEY,
+              false,
+              event.id,
             )
-          ) {
-            for (const pid of group) {
-              recordLogStatus(
-                logActiveByKey,
-                logLastEventByKey,
-                pid,
-                DEAD_STATUS_KEY,
-                true,
-                event.id,
-              )
-            }
-            sawLifeTextChange = true
-          } else if (
-            /^(?:再次|又)?被?复活/.test(head) ||
-            /^(?:to\s+be\s+(?:resurrected|revived)\b|(?:was\s+)?(?:resurrected|revived)(?:\s+again)?(?:$|[\s.,;:(!?]))/i.test(
-              head,
+          }
+          sawLifeTextChange = true
+        } else if (
+          !STATUS_NEGATION_RE.test(head) &&
+          (FAKE_DEAD_ACTIVE_RE.test(head) || FAKE_DEAD_ACTIVE_RE.test(trimmed))
+        ) {
+          for (const pid of group) {
+            recordLogDeathState(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              'fake-dead',
+              event.id,
             )
-          ) {
-            for (const pid of group) {
-              recordLogStatus(
-                logActiveByKey,
-                logLastEventByKey,
-                pid,
-                DEAD_STATUS_KEY,
-                false,
-                event.id,
+          }
+          sawLifeTextChange = true
+        } else if (LIVING_CORPSE_CLEAR_RE.test(head)) {
+          for (const pid of group) {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              LIVING_CORPSE_STATUS_KEY,
+              false,
+              event.id,
+            )
+          }
+          sawLifeTextChange = true
+        } else if (
+          !STATUS_NEGATION_RE.test(head) &&
+          (LIVING_CORPSE_ACTIVE_RE.test(head) ||
+            LIVING_CORPSE_ACTIVE_RE.test(trimmed))
+        ) {
+          for (const pid of group) {
+            recordLogDeathState(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              'living-corpse',
+              event.id,
+            )
+          }
+          sawLifeTextChange = true
+        } else {
+          // Death vs execution immunity vs revival (including cause-unwrapped variants).
+          const executedNoDeath =
+            /^被处决\s*[，,]?\s*但/.test(trimmed) ||
+            /^(?:was\s+)?executed\b[^.!\n]*(?:but\s+did\s+not\s+die|did\s+not\s+die|survived)/i.test(
+              trimmed,
+            )
+          if (!executedNoDeath && !DEATH_NEGATION_RE.test(head)) {
+            if (
+              /^(?:再次|又)?(?:(?:夜晚|夜间|白天|当晚|当日)?死亡了|死于处决了?|死于[^\s，,。！？!?]*|被(?:处决|杀死|杀害|击杀|刀杀|刀了|斩杀|带走|毒死|炸死)了?|自杀了?|(?:夜晚|夜间|白天|当晚|当日)?死亡(?:$|[\s：:(（]))/.test(
+                head,
+              ) ||
+              /^(?:to\s+die\b|(?:again\s+)?(?:died|was\s+executed(?:\s+and\s+died)?|executed\s+and\s+died|(?:was\s+)?(?:killed|slayed|slain)(?:\s+by\b)?)(?:$|[\s.,;:(!?]))/i.test(
+                head,
               )
+            ) {
+              for (const pid of group) {
+                recordLogDeathState(
+                  logActiveByKey,
+                  logLastEventByKey,
+                  pid,
+                  'dead',
+                  event.id,
+                )
+              }
+              sawLifeTextChange = true
+            } else if (
+              /^(?:再次|又)?被?复活/.test(head) ||
+              /^(?:to\s+be\s+(?:resurrected|revived)\b|(?:was\s+)?(?:resurrected|revived)(?:\s+again)?(?:$|[\s.,;:(!?]))/i.test(
+                head,
+              )
+            ) {
+              for (const pid of group) {
+                recordLogDeathState(
+                  logActiveByKey,
+                  logLastEventByKey,
+                  pid,
+                  'alive',
+                  event.id,
+                )
+              }
+              sawLifeTextChange = true
             }
-            sawLifeTextChange = true
           }
         }
 
@@ -683,6 +1205,7 @@ export function deriveLivePlayerStatuses(
               'poisoned',
               false,
               event.id,
+              logSourcesByKey,
             )
           }
         } else if (
@@ -694,6 +1217,15 @@ export function deriveLivePlayerStatuses(
           )
         ) {
           for (const pid of group) {
+            const attr = resolveClauseSourceAttribution({
+              event,
+              targetPlayerId: pid,
+              causePlayerId: clause.causePlayerId,
+              priorCausativePlayerId,
+              leadingCause,
+              eventPlayers,
+              rolesById,
+            })
             recordLogStatus(
               logActiveByKey,
               logLastEventByKey,
@@ -701,6 +1233,8 @@ export function deriveLivePlayerStatuses(
               'poisoned',
               true,
               event.id,
+              logSourcesByKey,
+              attr,
             )
           }
         }
@@ -723,6 +1257,7 @@ export function deriveLivePlayerStatuses(
               'drunk',
               false,
               event.id,
+              logSourcesByKey,
             )
           }
         } else if (
@@ -734,6 +1269,15 @@ export function deriveLivePlayerStatuses(
           )
         ) {
           for (const pid of group) {
+            const attr = resolveClauseSourceAttribution({
+              event,
+              targetPlayerId: pid,
+              causePlayerId: clause.causePlayerId,
+              priorCausativePlayerId,
+              leadingCause,
+              eventPlayers,
+              rolesById,
+            })
             recordLogStatus(
               logActiveByKey,
               logLastEventByKey,
@@ -741,6 +1285,8 @@ export function deriveLivePlayerStatuses(
               'drunk',
               true,
               event.id,
+              logSourcesByKey,
+              attr,
             )
           }
         }
@@ -762,6 +1308,7 @@ export function deriveLivePlayerStatuses(
               'mad',
               false,
               event.id,
+              logSourcesByKey,
             )
           }
         } else if (
@@ -773,6 +1320,15 @@ export function deriveLivePlayerStatuses(
           )
         ) {
           for (const pid of group) {
+            const attr = resolveClauseSourceAttribution({
+              event,
+              targetPlayerId: pid,
+              causePlayerId: clause.causePlayerId,
+              priorCausativePlayerId,
+              leadingCause,
+              eventPlayers,
+              rolesById,
+            })
             recordLogStatus(
               logActiveByKey,
               logLastEventByKey,
@@ -780,6 +1336,8 @@ export function deriveLivePlayerStatuses(
               'mad',
               true,
               event.id,
+              logSourcesByKey,
+              attr,
             )
           }
         }
@@ -792,6 +1350,15 @@ export function deriveLivePlayerStatuses(
           orderedCustomLabels.push(gainedLabel)
           const key = customStatusKey(gainedLabel)
           for (const pid of group) {
+            const attr = resolveClauseSourceAttribution({
+              event,
+              targetPlayerId: pid,
+              causePlayerId: clause.causePlayerId,
+              priorCausativePlayerId,
+              leadingCause,
+              eventPlayers,
+              rolesById,
+            })
             recordLogStatus(
               logActiveByKey,
               logLastEventByKey,
@@ -799,6 +1366,8 @@ export function deriveLivePlayerStatuses(
               key,
               true,
               event.id,
+              logSourcesByKey,
+              attr,
             )
           }
         } else {
@@ -816,6 +1385,7 @@ export function deriveLivePlayerStatuses(
                 key,
                 false,
                 event.id,
+                logSourcesByKey,
               )
             }
           }
@@ -827,6 +1397,15 @@ export function deriveLivePlayerStatuses(
           isPreacherLoseOwnAbilityClause(trimmed, clause.nextSegIndex, segments)
         ) {
           for (const pid of group) {
+            const attr = resolveClauseSourceAttribution({
+              event,
+              targetPlayerId: pid,
+              causePlayerId: clause.causePlayerId,
+              priorCausativePlayerId,
+              leadingCause,
+              eventPlayers,
+              rolesById,
+            })
             recordLogStatus(
               logActiveByKey,
               logLastEventByKey,
@@ -834,6 +1413,8 @@ export function deriveLivePlayerStatuses(
               NO_ABILITY_STATUS_KEY,
               true,
               event.id,
+              logSourcesByKey,
+              attr,
             )
           }
         } else if (RESTORE_OWN_ABILITY_TEST_RE.test(trimmed)) {
@@ -845,8 +1426,13 @@ export function deriveLivePlayerStatuses(
               NO_ABILITY_STATUS_KEY,
               false,
               event.id,
+              logSourcesByKey,
             )
           }
+        }
+
+        if (CAUSATIVE_PRIOR_CLAUSE_RE.test(trimmed) && group.length === 1) {
+          priorCausativePlayerId = group[0]
         }
       }
 
@@ -868,24 +1454,22 @@ export function deriveLivePlayerStatuses(
         const trail = trailingClauseAfterTarget(segments, endIdx)
         if (IMPERSONAL_KILL_BEFORE_RE.test(beforeVal) && !DEATH_NEGATION_RE.test(trail)) {
           for (const pid of targetIds) {
-            recordLogStatus(
+            recordLogDeathState(
               logActiveByKey,
               logLastEventByKey,
               pid,
-              DEAD_STATUS_KEY,
-              true,
+              'dead',
               event.id,
             )
           }
           sawLifeTextChange = true
         } else if (IMPERSONAL_REVIVE_BEFORE_RE.test(beforeVal)) {
           for (const pid of targetIds) {
-            recordLogStatus(
+            recordLogDeathState(
               logActiveByKey,
               logLastEventByKey,
               pid,
-              DEAD_STATUS_KEY,
-              false,
+              'alive',
               event.id,
             )
           }
@@ -908,6 +1492,7 @@ export function deriveLivePlayerStatuses(
             NO_ABILITY_STATUS_KEY,
             false,
             event.id,
+            logSourcesByKey,
           )
         }
       }
@@ -920,12 +1505,11 @@ export function deriveLivePlayerStatuses(
         event.typeId === 'execution')
     ) {
       for (const pid of event.targetPlayerIds ?? event.actorPlayerIds ?? []) {
-        recordLogStatus(
+        recordLogDeathState(
           logActiveByKey,
           logLastEventByKey,
           pid,
-          DEAD_STATUS_KEY,
-          true,
+          'dead',
           event.id,
         )
       }
@@ -936,7 +1520,10 @@ export function deriveLivePlayerStatuses(
     match,
     logActiveByKey,
     logLastEventByKey,
+    logSourcesByKey,
     overrides,
+    timeline.latestPlayers,
+    rolesById,
   )
 
   // Collect every custom status label seen in chronological event order
@@ -972,16 +1559,34 @@ function setManualEntry(
   nextActive: boolean,
   logActive: boolean,
   logLastEventId: string | undefined,
+  source?: ManualStatusSourceInput,
 ): ManualPlayerStatusOverrides {
   const nextAll: ManualPlayerStatusOverrides = { ...overrides }
   const nextPlayer = { ...(nextAll[playerId] ?? {}) }
+  const hasExplicitSource = Boolean(
+    nextActive &&
+      (source?.sourcePlayerId?.trim() ||
+        source?.sourceRoleId?.trim() ||
+        source?.sourceRoleName?.trim()),
+  )
 
-  if (nextActive === logActive) {
+  if (nextActive === logActive && !hasExplicitSource) {
     delete nextPlayer[statusKey]
   } else {
-    nextPlayer[statusKey] = logLastEventId
-      ? { active: nextActive, overridesLogEventId: logLastEventId }
-      : { active: nextActive }
+    const entry: ManualStatusOverrideEntry = { active: nextActive }
+    if (logLastEventId) entry.overridesLogEventId = logLastEventId
+    if (nextActive && source) {
+      if (source.sourcePlayerId?.trim()) {
+        entry.sourcePlayerId = source.sourcePlayerId.trim()
+      }
+      if (source.sourceRoleId?.trim()) {
+        entry.sourceRoleId = source.sourceRoleId.trim()
+      }
+      if (source.sourceRoleName?.trim()) {
+        entry.sourceRoleName = source.sourceRoleName.trim()
+      }
+    }
+    nextPlayer[statusKey] = entry
   }
 
   if (Object.keys(nextPlayer).length === 0) {
@@ -1000,6 +1605,8 @@ function currentEffectiveActive(
   const status = syncResult.byPlayerId.get(playerId)
   if (!status) return false
   if (statusKey === DEAD_STATUS_KEY) return status.dead
+  if (statusKey === FAKE_DEAD_STATUS_KEY) return Boolean(status.fakeDead)
+  if (statusKey === LIVING_CORPSE_STATUS_KEY) return Boolean(status.livingCorpse)
   if (statusKey === 'poisoned' || statusKey === 'drunk' || statusKey === 'mad') {
     return status.conditions.includes(statusKey)
   }
@@ -1007,19 +1614,67 @@ function currentEffectiveActive(
   return label ? status.customStatuses.includes(label) : false
 }
 
-/** Toggle a builtin status (`dead`, `poisoned`, `drunk`, `mad`) or `custom:<label>`. */
+function isDeathStateKey(key: string): boolean {
+  return (
+    key === DEAD_STATUS_KEY ||
+    key === FAKE_DEAD_STATUS_KEY ||
+    key === LIVING_CORPSE_STATUS_KEY
+  )
+}
+
+/** Set a player's manual death state (`alive` / `dead` / `fake-dead` / `living-corpse`), enforcing mutual exclusivity. */
+export function setPlayerDeathStateOverride(
+  match: Match,
+  syncResult: PlayerStatusSyncResult,
+  playerId: string,
+  nextState: PlayerDeathState,
+): ManualPlayerStatusOverrides {
+  let overrides = readManualPlayerStatusOverrides(match)
+  for (const key of DEATH_STATE_KEYS) {
+    const logActive = syncResult.logActiveByKey.get(playerId)?.get(key) ?? false
+    const logLastEventId = syncResult.logLastEventByKey
+      .get(playerId)
+      ?.get(key)
+    const targetActive =
+      (key === DEAD_STATUS_KEY && nextState === 'dead') ||
+      (key === FAKE_DEAD_STATUS_KEY && nextState === 'fake-dead') ||
+      (key === LIVING_CORPSE_STATUS_KEY && nextState === 'living-corpse')
+    overrides = setManualEntry(
+      overrides,
+      playerId,
+      key,
+      targetActive,
+      logActive,
+      logLastEventId,
+    )
+  }
+  return overrides
+}
+
+/** Toggle a builtin status (`dead`, `fake-dead`, `living-corpse`, `poisoned`, `drunk`, `mad`) or `custom:<label>`. */
 export function togglePlayerStatusOverride(
   match: Match,
   syncResult: PlayerStatusSyncResult,
   playerId: string,
   statusKey: string,
+  source?: ManualStatusSourceInput,
 ): ManualPlayerStatusOverrides {
+  const current = currentEffectiveActive(syncResult, playerId, statusKey)
+  if (isDeathStateKey(statusKey)) {
+    const nextState: PlayerDeathState = current
+      ? 'alive'
+      : statusKey === FAKE_DEAD_STATUS_KEY
+        ? 'fake-dead'
+        : statusKey === LIVING_CORPSE_STATUS_KEY
+          ? 'living-corpse'
+          : 'dead'
+    return setPlayerDeathStateOverride(match, syncResult, playerId, nextState)
+  }
   const overrides = readManualPlayerStatusOverrides(match)
   const logActive = syncResult.logActiveByKey.get(playerId)?.get(statusKey) ?? false
   const logLastEventId = syncResult.logLastEventByKey
     .get(playerId)
     ?.get(statusKey)
-  const current = currentEffectiveActive(syncResult, playerId, statusKey)
   return setManualEntry(
     overrides,
     playerId,
@@ -1027,6 +1682,7 @@ export function togglePlayerStatusOverride(
     !current,
     logActive,
     logLastEventId,
+    source,
   )
 }
 
@@ -1036,6 +1692,7 @@ export function addPlayerCustomStatusOverride(
   syncResult: PlayerStatusSyncResult,
   playerId: string,
   rawLabel: string,
+  source?: ManualStatusSourceInput,
 ): ManualPlayerStatusOverrides {
   const label = rawLabel.trim()
   const overrides = readManualPlayerStatusOverrides(match)
@@ -1050,6 +1707,7 @@ export function addPlayerCustomStatusOverride(
     true,
     logActive,
     logLastEventId,
+    source,
   )
 }
 
@@ -1144,4 +1802,261 @@ export function toggleGlobalFangGuJumpOverride(
     autoUsed,
     undefined,
   )
+}
+
+const INTRINSIC_EXEMPT_SOURCE_ROLES = new Set([
+  'drunk',
+  'lunatic',
+  'marionette',
+])
+
+const DEAD_EXEMPT_SOURCE_ROLES = new Set([
+  'sweetheart',
+  'vigormortis',
+  'puzzlemaster',
+  'plaguedoctor',
+  'xizi',
+  'xizigai',
+  'jiubao',
+  'heretic',
+])
+
+function normalizeOptionalRoleId(roleId: string | undefined): string {
+  return roleId ? cleanRoleId(roleId) : ''
+}
+
+function isSourceRoleDeadExempt(roleId: string | undefined): boolean {
+  const clean = normalizeOptionalRoleId(roleId)
+  if (!clean) return false
+  if (DEAD_EXEMPT_SOURCE_ROLES.has(clean)) return true
+  const curated = lookupCuratedRoleSpec(clean)
+  return Boolean(curated?.mechanics.worksWhileDead)
+}
+
+function resolveStatusDisplayLabel(
+  statusKey: string,
+  locale: AppLocale,
+): string {
+  if (
+    statusKey === 'poisoned' ||
+    statusKey === 'drunk' ||
+    statusKey === 'mad'
+  ) {
+    return getBuiltinConditionLabel(statusKey, locale)
+  }
+  const customLabel = parseCustomStatusKey(statusKey)
+  if (customLabel) {
+    return localizeCustomStatusLabel(customLabel, locale)
+  }
+  return statusKey
+}
+
+/**
+ * Compute gentle linked-status warnings when an active status's source player
+ * is truly dead in the grimoire, changed role since applying the status, or
+ * is currently interfered (poisoned / drunk / lost ability), with whitelisted
+ * exemptions for works-while-dead and intrinsic status roles.
+ */
+export function computeLinkedStatusWarnings(
+  match: Match,
+  timeline: PlayerTimeline,
+  statusSync: PlayerStatusSyncResult,
+  locale?: AppLocale,
+): LinkedStatusWarning[] {
+  const lng = locale ?? getCurrentLocale()
+  const isEn = lng === 'en'
+  const rolesById = new Map(match.script.roles.map((r) => [r.id, r]))
+  const latestById = new Map(timeline.latestPlayers.map((p) => [p.id, p]))
+  const fallbackById = new Map(match.players.map((p) => [p.id, p]))
+  const warnings: LinkedStatusWarning[] = []
+  const seenWarningIds = new Set<string>()
+
+  const getPlayer = (id: string) => latestById.get(id) ?? fallbackById.get(id)
+  const getRoleName = (roleId: string | undefined, fallback?: string): string | undefined => {
+    if (roleId) {
+      const roleDef = rolesById.get(roleId)
+      if (roleDef) return localizeRoleName(roleDef, lng)
+    }
+    return fallback ?? roleId
+  }
+
+  for (const player of match.players) {
+    const targetStatus = statusSync.byPlayerId.get(player.id)
+    if (!targetStatus?.statusSources) continue
+
+    const targetLatest = getPlayer(player.id)
+    const targetTrueRoleClean = normalizeOptionalRoleId(
+      targetLatest?.cognitiveOverrideRoleId ?? targetLatest?.roleId,
+    )
+    const targetName = targetLatest?.name ?? player.name
+
+    const activeStatusKeys: string[] = [
+      ...targetStatus.conditions,
+      ...targetStatus.customStatuses.map((label) => customStatusKey(label)),
+    ]
+
+    for (const statusKey of activeStatusKeys) {
+      if (!isTrackedAttributionStatusKey(statusKey)) continue
+      if (targetTrueRoleClean === 'drunk' && statusKey === 'drunk') continue
+      if (
+        targetTrueRoleClean === 'lunatic' &&
+        (statusKey === 'drunk' || statusKey === 'mad')
+      ) {
+        continue
+      }
+
+      const attributions = targetStatus.statusSources[statusKey]
+      if (!attributions || attributions.length === 0) continue
+
+      const statusLabel = resolveStatusDisplayLabel(statusKey, lng)
+
+      for (const attr of attributions) {
+        const sourcePlayerId = attr.sourcePlayerId
+        if (!sourcePlayerId) continue
+        const sourcePlayer = getPlayer(sourcePlayerId)
+        if (!sourcePlayer) continue
+
+        const cleanSourceRole = normalizeOptionalRoleId(attr.sourceRoleId)
+        if (cleanSourceRole && INTRINSIC_EXEMPT_SOURCE_ROLES.has(cleanSourceRole)) {
+          continue
+        }
+
+        const sourceStatus = statusSync.byPlayerId.get(sourcePlayerId)
+        const sourceName = sourcePlayer.name
+        const sourceRoleName = getRoleName(attr.sourceRoleId, attr.sourceRoleName)
+        const currentTrueRoleId =
+          sourcePlayer.cognitiveOverrideRoleId ?? sourcePlayer.roleId
+        const currentTrueRoleClean = normalizeOptionalRoleId(currentTrueRoleId)
+        const currentSourceRoleName = getRoleName(currentTrueRoleId)
+
+        let emittedDead = false
+
+        // 1. Source truly dead in the real grimoire (exempting dead-persistent roles)
+        if (
+          isRealGrimoireDead(sourceStatus) &&
+          !isSourceRoleDeadExempt(attr.sourceRoleId ?? currentTrueRoleId)
+        ) {
+          const id = `${player.id}::${statusKey}::${sourcePlayerId}::source-dead`
+          if (!seenWarningIds.has(id)) {
+            seenWarningIds.add(id)
+            emittedDead = true
+            const roleSuffix = sourceRoleName
+              ? isEn
+                ? ` (${sourceRoleName})`
+                : `（${sourceRoleName}）`
+              : ''
+            warnings.push({
+              id,
+              targetPlayerId: player.id,
+              targetPlayerName: targetName,
+              statusKey,
+              statusLabel,
+              sourcePlayerId,
+              sourcePlayerName: sourceName,
+              ...(attr.sourceRoleId ? { sourceRoleId: attr.sourceRoleId } : {}),
+              ...(sourceRoleName ? { sourceRoleName } : {}),
+              reason: 'source-dead',
+              message: isEn
+                ? `Source ${sourceName}${roleSuffix} is dead in the grimoire; check whether ${targetName}'s "${statusLabel}" still applies.`
+                : `来源 ${sourceName}${roleSuffix}已真实死亡，请确认 ${targetName} 的「${statusLabel}」是否仍生效。`,
+              ...(attr.sourceEventId ? { sourceEventId: attr.sourceEventId } : {}),
+              sourceKind: attr.sourceKind,
+            })
+          }
+        }
+
+        // 2. Source changed role since applying the status
+        if (
+          cleanSourceRole &&
+          currentTrueRoleClean &&
+          cleanSourceRole !== currentTrueRoleClean
+        ) {
+          const id = `${player.id}::${statusKey}::${sourcePlayerId}::source-role-changed`
+          if (!seenWarningIds.has(id)) {
+            seenWarningIds.add(id)
+            const prevRoleLabel = sourceRoleName ?? attr.sourceRoleId ?? ''
+            const nextRoleLabel = currentSourceRoleName ?? currentTrueRoleId ?? ''
+            warnings.push({
+              id,
+              targetPlayerId: player.id,
+              targetPlayerName: targetName,
+              statusKey,
+              statusLabel,
+              sourcePlayerId,
+              sourcePlayerName: sourceName,
+              ...(attr.sourceRoleId ? { sourceRoleId: attr.sourceRoleId } : {}),
+              ...(sourceRoleName ? { sourceRoleName } : {}),
+              ...(currentTrueRoleId ? { currentSourceRoleId: currentTrueRoleId } : {}),
+              ...(currentSourceRoleName ? { currentSourceRoleName } : {}),
+              reason: 'source-role-changed',
+              message: isEn
+                ? `Source ${sourceName} changed role from ${prevRoleLabel} to ${nextRoleLabel}; check whether ${targetName}'s "${statusLabel}" still applies.`
+                : `来源 ${sourceName} 已由「${prevRoleLabel}」变更为「${nextRoleLabel}」，请确认 ${targetName} 的「${statusLabel}」是否仍生效。`,
+              ...(attr.sourceEventId ? { sourceEventId: attr.sourceEventId } : {}),
+              sourceKind: attr.sourceKind,
+            })
+          }
+        }
+
+        // 3. Source currently interfered (poisoned / drunk / no-ability)
+        if (!emittedDead) {
+          const interferenceLabels: string[] = []
+          const isSelf = sourcePlayerId === player.id
+          if (
+            sourceStatus?.conditions.includes('poisoned') &&
+            !(isSelf && statusKey === 'poisoned')
+          ) {
+            interferenceLabels.push(getBuiltinConditionLabel('poisoned', lng))
+          }
+          if (
+            sourceStatus?.conditions.includes('drunk') &&
+            !(isSelf && statusKey === 'drunk')
+          ) {
+            interferenceLabels.push(getBuiltinConditionLabel('drunk', lng))
+          }
+          const hasNoAbility =
+            sourceStatus?.customStatuses.includes(NO_ABILITY_STATUS_LABEL) ||
+            Boolean((sourcePlayer as EffectivePlayer).lostOwnAbility)
+          if (hasNoAbility && !(isSelf && statusKey === NO_ABILITY_STATUS_KEY)) {
+            interferenceLabels.push(
+              localizeCustomStatusLabel(NO_ABILITY_STATUS_LABEL, lng),
+            )
+          }
+
+          if (interferenceLabels.length > 0) {
+            const id = `${player.id}::${statusKey}::${sourcePlayerId}::source-interfered`
+            if (!seenWarningIds.has(id)) {
+              seenWarningIds.add(id)
+              const roleSuffix = sourceRoleName
+                ? isEn
+                  ? ` (${sourceRoleName})`
+                  : `（${sourceRoleName}）`
+                : ''
+              const joined = interferenceLabels.join(isEn ? ' / ' : '、')
+              warnings.push({
+                id,
+                targetPlayerId: player.id,
+                targetPlayerName: targetName,
+                statusKey,
+                statusLabel,
+                sourcePlayerId,
+                sourcePlayerName: sourceName,
+                ...(attr.sourceRoleId ? { sourceRoleId: attr.sourceRoleId } : {}),
+                ...(sourceRoleName ? { sourceRoleName } : {}),
+                sourceInterferenceLabels: interferenceLabels,
+                reason: 'source-interfered',
+                message: isEn
+                  ? `Source ${sourceName}${roleSuffix} is currently ${joined}; check whether ${targetName}'s "${statusLabel}" is affected.`
+                  : `来源 ${sourceName}${roleSuffix}当前处于${joined}状态，请确认 ${targetName} 的「${statusLabel}」是否受影响。`,
+                ...(attr.sourceEventId ? { sourceEventId: attr.sourceEventId } : {}),
+                sourceKind: attr.sourceKind,
+              })
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return warnings
 }

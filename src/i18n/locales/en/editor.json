@@ -971,5 +971,51 @@
         }
       }
     }
+  },
+  "deathState": {
+    "alive": "Alive",
+    "fakeDead": "Fake Dead",
+    "livingCorpse": "Living Corpse",
+    "dead": "Dead",
+    "fakeDeadDesc": "Really alive · Appears dead",
+    "livingCorpseDesc": "Really dead · Appears alive",
+    "townSquareAliveSummary": "Town Square alive {{alive}}/{{total}} · Majority {{majority}}"
+  },
+  "statusSource": {
+    "sourcePrefix": "Source: ",
+    "kindLog": "Log",
+    "kindManual": "Manual",
+    "jumpToEvent": "Jump to Log",
+    "optionalSourceLabel": "Source Player (optional)",
+    "noSourceOption": "No source",
+    "seatStatusTitle": "Status Details",
+    "deathStateLabel": "Death State",
+    "activeStatusesLabel": "Active Statuses",
+    "customStatusLabel": "Custom Status"
+  },
+  "linkedWarnings": {
+    "title": "Linked Status Notice",
+    "dismiss": "Dismiss",
+    "dismissAll": "Dismiss All",
+    "jumpToEvent": "Jump to Log",
+    "clearStatus": "Clear Status",
+    "clearedNotice": "Cleared \"{{status}}\" from {{player}}"
+  },
+  "fabled": {
+    "title": "Fabled & Loric",
+    "addBtn": "+ Add Fabled",
+    "writeToSetupBtn": "Write to Setup (with abilities)",
+    "writtenToSetupStatus": "Fabled roles written to Setup",
+    "emptyHint": "No Fabled or Loric roles configured",
+    "pickerTitle": "Select Fabled / Loric Role",
+    "pickerSubtitle": "Includes script roles and official Fabled / Loric",
+    "searchPlaceholder": "Search Fabled / Loric…",
+    "groupScript": "In Current Script",
+    "groupOfficialFabled": "Official Fabled",
+    "groupOfficialLoric": "Official Loric",
+    "emptySearch": "No matching Fabled or Loric roles",
+    "removeAria": "Remove Fabled role {{role}}",
+    "badgeFabled": "Fabled",
+    "badgeLoric": "Loric"
   }
 }

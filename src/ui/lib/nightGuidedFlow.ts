@@ -14,6 +14,7 @@ import {
   CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
   isRoleAllCustomOncePerGame,
 } from '@/lib/customRoleQuickActions'
+import { lookupCuratedRoleSpec } from '@/lib/curatedRoleSuggestions'
 import { parseLogText, stripTextColorMarkup } from '@/lib/customTextCompose'
 import {
   CLAIM_PREFIX_TAG,
@@ -32,6 +33,7 @@ import {
   type TableNightOrderResult,
 } from '@/lib/nightOrder'
 import {
+  isRealGrimoireDead,
   readOnceAbilityOverride,
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
@@ -53,6 +55,7 @@ export interface NightGuidedActorItem {
   logged: boolean
   skipped: boolean
   dead: boolean
+  worksWhileDead?: boolean
   exhausted: boolean
   autoExhausted: boolean
   hasManualExhaustedOverride: boolean
@@ -241,6 +244,18 @@ function buildPhaseScopedPlayers(
   })
 }
 
+function doesNightSlotWorkWhileDead(role: RoleDef, roleId: string): boolean {
+  if (role.raw?.worksWhileDead === true) return true
+  const cleanId = cleanRoleId(roleId)
+  // Spy's night Grimoire view is alive-only (only passive misregistration works while dead).
+  if (cleanId === 'spy') return false
+  const curated = lookupCuratedRoleSpec(cleanId)
+  if (!curated?.mechanics.worksWhileDead) return false
+  return curated.mechanics.timing.some(
+    (t) => t === 'other-nights' || t === 'every-night',
+  )
+}
+
 function buildSlotsMapForKind(
   players: readonly EffectivePlayer[],
   tableOrder: TableNightOrderResult,
@@ -283,6 +298,7 @@ function buildSlotsMapForKind(
       const logged = !exhausted && loggedSlotKeys.has(slot.slotKey)
       const skipped =
         skippedSlotKeys.has(slot.slotKey) || skippedPlayerIds.has(player.id)
+      const worksWhileDead = doesNightSlotWorkWhileDead(slot.role, slot.roleId)
       return {
         slotKey: slot.slotKey,
         abilityKey: slot.abilityKey,
@@ -294,6 +310,7 @@ function buildSlotsMapForKind(
         logged,
         skipped,
         dead,
+        ...(worksWhileDead ? { worksWhileDead: true } : {}),
         exhausted,
         autoExhausted,
         hasManualExhaustedOverride,
@@ -762,7 +779,7 @@ export function computeTableNightViewState(input: {
 
   const deadPlayerIds = new Set<string>()
   for (const player of scopedPlayers) {
-    if (input.liveStatusSync?.byPlayerId.get(player.id)?.dead) {
+    if (isRealGrimoireDead(input.liveStatusSync?.byPlayerId.get(player.id))) {
       deadPlayerIds.add(player.id)
     }
   }
@@ -807,7 +824,7 @@ export function computeTableNightViewState(input: {
     let loggedCount = 0
 
     for (const item of activeSet.activeActors) {
-      if (item.dead) continue
+      if (item.dead && !item.worksWhileDead) continue
       totalAliveCount += 1
       if (item.logged) loggedCount += 1
       if (nextSlotKey === null && !item.logged && !item.skipped) {
@@ -820,7 +837,7 @@ export function computeTableNightViewState(input: {
       for (const slot of list) {
         if (
           slot.exhausted &&
-          !slot.dead &&
+          (!slot.dead || slot.worksWhileDead) &&
           exhaustedInCurrentPhaseSlotKeys.has(slot.slotKey)
         ) {
           exhaustedThisPhaseAliveCount += 1

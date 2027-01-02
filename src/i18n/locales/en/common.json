@@ -65,6 +65,8 @@
     "drunk": "Drunk",
     "mad": "Mad",
     "dead": "Dead",
+    "fakeDead": "Fake Dead",
+    "livingCorpse": "Living Corpse",
     "alive": "Alive"
   },
   "phase": {

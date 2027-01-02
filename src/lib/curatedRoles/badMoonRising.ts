@@ -1387,11 +1387,11 @@ export const BAD_MOON_RISING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
         makeCuratedActionSuggestion({
           id: 'curated-zombuul-first-death',
           label: isEn
-            ? 'First death (fake death, still alive)'
-            : '首次假死（仍存活但被当作死亡）',
+            ? 'First fake death (alive in grimoire, dead in square)'
+            : '首次假死（真实存活 · 广场显死）',
           hint: isEn
-            ? 'Marks Zombuul dead on the table while keeping its night kill active (once per game)'
-            : '同步记自身死亡标记（触发一次后折叠为限次已用，不影响夜晚击杀）',
+            ? 'Marks Zombuul fake-dead: shown dead in Town Square while staying alive in the grimoire so night kills continue (once per game)'
+            : '记为假死（真实魔典存活、城镇广场显死），不中断夜晚唤醒，触发一次后折叠为限次已用',
           badge: isEn ? 'Once / Fake Death' : '首次假死',
           icon: 'death-revive',
           isStatic: true,
@@ -1399,9 +1399,8 @@ export const BAD_MOON_RISING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
           timingOverride: ['passive'],
           worksWhileDeadOverride: false,
           template: isEn
-            ? '{actor} died for the first time, but remains alive while registering as dead'
-            : '{actor}首次死亡，实际仍存活但被当作死亡',
-          statusEffect: { target: 'actor', kind: 'dead' },
+            ? '{actor} fake died for the first time (alive in grimoire, shown dead in Town Square)'
+            : '{actor}首次假死了（真实存活，城镇广场显死）',
         }),
       ]
     },

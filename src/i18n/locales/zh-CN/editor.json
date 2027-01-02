@@ -971,5 +971,51 @@
         }
       }
     }
+  },
+  "deathState": {
+    "alive": "存活",
+    "fakeDead": "假死",
+    "livingCorpse": "活尸",
+    "dead": "死亡",
+    "fakeDeadDesc": "真实存活 · 广场显死",
+    "livingCorpseDesc": "真实死亡 · 广场显活",
+    "townSquareAliveSummary": "广场存活 {{alive}}/{{total}} · 过半 {{majority}} 票"
+  },
+  "statusSource": {
+    "sourcePrefix": "来源：",
+    "kindLog": "日志",
+    "kindManual": "手动",
+    "jumpToEvent": "定位原日志",
+    "optionalSourceLabel": "来源玩家（可选）",
+    "noSourceOption": "不指定来源",
+    "seatStatusTitle": "状态详情",
+    "deathStateLabel": "生死状态",
+    "activeStatusesLabel": "当前状态",
+    "customStatusLabel": "自定义状态"
+  },
+  "linkedWarnings": {
+    "title": "关联状态提醒",
+    "dismiss": "忽略",
+    "dismissAll": "全部忽略",
+    "jumpToEvent": "定位原日志",
+    "clearStatus": "一键解除",
+    "clearedNotice": "已解除 {{player}} 的「{{status}}」状态"
+  },
+  "fabled": {
+    "title": "传奇 / 奇遇角色",
+    "addBtn": "+ 添加传奇",
+    "writeToSetupBtn": "写入准备阶段（含能力描述）",
+    "writtenToSetupStatus": "已将传奇角色写入准备阶段",
+    "emptyHint": "当前未配置传奇或奇遇角色",
+    "pickerTitle": "选择传奇 / 奇遇角色",
+    "pickerSubtitle": "支持当前剧本内置与官方特殊角色",
+    "searchPlaceholder": "搜索传奇角色名…",
+    "groupScript": "当前剧本包含",
+    "groupOfficialFabled": "官方传奇角色",
+    "groupOfficialLoric": "官方奇遇角色",
+    "emptySearch": "没有匹配的传奇或奇遇角色",
+    "removeAria": "移除传奇角色 {{role}}",
+    "badgeFabled": "传奇",
+    "badgeLoric": "奇遇"
   }
 }

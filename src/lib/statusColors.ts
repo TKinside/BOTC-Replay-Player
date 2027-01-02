@@ -52,6 +52,31 @@ export const BUILTIN_STATUS_COLORS: Record<StatusConditionId, StatusColorSpec> =
   },
 }
 
+export type SpecialDeathStateColorId = 'fake-dead' | 'living-corpse'
+
+/** Mineral-ink colors for fake-dead (smoked sapphire) and living-corpse (matte carmine) states. */
+export const SPECIAL_DEATH_STATE_COLORS: Record<
+  SpecialDeathStateColorId,
+  StatusColorSpec
+> = {
+  'fake-dead': {
+    text: '#35536B',
+    bg: 'rgba(53, 83, 107, 0.13)',
+    border: 'rgba(53, 83, 107, 0.38)',
+    activeText: '#263D50',
+    activeBg: 'rgba(53, 83, 107, 0.19)',
+    activeBorder: 'rgba(53, 83, 107, 0.58)',
+  },
+  'living-corpse': {
+    text: '#8E3B36',
+    bg: 'rgba(142, 59, 54, 0.12)',
+    border: 'rgba(142, 59, 54, 0.38)',
+    activeText: '#6F2B27',
+    activeBg: 'rgba(142, 59, 54, 0.18)',
+    activeBorder: 'rgba(142, 59, 54, 0.58)',
+  },
+}
+
 /**
  * Curated 10-hue palette for custom statuses, distinct from poisoned (green),
  * drunk (orange), and mad (violet).

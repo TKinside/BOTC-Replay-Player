@@ -60,6 +60,10 @@ import { CustomAwardsSettingsPanel } from '../components/settings/CustomAwardsSe
 import { BackupSettingsPanel } from '../components/settings/BackupSettingsPanel'
 import { SeatingDefaultsPanel } from '../components/settings/SeatingDefaultsPanel'
 import {
+  SettingSwitchRow,
+  SettingsSectionFrame,
+} from '../components/settings/SettingsPrimitives'
+import {
   ExportStyleSettingsPanel,
   STORYTELLER_SAMPLE_NAME,
 } from '../components/settings/ExportStyleSettingsPanel'
@@ -111,7 +115,42 @@ function buildImportedSettingsPatch(
   if (imported.watermarkMode) patch.watermarkMode = imported.watermarkMode
   if (imported.logDensity) patch.logDensity = imported.logDensity
   if (imported.deathMarkerStyle) patch.deathMarkerStyle = imported.deathMarkerStyle
+  const importedRecord = imported as Record<string, unknown>
+  if (typeof importedRecord.autoImportScriptFabled === 'boolean') {
+    patch.autoImportScriptFabled = importedRecord.autoImportScriptFabled
+  }
   return patch
+}
+
+function AutoImportFabledSettingCard({
+  checked,
+  onToggle,
+}: {
+  checked: boolean
+  onToggle: () => void
+}) {
+  const { t } = useLocale()
+  const title = t('home:rail.autoImportFabledLabel')
+  const desc = t('home:rail.autoImportFabledHint')
+  return (
+    <SettingsSectionFrame
+      id="settings-fabled-auto-import"
+      testId="settings-fabled-auto-import-section"
+      headingId="settings-fabled-auto-import-heading"
+      title={t('editor:fabled.title')}
+    >
+      <div className="mt-4 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45">
+        <SettingSwitchRow
+          id="setting-auto-import-script-fabled"
+          title={title}
+          description={desc}
+          checked={checked}
+          srLabel={title}
+          onToggle={onToggle}
+        />
+      </div>
+    </SettingsSectionFrame>
+  )
 }
 
 function ActiveSettingsSectionBody({
@@ -230,11 +269,21 @@ function ActiveSettingsSectionBody({
   switch (activeSection) {
     case 'recording':
       return (
-        <RecordingSettingsPanel
-          settings={settings}
-          onUpdate={onUpdate}
-          onReset={onReset}
-        />
+        <div className="flex flex-col gap-4">
+          <RecordingSettingsPanel
+            settings={settings}
+            onUpdate={onUpdate}
+            onReset={onReset}
+          />
+          <AutoImportFabledSettingCard
+            checked={settings.autoImportScriptFabled}
+            onToggle={() =>
+              onUpdate({
+                autoImportScriptFabled: !settings.autoImportScriptFabled,
+              })
+            }
+          />
+        </div>
       )
     case 'motion':
       return (
@@ -304,7 +353,19 @@ function ActiveSettingsSectionBody({
         />
       )
     case 'seating':
-      return <SeatingDefaultsPanel settings={settings} onUpdate={onUpdate} />
+      return (
+        <div className="flex flex-col gap-4">
+          <SeatingDefaultsPanel settings={settings} onUpdate={onUpdate} />
+          <AutoImportFabledSettingCard
+            checked={settings.autoImportScriptFabled}
+            onToggle={() =>
+              onUpdate({
+                autoImportScriptFabled: !settings.autoImportScriptFabled,
+              })
+            }
+          />
+        </div>
+      )
     case 'export-style':
       return <ExportStyleSettingsPanel settings={settings} onUpdate={onUpdate} />
   }

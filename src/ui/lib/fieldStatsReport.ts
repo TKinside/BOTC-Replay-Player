@@ -1,4 +1,4 @@
-import type { FactionId, Match } from '@/domain'
+import type { FactionId, GameEvent, Match } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   defaultAlignmentForFaction,
@@ -276,10 +276,10 @@ export function extractLifeStateChanges(
         )
       ) {
         if (
-          /^(?:再次|又)?(?:死亡了|死于处决了?|被处决了?|死亡(?:$|[\s：:(（]))/.test(
+          /^(?:再次|又)?(?:死亡了|死于处决了?|被处决了?|假死了?|进入假死(?:状态)?|死亡(?:$|[\s：:(（]))/.test(
             head,
           ) ||
-          /^(?:to\s+die\b|(?:again\s+)?(?:died|was\s+executed(?:\s+and\s+died)?|executed\s+and\s+died)(?:$|[\s.,;:(!?]))/i.test(
+          /^(?:to\s+die\b|(?:again\s+)?(?:died|fake\s+died|was\s+executed(?:\s+and\s+died)?|executed\s+and\s+died)(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
         ) {
@@ -289,8 +289,8 @@ export function extractLifeStateChanges(
           continue
         }
         if (
-          /^(?:再次|又)?复活/.test(head) ||
-          /^(?:to\s+be\s+(?:resurrected|revived)\b|(?:was\s+)?(?:resurrected|revived)(?:\s+again)?(?:$|[\s.,;:(!?]))/i.test(
+          /^(?:再次|又)?(?:复活|进入了?活尸状态|标记为活尸)/.test(head) ||
+          /^(?:to\s+be\s+(?:resurrected|revived)\b|(?:was\s+)?(?:resurrected|revived)(?:\s+again)?|entered\s+living\s+corpse(?:\s+state)?(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
         ) {
@@ -382,12 +382,135 @@ export function countPhaseDeaths(
   return deadInPhase.size
 }
 
+export const NOMINATION_SESSION_PAYLOAD_KEY = 'nominationSession'
+export const NOMINATION_VOTE_PAYLOAD_KEY = 'nominationVote'
+export const NOMINATION_SESSION_ID_PAYLOAD_KEY = 'nominationSessionId'
+
+export interface NominationSessionPayload {
+  id: string
+  nominatorId: string
+  targetId?: string
+  targetStoryteller?: boolean
+  status: 'open' | 'closed'
+}
+
+export interface NominationSessionRecord extends NominationSessionPayload {
+  eventId: string
+  phaseId: string
+}
+
+export interface NominationVotePayload {
+  sessionId: string
+  nominatorId: string
+  targetId?: string
+  targetStoryteller?: boolean
+  voteCount: number
+}
+
 export interface PhaseVoteRecord {
   voterIds: string[]
   nomineeId?: string
   nomineeStoryteller?: boolean
   votes?: number
   hiddenInText?: boolean
+  sessionId?: string
+}
+
+export interface PhaseNominationVoteEntry {
+  sessionId?: string
+  eventId: string
+  nominatorId?: string
+  targetId?: string
+  targetStoryteller?: boolean
+  voteCount: number
+  voterIds: string[]
+}
+
+export function readEventNominationSession(
+  event: Pick<GameEvent, 'payload'>,
+): NominationSessionPayload | null {
+  const raw = event.payload?.[NOMINATION_SESSION_PAYLOAD_KEY]
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const rec = raw as Record<string, unknown>
+  const id = typeof rec.id === 'string' ? rec.id.trim() : ''
+  const nominatorId =
+    typeof rec.nominatorId === 'string' ? rec.nominatorId.trim() : ''
+  const status = rec.status === 'closed' ? 'closed' : rec.status === 'open' ? 'open' : null
+  if (!id || !nominatorId || !status) return null
+  return {
+    id,
+    nominatorId,
+    ...(typeof rec.targetId === 'string' && rec.targetId.trim()
+      ? { targetId: rec.targetId.trim() }
+      : {}),
+    ...(rec.targetStoryteller === true ? { targetStoryteller: true } : {}),
+    status,
+  }
+}
+
+export function readEventNominationVote(
+  event: Pick<GameEvent, 'payload'>,
+): NominationVotePayload | null {
+  const raw = event.payload?.[NOMINATION_VOTE_PAYLOAD_KEY]
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const rec = raw as Record<string, unknown>
+  const sessionId = typeof rec.sessionId === 'string' ? rec.sessionId.trim() : ''
+  const nominatorId =
+    typeof rec.nominatorId === 'string' ? rec.nominatorId.trim() : ''
+  const voteCount =
+    typeof rec.voteCount === 'number' && Number.isFinite(rec.voteCount)
+      ? Math.trunc(rec.voteCount)
+      : null
+  if (!sessionId || !nominatorId || voteCount === null) return null
+  return {
+    sessionId,
+    nominatorId,
+    ...(typeof rec.targetId === 'string' && rec.targetId.trim()
+      ? { targetId: rec.targetId.trim() }
+      : {}),
+    ...(rec.targetStoryteller === true ? { targetStoryteller: true } : {}),
+    voteCount,
+  }
+}
+
+/**
+ * Find nomination sessions opened in `phaseId` that have not yet been closed
+ * by a matching `nominationVote` or `status: 'closed'` event.
+ */
+export function findOpenNominationSessions(
+  events: readonly GameEvent[],
+  phaseId: string,
+): NominationSessionRecord[] {
+  const openById = new Map<string, NominationSessionRecord>()
+  const closedIds = new Set<string>()
+
+  for (const event of events) {
+    if (event.phaseId !== phaseId) continue
+    const session = readEventNominationSession(event)
+    if (session) {
+      if (session.status === 'closed') {
+        closedIds.add(session.id)
+      } else {
+        openById.set(session.id, {
+          ...session,
+          eventId: event.id,
+          phaseId: event.phaseId,
+        })
+      }
+    }
+    const vote = readEventNominationVote(event)
+    if (vote) {
+      closedIds.add(vote.sessionId)
+    }
+  }
+
+  const result: NominationSessionRecord[] = []
+  for (const [id, record] of openById.entries()) {
+    if (!closedIds.has(id)) {
+      result.push(record)
+    }
+  }
+  return result
 }
 
 export function readEventVoteRecords(
@@ -412,15 +535,94 @@ export function readEventVoteRecords(
         ? { votes: Math.trunc(rec.votes) }
         : {}),
       ...(rec.hiddenInText === true ? { hiddenInText: true } : {}),
+      ...(typeof rec.sessionId === 'string' && rec.sessionId.trim()
+        ? { sessionId: rec.sessionId.trim() }
+        : {}),
     })
   }
   return out
 }
 
 /**
+ * Collect nomination vote summaries for `phaseId`, combining legacy one-step
+ * nomination records and split `nominationVote` records while deduplicating
+ * by `sessionId` so a split nomination is never counted twice.
+ */
+export function collectPhaseNominationVotes(
+  match: Match,
+  phaseId?: string,
+): PhaseNominationVoteEntry[] {
+  const targetPhaseId =
+    phaseId ?? match.phases[match.phases.length - 1]?.id
+  if (!targetPhaseId) return []
+
+  const validPlayerIds = new Set(match.players.map((p) => p.id))
+  const seenSessionIds = new Set<string>()
+  const entries: PhaseNominationVoteEntry[] = []
+
+  for (const event of match.events) {
+    if (event.phaseId !== targetPhaseId) continue
+
+    const splitVote = readEventNominationVote(event)
+    const voteRecords = readEventVoteRecords(event)
+
+    if (splitVote) {
+      if (seenSessionIds.has(splitVote.sessionId)) continue
+      seenSessionIds.add(splitVote.sessionId)
+      const voterSet = new Set<string>()
+      for (const rec of voteRecords) {
+        for (const vid of rec.voterIds) {
+          if (validPlayerIds.has(vid)) voterSet.add(vid)
+        }
+      }
+      entries.push({
+        sessionId: splitVote.sessionId,
+        eventId: event.id,
+        nominatorId: splitVote.nominatorId,
+        ...(splitVote.targetId ? { targetId: splitVote.targetId } : {}),
+        ...(splitVote.targetStoryteller ? { targetStoryteller: true } : {}),
+        voteCount: splitVote.voteCount,
+        voterIds: Array.from(voterSet),
+      })
+      continue
+    }
+
+    if (voteRecords.length > 0) {
+      for (const rec of voteRecords) {
+        if (rec.sessionId) {
+          if (seenSessionIds.has(rec.sessionId)) continue
+          seenSessionIds.add(rec.sessionId)
+        }
+        if (
+          rec.votes === undefined &&
+          !rec.nomineeId &&
+          !rec.nomineeStoryteller
+        ) {
+          continue
+        }
+        entries.push({
+          ...(rec.sessionId ? { sessionId: rec.sessionId } : {}),
+          eventId: event.id,
+          ...(event.actorPlayerIds?.[0]
+            ? { nominatorId: event.actorPlayerIds[0] }
+            : {}),
+          ...(rec.nomineeId ? { targetId: rec.nomineeId } : {}),
+          ...(rec.nomineeStoryteller ? { targetStoryteller: true } : {}),
+          voteCount: rec.votes ?? rec.voterIds.length,
+          voterIds: rec.voterIds.filter((id) => validPlayerIds.has(id)),
+        })
+      }
+    }
+  }
+
+  return entries
+}
+
+/**
  * Collect all unique player IDs who voted during `phaseId` (in seat order),
  * combining:
- * 1. Structured `event.payload.voteRecords` (both visible and stats-only modes)
+ * 1. Structured `event.payload.voteRecords` & split `event.payload.nominationVote`
+ *    (deduplicated by `sessionId` so split sessions never double-count)
  * 2. Nomination voter lists in text (`投票：@#p1、@#p2`)
  * 3. Standalone non-claimed `投了票` records
  */
@@ -434,16 +636,35 @@ export function extractPhaseVotedPlayerIds(
 
   const validPlayerIds = new Set(match.players.map((p) => p.id))
   const votedIds = new Set<string>()
+  const seenVoteSessionIds = new Set<string>()
   const timeline = derivePlayerTimeline(match)
 
   for (const event of match.events) {
     if (event.phaseId !== targetPhaseId) continue
 
-    for (const rec of readEventVoteRecords(event)) {
+    const splitVote = readEventNominationVote(event)
+    if (splitVote) {
+      if (seenVoteSessionIds.has(splitVote.sessionId)) {
+        continue
+      }
+      seenVoteSessionIds.add(splitVote.sessionId)
+    }
+
+    const voteRecords = readEventVoteRecords(event)
+    let skipDuplicateSessionRecord = false
+    for (const rec of voteRecords) {
+      if (rec.sessionId && !splitVote) {
+        if (seenVoteSessionIds.has(rec.sessionId)) {
+          skipDuplicateSessionRecord = true
+          continue
+        }
+        seenVoteSessionIds.add(rec.sessionId)
+      }
       for (const id of rec.voterIds) {
         if (validPlayerIds.has(id)) votedIds.add(id)
       }
     }
+    if (skipDuplicateSessionRecord) continue
 
     const rawText = event.text ? stripTextColorMarkup(event.text).trim() : ''
     if (!rawText) continue

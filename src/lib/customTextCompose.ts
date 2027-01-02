@@ -1,6 +1,8 @@
 import type { FactionId, Player, RoleDef } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { CustomTextActionRegistry, getCustomTextActionLabel } from '@/registries'
+import wikiSpecialRolesZhRaw from '@/data/wikiSpecialRoles.json'
+import wikiSpecialRolesEnRaw from '@/data/wikiSpecialRoles.en.json'
 import { getRoleMentionSearchNames, localizeRoleName } from './roleLocalization'
 
 /** Stable token for a player mention in stored log text: `@#<playerId>`. */
@@ -476,10 +478,155 @@ type RoleMentionEntry = {
   role: RoleDef
 }
 
+type RoleIdEntry = {
+  matchId: string
+  role: RoleDef
+}
+
+interface RawWikiSpecialRoleZh {
+  id: string
+  name: string
+  enName?: string
+  team: 'fabled' | 'loric'
+  ability?: string
+  imageUrl?: string
+}
+
+interface RawWikiSpecialRoleEn {
+  name: string
+  team: 'fabled' | 'loric'
+  ability?: string
+}
+
+const OFFICIAL_SPECIAL_ZH_BY_KEY = new Map<string, RawWikiSpecialRoleZh>()
+const OFFICIAL_SPECIAL_EN_BY_KEY = new Map<string, RawWikiSpecialRoleEn>()
+const OFFICIAL_SPECIAL_ROLES_FALLBACK: RoleDef[] = []
+
+function cleanSpecialIdKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+for (const entry of (
+  wikiSpecialRolesZhRaw as { roles: RawWikiSpecialRoleZh[] }
+).roles) {
+  const key = cleanSpecialIdKey(entry.id)
+  if (key && !OFFICIAL_SPECIAL_ZH_BY_KEY.has(key)) {
+    OFFICIAL_SPECIAL_ZH_BY_KEY.set(key, entry)
+  }
+}
+
+for (const [id, entry] of Object.entries(
+  (wikiSpecialRolesEnRaw as { roles: Record<string, RawWikiSpecialRoleEn> })
+    .roles,
+)) {
+  const key = cleanSpecialIdKey(id)
+  if (key && !OFFICIAL_SPECIAL_EN_BY_KEY.has(key)) {
+    OFFICIAL_SPECIAL_EN_BY_KEY.set(key, entry)
+  }
+}
+
+{
+  const seenKeys = new Set<string>()
+  for (const entry of (
+    wikiSpecialRolesZhRaw as { roles: RawWikiSpecialRoleZh[] }
+  ).roles) {
+    const key = cleanSpecialIdKey(entry.id)
+    if (!key || seenKeys.has(key)) continue
+    seenKeys.add(key)
+    OFFICIAL_SPECIAL_ROLES_FALLBACK.push({
+      id: entry.id,
+      name: entry.name,
+      faction: entry.team === 'loric' ? 'loric' : 'fabled',
+      source: 'official',
+      ...(entry.ability ? { ability: entry.ability } : {}),
+      ...(entry.imageUrl ? { imageUrl: entry.imageUrl } : {}),
+    })
+  }
+  for (const [id, entry] of Object.entries(
+    (wikiSpecialRolesEnRaw as { roles: Record<string, RawWikiSpecialRoleEn> })
+      .roles,
+  )) {
+    const key = cleanSpecialIdKey(id)
+    if (!key || seenKeys.has(key)) continue
+    seenKeys.add(key)
+    OFFICIAL_SPECIAL_ROLES_FALLBACK.push({
+      id,
+      name: entry.name,
+      faction: entry.team === 'loric' ? 'loric' : 'fabled',
+      source: 'official',
+      ...(entry.ability ? { ability: entry.ability } : {}),
+    })
+  }
+}
+
+/** Resolve localized display name for official fabled/loric roles from wikiSpecialRoles fallback. */
+export function resolveOfficialSpecialRoleName(
+  roleId: string,
+  locale?: AppLocale,
+): string | undefined {
+  const key = cleanSpecialIdKey(roleId)
+  if (!key) return undefined
+  const lng = locale ?? getCurrentLocale()
+  if (lng === 'en') {
+    return (
+      OFFICIAL_SPECIAL_EN_BY_KEY.get(key)?.name ??
+      OFFICIAL_SPECIAL_ZH_BY_KEY.get(key)?.enName
+    )
+  }
+  return (
+    OFFICIAL_SPECIAL_ZH_BY_KEY.get(key)?.name ??
+    OFFICIAL_SPECIAL_EN_BY_KEY.get(key)?.name
+  )
+}
+
+const OFFICIAL_SPECIAL_ROLE_ID_ENTRIES: RoleIdEntry[] = (() => {
+  const entries: RoleIdEntry[] = []
+  const seen = new Set<string>()
+  for (const role of OFFICIAL_SPECIAL_ROLES_FALLBACK) {
+    const rawId = role.id.trim()
+    if (!rawId) continue
+    const lower = rawId.toLowerCase()
+    if (!seen.has(lower)) {
+      seen.add(lower)
+      entries.push({ matchId: rawId, role })
+    }
+    const compact = rawId.replace(/[\s_-]+/g, '').toLowerCase()
+    if (compact && compact !== lower && !seen.has(compact)) {
+      seen.add(compact)
+      entries.push({ matchId: compact, role })
+    }
+  }
+  entries.sort((a, b) => b.matchId.length - a.matchId.length)
+  return entries
+})()
+
+const OFFICIAL_SPECIAL_ROLE_MENTION_ENTRIES: RoleMentionEntry[] = (() => {
+  const entries: RoleMentionEntry[] = []
+  const seen = new Set<string>()
+  for (const role of OFFICIAL_SPECIAL_ROLES_FALLBACK) {
+    const key = cleanSpecialIdKey(role.id)
+    const zh = OFFICIAL_SPECIAL_ZH_BY_KEY.get(key)
+    const en = OFFICIAL_SPECIAL_EN_BY_KEY.get(key)
+    const names = [role.name, zh?.name, zh?.enName, en?.name]
+    for (const raw of names) {
+      const trimmed = raw?.trim()
+      if (!trimmed) continue
+      const dedupeKey = `${role.id}::${trimmed.toLowerCase()}`
+      if (seen.has(dedupeKey)) continue
+      seen.add(dedupeKey)
+      entries.push({ matchName: trimmed, role })
+    }
+  }
+  entries.sort((a, b) => b.matchName.length - a.matchName.length)
+  return entries
+})()
+
 const roleMentionEntriesCache = new WeakMap<
   readonly RoleDef[],
   RoleMentionEntry[]
 >()
+
+const roleIdEntriesCache = new WeakMap<readonly RoleDef[], RoleIdEntry[]>()
 
 function buildRoleMentionEntries(roles: readonly RoleDef[]): RoleMentionEntry[] {
   const cached = roleMentionEntriesCache.get(roles)
@@ -502,6 +649,32 @@ function buildRoleMentionEntries(roles: readonly RoleDef[]): RoleMentionEntry[] 
   return entries
 }
 
+function buildRoleIdEntries(roles: readonly RoleDef[]): RoleIdEntry[] {
+  const cached = roleIdEntriesCache.get(roles)
+  if (cached) return cached
+
+  const entries: RoleIdEntry[] = []
+  const seen = new Set<string>()
+  for (const role of roles) {
+    const rawId = role.id.trim()
+    if (!rawId) continue
+    const normalizedKey = rawId.toLowerCase()
+    if (!seen.has(normalizedKey)) {
+      seen.add(normalizedKey)
+      entries.push({ matchId: rawId, role })
+    }
+    // Also index compact normalized variant without separators (e.g. `pit_hag` -> `pithag`)
+    const compact = rawId.replace(/[\s_-]+/g, '').toLowerCase()
+    if (compact && compact !== normalizedKey && !seen.has(compact)) {
+      seen.add(compact)
+      entries.push({ matchId: compact, role })
+    }
+  }
+  entries.sort((a, b) => b.matchId.length - a.matchId.length)
+  roleIdEntriesCache.set(roles, entries)
+  return entries
+}
+
 function matchesRoleMentionAt(rest: string, matchName: string): boolean {
   if (/[A-Za-z]/.test(matchName)) {
     const slice = rest.slice(0, matchName.length)
@@ -513,9 +686,21 @@ function matchesRoleMentionAt(rest: string, matchName: string): boolean {
   return rest.startsWith(matchName)
 }
 
+function matchesRoleIdAt(rest: string, matchId: string): boolean {
+  if (/[A-Za-z0-9_-]/.test(matchId)) {
+    const slice = rest.slice(0, matchId.length)
+    if (slice.toLowerCase() !== matchId.toLowerCase()) return false
+    const nextChar = rest[matchId.length] ?? ''
+    if (/[A-Za-z0-9_-]/.test(nextChar)) return false
+    return true
+  }
+  return rest.startsWith(matchId)
+}
+
 function parseInlineTokens(
   text: string,
   color: string | undefined,
+  roleIdEntries: readonly RoleIdEntry[],
   roleMentions: readonly RoleMentionEntry[],
   playersByIdLen: readonly PlayerWithAlignment[],
   playersByNameLen: readonly PlayerWithAlignment[],
@@ -543,6 +728,65 @@ function parseInlineTokens(
         i += PLAYER_MENTION_PREFIX.length + hit.id.length
         continue
       }
+    }
+    if (text.startsWith('@@', i)) {
+      const rest = text.slice(i + 2)
+      const idHit = roleIdEntries.find((entry) =>
+        matchesRoleIdAt(rest, entry.matchId),
+      )
+      if (idHit) {
+        const matchedSlice = rest.slice(0, idHit.matchId.length)
+        tokenSegments.push({
+          kind: 'role',
+          role: idHit.role,
+          raw: `@@${matchedSlice}`,
+        })
+        i += 2 + idHit.matchId.length
+        continue
+      }
+      const nameHit = roleMentions.find((entry) =>
+        matchesRoleMentionAt(rest, entry.matchName),
+      )
+      if (nameHit) {
+        const matchedSlice = rest.slice(0, nameHit.matchName.length)
+        tokenSegments.push({
+          kind: 'role',
+          role: nameHit.role,
+          raw: `@@${matchedSlice}`,
+        })
+        i += 2 + nameHit.matchName.length
+        continue
+      }
+      // Fallback to official Fabled/Loric special roles catalog when manually added outside script.roles
+      const specialIdHit = OFFICIAL_SPECIAL_ROLE_ID_ENTRIES.find((entry) =>
+        matchesRoleIdAt(rest, entry.matchId),
+      )
+      if (specialIdHit) {
+        const matchedSlice = rest.slice(0, specialIdHit.matchId.length)
+        tokenSegments.push({
+          kind: 'role',
+          role: specialIdHit.role,
+          raw: `@@${matchedSlice}`,
+        })
+        i += 2 + specialIdHit.matchId.length
+        continue
+      }
+      const specialNameHit = OFFICIAL_SPECIAL_ROLE_MENTION_ENTRIES.find(
+        (entry) => matchesRoleMentionAt(rest, entry.matchName),
+      )
+      if (specialNameHit) {
+        const matchedSlice = rest.slice(0, specialNameHit.matchName.length)
+        tokenSegments.push({
+          kind: 'role',
+          role: specialNameHit.role,
+          raw: `@@${matchedSlice}`,
+        })
+        i += 2 + specialNameHit.matchName.length
+        continue
+      }
+      tokenSegments.push(makeTextSegment('@@', color))
+      i += 2
+      continue
     }
     if (text[i] === '@') {
       const rest = text.slice(i + 1)
@@ -631,6 +875,7 @@ export function parseLogText(
   ctx: ParseLogTextContext,
 ): LogTextSegment[] {
   if (!text) return []
+  const roleIdEntries = buildRoleIdEntries(ctx.roles)
   const roleMentions = buildRoleMentionEntries(ctx.roles)
   const playersByIdLen = ctx.players
     .slice()
@@ -646,6 +891,7 @@ export function parseLogText(
     return parseInlineTokens(
       text,
       undefined,
+      roleIdEntries,
       roleMentions,
       playersByIdLen,
       playersByNameLen,
@@ -663,6 +909,7 @@ export function parseLogText(
         ...parseInlineTokens(
           text.slice(lastIndex, start),
           undefined,
+          roleIdEntries,
           roleMentions,
           playersByIdLen,
           playersByNameLen,
@@ -676,6 +923,7 @@ export function parseLogText(
       ...parseInlineTokens(
         body,
         color,
+        roleIdEntries,
         roleMentions,
         playersByIdLen,
         playersByNameLen,
@@ -689,6 +937,7 @@ export function parseLogText(
       ...parseInlineTokens(
         text.slice(lastIndex),
         undefined,
+        roleIdEntries,
         roleMentions,
         playersByIdLen,
         playersByNameLen,
@@ -746,7 +995,16 @@ export function expandLogTextPlain(
   return parseLogText(text, ctx)
     .map((seg) => {
       if (seg.kind === 'text') return seg.value
-      if (seg.kind === 'role') return localizeRoleName(seg.role, locale)
+      if (seg.kind === 'role') {
+        const localized = localizeRoleName(seg.role, locale)
+        if (
+          seg.role.source === 'official' &&
+          (seg.role.faction === 'fabled' || seg.role.faction === 'loric')
+        ) {
+          return resolveOfficialSpecialRoleName(seg.role.id, locale) ?? localized
+        }
+        return localized
+      }
       return formatPlayerPlain(seg.player, seg.role, seg.overrideRole, locale)
     })
     .join('')

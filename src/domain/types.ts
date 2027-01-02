@@ -171,10 +171,21 @@ export interface StatusPatch {
   sourceEventId?: string
 }
 
+export interface StatusSourceAttribution {
+  sourcePlayerId?: string
+  sourceRoleId?: string
+  sourceRoleName?: string
+  sourceEventId?: string
+  sourceKind: 'log' | 'manual'
+}
+
 export interface ManualStatusOverrideEntry {
   active: boolean
   /** Last log event ID that affected this `(playerId, statusKey)` at toggle time; yields automatically if a newer log event changes it. */
   overridesLogEventId?: string
+  sourcePlayerId?: string
+  sourceRoleId?: string
+  sourceRoleName?: string
 }
 
 /** Per-player manual status/shroud overrides persisted under `match.meta.playerStatusOverrides`. */

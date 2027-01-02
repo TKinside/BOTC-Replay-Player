@@ -2674,4 +2674,332 @@ describe('recordComposerMachine', () => {
     expect(abilityRes.commitEvent?.text).toContain('@#p1')
     expect(abilityRes.commitEvent?.text).toContain('@#p1中毒了')
   })
+
+  it('supports split nomination open (player & storyteller), session speech/dialogue, and independent vote close (#5)', () => {
+    const ctx = makeCtx()
+    const nomAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'nominate-execute',
+    )!
+    const target = ctx.match.players[2]! // p3
+
+    // 1. Open split nomination against player target -> immediate commit with nominationSession
+    const openPlayer = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: nomAction },
+        { type: 'START_NOMINATE_SPLIT' },
+        { type: 'PICK_NOMINATE_TARGET', target, sessionId: 'nom-test-1' },
+      ],
+      ctx,
+    )
+    expect(openPlayer.state.session).toBeNull()
+    expect(openPlayer.commitEvent?.text).toBe('@#p1提名了@#p3。')
+    expect(openPlayer.commitEvent?.actorPlayerIds).toEqual(['p1'])
+    expect(openPlayer.commitEvent?.targetPlayerIds).toEqual(['p3'])
+    expect(openPlayer.commitEvent?.payload?.nominationSession).toEqual({
+      id: 'nom-test-1',
+      nominatorId: 'p1',
+      targetId: 'p3',
+      status: 'open',
+    })
+
+    // 2. Open split nomination against Storyteller
+    const openSt = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p2', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: nomAction },
+        { type: 'START_NOMINATE_SPLIT' },
+        { type: 'PICK_NOMINATE_SPLIT_STORYTELLER', sessionId: 'nom-st-1' },
+      ],
+      ctx,
+    )
+    expect(openSt.commitEvent?.text).toBe('@#p2提名了说书人。')
+    expect(openSt.commitEvent?.payload?.nominationSession).toEqual({
+      id: 'nom-st-1',
+      nominatorId: 'p2',
+      targetStoryteller: true,
+      status: 'open',
+    })
+
+    const sessionRecord = {
+      id: 'nom-test-1',
+      nominatorId: 'p1',
+      targetId: 'p3',
+      status: 'open' as const,
+      eventId: 'ev-open-1',
+      phaseId: 'd1',
+    }
+
+    // 3. Nominator speech prefill + commit carries nominationSessionId
+    const nomSpeech = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        {
+          type: 'OPEN_NOMINATION_SESSION_SPEECH',
+          phaseId: 'd1',
+          session: sessionRecord,
+          speaker: 'nominator',
+        },
+      ],
+      ctx,
+    )
+    expect(nomSpeech.state.recordPicker).toBe('ready')
+    expect(nomSpeech.state.editingRawText).toBe(true)
+    expect(nomSpeech.state.text).toBe('@#p1 发言：')
+    const nomSpeechCommit = runSteps(
+      nomSpeech.state,
+      [
+        { type: 'SET_TEXT', text: '@#p1 发言：他首夜信息矛盾' },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(nomSpeechCommit.commitEvent?.text).toBe('@#p1 发言：他首夜信息矛盾。')
+    expect(nomSpeechCommit.commitEvent?.payload?.nominationSessionId).toBe(
+      'nom-test-1',
+    )
+
+    // 4. Nominee speech prefill
+    const defSpeech = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        {
+          type: 'OPEN_NOMINATION_SESSION_SPEECH',
+          phaseId: 'd1',
+          session: sessionRecord,
+          speaker: 'nominee',
+        },
+      ],
+      ctx,
+    )
+    expect(defSpeech.state.text).toBe('@#p3 发言：')
+
+    // 5. Dialogue/note entry attaches nominationSessionId in custom mode
+    const dialogue = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        {
+          type: 'OPEN_NOMINATION_SESSION_DIALOGUE',
+          phaseId: 'd1',
+          session: sessionRecord,
+        },
+        { type: 'SET_TEXT', text: '场上多人对跳洗衣妇' },
+        { type: 'SUBMIT_COMPOSER' },
+      ],
+      ctx,
+    )
+    expect(dialogue.commitEvent?.text).toBe('场上多人对跳洗衣妇。')
+    expect(dialogue.commitEvent?.payload?.nominationSessionId).toBe('nom-test-1')
+
+    // 6. Close session & count votes -> emits nominationVote + compatible voteRecords
+    const voteOpen = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        {
+          type: 'OPEN_NOMINATION_SESSION_VOTE',
+          phaseId: 'd1',
+          session: sessionRecord,
+        },
+        { type: 'SET_NOMINATE_VOTER_MODE', mode: 'show' },
+        { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p1' },
+        { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p2' },
+        { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p4' },
+      ],
+      ctx,
+    )
+    expect(voteOpen.state.recordPicker).toBe('nominate-votes')
+    expect(computeLiveStepPreview(voteOpen.state, ctx)?.snippet).toBe(
+      '@#p1提名@#p3投票结果：3票（投票：@#p1、@#p2、@#p4）',
+    )
+
+    const voteDone = reduceRecordComposer(
+      voteOpen.state,
+      { type: 'CONFIRM_NOMINATE_VOTES', commitDirectly: true },
+      ctx,
+    )
+    expect(voteDone.state.session).toBeNull()
+    expect(voteDone.commitEvent?.text).toBe(
+      '@#p1提名@#p3投票结果：3票（投票：@#p1、@#p2、@#p4）。',
+    )
+    expect(voteDone.commitEvent?.payload?.nominationSessionId).toBe('nom-test-1')
+    expect(voteDone.commitEvent?.payload?.nominationVote).toEqual({
+      sessionId: 'nom-test-1',
+      nominatorId: 'p1',
+      targetId: 'p3',
+      voteCount: 3,
+    })
+    expect(voteDone.commitEvent?.payload?.voteRecords).toEqual([
+      {
+        voterIds: ['p1', 'p2', 'p4'],
+        nomineeId: 'p3',
+        votes: 3,
+        hiddenInText: false,
+        sessionId: 'nom-test-1',
+      },
+    ])
+  })
+
+  it('supports isolated proxy reports (role-only and player+role), quick faction/alignment claims, and direct claimed learn (#6)', () => {
+    const match = createTestMatch()
+    match.script.roles.push(
+      { id: 'towncrier', name: '城镇公告员', faction: 'townsfolk', source: 'official' },
+      { id: 'empath', name: '共情者', faction: 'townsfolk', source: 'official' },
+    )
+    const ctx = makeCtx(match)
+    const townCrier = match.script.roles.find((r) => r.id === 'towncrier')!
+    const empath = match.script.roles.find((r) => r.id === 'empath')!
+    const poisoner = match.script.roles.find((r) => r.id === 'poisoner')!
+
+    // 1. Proxy report without target player (role-only)
+    const proxyRoleOnly = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
+        { type: 'OPEN_PROXY_REPORT' },
+        { type: 'PICK_PROXY_ROLE', role: townCrier },
+        {
+          type: 'OPEN_PROXY_UNIVERSAL_ACTION',
+          actionId: 'learn',
+          learnOptionId: 'learn-yes-no',
+        },
+        { type: 'PICK_LEARN_YES_NO', yesNo: 'yes' },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(proxyRoleOnly.commitEvent?.text).toBe(
+      '@#p1【代报】@@towncrier得知了：「是」。',
+    )
+    expect(proxyRoleOnly.commitEvent?.statusApply).toBeUndefined()
+
+    // 2. Proxy report with specific target player
+    const proxyWithTarget = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
+        { type: 'OPEN_PROXY_REPORT' },
+        { type: 'SET_PROXY_TARGET_PLAYER', playerId: 'p3' },
+        { type: 'PICK_PROXY_ROLE', role: empath },
+        {
+          type: 'OPEN_PROXY_UNIVERSAL_ACTION',
+          actionId: 'learn',
+          learnOptionId: 'learn-number',
+        },
+        { type: 'SET_LEARN_NUMBER_VALUE', value: '1' },
+        { type: 'CONFIRM_LEARN_NUMBER', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(proxyWithTarget.commitEvent?.text).toBe(
+      '@#p1【代报】@#p3（@@empath）得知了一个数字：1。',
+    )
+
+    // 3. Proxy ability suggestion strips side effects (Poisoner proxy does not poison target)
+    const poisonSuggestion: AbilitySuggestion = {
+      id: 'proxy-poison',
+      label: '选择目标投毒',
+      hint: '',
+      icon: 'choose',
+      action: {
+        kind: 'choose-players',
+        followUp: { kind: 'target-poisoned' },
+      },
+    }
+    const proxyIsolated = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
+        { type: 'OPEN_PROXY_REPORT' },
+        { type: 'PICK_PROXY_ROLE', role: poisoner },
+        { type: 'APPLY_PROXY_ABILITY_SUGGESTION', suggestion: poisonSuggestion },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p2' },
+        { type: 'CONFIRM_CHOOSE_PLAYERS', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(proxyIsolated.commitEvent?.text).toBe(
+      '@#p1【代报】@@poisoner选择了@#p2。',
+    )
+    expect(proxyIsolated.commitEvent?.text).not.toContain('中毒')
+
+    // 4. Quick claim faction/alignment chip
+    const claimAction = PLAYER_RECORD_ACTIONS.find((a) => a.id === 'claim-role')!
+    const quickClaimRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: claimAction },
+        { type: 'PICK_CLAIM_FACTION_OR_ALIGNMENT', kind: 'townsfolk' },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(quickClaimRes.commitEvent?.text).toBe('@#p1【声称】自己是镇民。')
+
+    const quickGoodRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p2', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: claimAction },
+        { type: 'PICK_CLAIM_FACTION_OR_ALIGNMENT', kind: 'good' },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(quickGoodRes.commitEvent?.text).toBe('@#p2【声称】自己是善良阵营。')
+
+    // 5. Direct「【声称】得知 xx」from claim-role-picker without choosing a specific role
+    const directClaimLearn = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: claimAction },
+        { type: 'OPEN_CLAIM_DIRECT_LEARN' },
+        {
+          type: 'PICK_LEARN_OPTION',
+          option: LEARN_OPTIONS.find((o) => o.id === 'learn-yes-no')!,
+        },
+        { type: 'PICK_LEARN_YES_NO', yesNo: 'no' },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(directClaimLearn.commitEvent?.text).toBe('@#p1【声称】得知了：「否」。')
+  })
+
+  it('supports fake-dead and living-corpse death menu options with optional cause attribution (#3)', () => {
+    const ctx = makeCtx()
+    const deathAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'death-revive',
+    )!
+
+    const fakeDeadRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p4', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: deathAction },
+        { type: 'PICK_SPECIAL_DEATH_STATE', stateKind: 'fake-dead' },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(fakeDeadRes.commitEvent?.text).toBe('@#p4假死了。')
+
+    const livingCorpseRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p4', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: deathAction },
+        { type: 'SET_CAUSE_PLAYER_ID', playerId: 'p3' },
+        { type: 'PICK_SPECIAL_DEATH_STATE', stateKind: 'living-corpse' },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(livingCorpseRes.commitEvent?.text).toBe(
+      '@#p4因@#p3的能力而进入了活尸状态。',
+    )
+  })
 })

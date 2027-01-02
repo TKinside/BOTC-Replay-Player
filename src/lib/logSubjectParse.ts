@@ -8,11 +8,19 @@ import {
 
 export const CLAIM_PREFIX_TAG = '【声称】'
 export const CLAIM_PREFIX_TAG_EN = '[Claimed]'
+export const PROXY_REPORT_PREFIX_TAG = '【代报】'
+export const PROXY_REPORT_PREFIX_TAG_EN = '[Proxy]'
 
 export function getClaimPrefixTag(locale?: AppLocale): string {
   return (locale ?? getCurrentLocale()) === 'en'
     ? CLAIM_PREFIX_TAG_EN
     : CLAIM_PREFIX_TAG
+}
+
+export function getProxyReportPrefixTag(locale?: AppLocale): string {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? PROXY_REPORT_PREFIX_TAG_EN
+    : PROXY_REPORT_PREFIX_TAG
 }
 
 export const PLAYER_GROUP_LABELS_ZH = [
@@ -46,11 +54,20 @@ const PLAYER_LIST_CONNECTOR_RE = /^(?:[、和与及]|\s*(?:和|与|,|and|&)\s*)$
 const TOGETHER_PREFIX_RE = /^(?:(?:一起|共同)\s*|(?:together|jointly)\s+)/i
 const CLAUSE_BOUNDARY_BEFORE_RE = /(?:^|[，,。；;！!？?\n\s：:（(])$/
 
+export function isProxyClauseText(text: string): boolean {
+  const trimmed = text.replace(/^\s+/, '')
+  return (
+    trimmed.startsWith(PROXY_REPORT_PREFIX_TAG) ||
+    trimmed.startsWith(PROXY_REPORT_PREFIX_TAG_EN)
+  )
+}
+
 export function isClaimedClauseText(text: string): boolean {
   const trimmed = text.replace(/^\s+/, '')
   return (
     trimmed.startsWith(CLAIM_PREFIX_TAG) ||
-    trimmed.startsWith(CLAIM_PREFIX_TAG_EN)
+    trimmed.startsWith(CLAIM_PREFIX_TAG_EN) ||
+    isProxyClauseText(trimmed)
   )
 }
 
@@ -182,7 +199,7 @@ export interface ResolvedSubjectClause {
   predicateSegIndex: number
   /** Character offset within `segments[predicateSegIndex].value` where `predicateText` starts (approx / relative to original text segment). */
   causePlayerId?: string
-  /** True when the clause begins with `【声称】` (strictly isolated from real status/death/role sync). */
+  /** True when the clause begins with `【声称】` or `【代报】` (strictly isolated from real status/death/role sync). */
   isClaimedAction: boolean
   /** Highest segment index consumed by this clause (including unwrapped cause player segment). */
   consumedUpToSegIndex: number
@@ -435,6 +452,10 @@ function isParenthesizedGroupAfterHeader(
   )
 }
 
+const CLAIM_SENTENCE_END_RE = /[。；;！!？?\n]|\.(?=\s|$)/
+const STANDALONE_CLAIMED_PREFIX_RE =
+  /(?:【声称】|\[Claimed\]|【代报】|\[Proxy\])/
+
 /**
  * Resolve all normalized actor clauses from parsed log segments:
  * - Single player (`@#p1...`)
@@ -442,7 +463,7 @@ function isParenthesizedGroupAfterHeader(
  * - Parenthesized faction groups (`镇民们（@#p1、@#p2）...`)
  * - Plain group labels (`全体玩家...`, `善良玩家...`, `邪恶玩家...`, etc.)
  * - Unwraps `一起` / `共同` and `因@#pX的能力(而)` without letting the cause player act as the subject
- * - Flags `【声称】` clauses with `isClaimedAction: true`
+ * - Flags `【声称】` / `【代报】` clauses with `isClaimedAction: true` and isolates all mentions until sentence end
  */
 export function resolveSubjectClauses(
   segments: readonly LogTextSegment[],
@@ -451,11 +472,13 @@ export function resolveSubjectClauses(
 ): ResolvedSubjectClause[] {
   const results: ResolvedSubjectClause[] = []
   let skipPlayerIndex = -1
+  let inClaimedSentence = false
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i]!
 
     if (seg.kind === 'player') {
+      if (inClaimedSentence) continue
       if (i <= skipPlayerIndex) continue
       if (continuesIntoAnotherPlayer(segments, i)) continue
 
@@ -475,6 +498,9 @@ export function resolveSubjectClauses(
       if (unwrapped.consumedUpToSegIndex > skipPlayerIndex) {
         skipPlayerIndex = unwrapped.consumedUpToSegIndex
       }
+      if (unwrapped.isClaimedAction) {
+        inClaimedSentence = true
+      }
       results.push({
         playerIds,
         predicateText: unwrapped.predicateText,
@@ -490,7 +516,21 @@ export function resolveSubjectClauses(
     if (seg.kind === 'text') {
       const textVal = seg.value
       let scanPos = 0
+      if (inClaimedSentence) {
+        const endMatch = CLAIM_SENTENCE_END_RE.exec(textVal)
+        if (!endMatch) {
+          continue
+        }
+        scanPos = endMatch.index + endMatch[0].length
+        inClaimedSentence = false
+      }
       while (scanPos < textVal.length) {
+        const tailFromScan = textVal.slice(scanPos)
+        const claimedTagMatch = STANDALONE_CLAIMED_PREFIX_RE.exec(tailFromScan)
+        const claimedTagAbsIdx = claimedTagMatch
+          ? scanPos + claimedTagMatch.index
+          : -1
+
         let bestIdx = -1
         let bestLabel: PlayerGroupLabel | null = null
         for (const label of PLAYER_GROUP_LABELS) {
@@ -511,6 +551,26 @@ export function resolveSubjectClauses(
             bestLabel = label
           }
         }
+
+        if (
+          claimedTagAbsIdx !== -1 &&
+          (bestIdx === -1 || claimedTagAbsIdx < bestIdx)
+        ) {
+          const beforeTag = textVal.slice(0, claimedTagAbsIdx)
+          if (CLAUSE_BOUNDARY_BEFORE_RE.test(beforeTag)) {
+            const afterTagStart = claimedTagAbsIdx + claimedTagMatch![0].length
+            const endAfterTag = CLAIM_SENTENCE_END_RE.exec(
+              textVal.slice(afterTagStart),
+            )
+            if (!endAfterTag) {
+              inClaimedSentence = true
+              break
+            }
+            scanPos = afterTagStart + endAfterTag.index + endAfterTag[0].length
+            continue
+          }
+        }
+
         if (bestIdx === -1 || !bestLabel) break
 
         const memberIds = resolveGroupLabelMemberIds(bestLabel, players, roles)

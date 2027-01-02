@@ -611,4 +611,82 @@ describe('nightGuidedFlow', () => {
       n2Restored.otherSlotsByPlayerId.get('p3')?.find((s) => s.abilityKey === 'main')?.exhausted,
     ).toBe(false)
   })
+
+  it('keeps fake-dead players waking at night while skipping living-corpse players unless worksWhileDead is true', () => {
+    const bmr = officialRoleLibrary.buildEditionSnapshot('bmr')
+    const base = createEmptyMatch({
+      title: '假死与活尸夜序测试',
+      script: bmr,
+    })
+    const setup = base.phases[0]!
+    const n1 = { id: 'ph-n1', kind: 'night' as const, index: 1 }
+    const d1 = { id: 'ph-d1', kind: 'day' as const, index: 1 }
+    const n2 = { id: 'ph-n2', kind: 'night' as const, index: 2 }
+
+    const match: Match = {
+      ...base,
+      phases: [setup, n1, d1, n2],
+      players: [
+        // Zombuul (fake-dead) -> alive in real grimoire -> MUST still wake!
+        { id: 'p1', seatIndex: 0, name: '一号', roleId: 'zombuul' },
+        // Gambler (living-corpse) -> dead in real grimoire, worksWhileDead=false -> MUST skip!
+        { id: 'p2', seatIndex: 1, name: '二号', roleId: 'gambler' },
+        // Moonchild (living-corpse) -> dead in real grimoire, worksWhileDead=true -> MUST still wake!
+        { id: 'p3', seatIndex: 2, name: '三号', roleId: 'moonchild' },
+      ],
+      events: [
+        {
+          id: 'e-p1-fake',
+          typeId: 'announce',
+          phaseId: d1.id,
+          at: base.createdAt,
+          text: '@#p1首次假死了（真实存活，城镇广场显死）。',
+          payload: {},
+        },
+        {
+          id: 'e-p2-corpse',
+          typeId: 'announce',
+          phaseId: d1.id,
+          at: base.createdAt,
+          text: '@#p2进入了活尸状态。',
+          payload: {},
+        },
+        {
+          id: 'e-p3-corpse',
+          typeId: 'announce',
+          phaseId: d1.id,
+          at: base.createdAt,
+          text: '@#p3进入了活尸状态。',
+          payload: {},
+        },
+      ],
+    }
+
+    const timeline = derivePlayerTimeline(match)
+    const status = deriveLivePlayerStatuses(match, timeline)
+    const n2Progress = computeNightGuidedProgress({
+      match,
+      phase: n2,
+      players: timeline.playersAfterPhase.get(n2.id)!,
+      liveStatusSync: status,
+      timeline,
+    })
+
+    const p1Actor = n2Progress?.actors.find((a) => a.player.id === 'p1')
+    const p2Actor = n2Progress?.actors.find((a) => a.player.id === 'p2')
+    const p3Actor = n2Progress?.actors.find((a) => a.player.id === 'p3')
+
+    // Fake-dead Zombuul is NOT dead in real grimoire
+    expect(p1Actor?.dead).toBe(false)
+    // Living-corpse Gambler is dead in real grimoire and skipped
+    expect(p2Actor?.dead).toBe(true)
+    expect(p2Actor?.worksWhileDead).toBeUndefined()
+    // Living-corpse Moonchild is dead in real grimoire yet stays active due to worksWhileDead
+    expect(p3Actor?.dead).toBe(true)
+    expect(p3Actor?.worksWhileDead).toBe(true)
+
+    // Gambler is skipped, so only Zombuul + Moonchild count toward active night actors
+    expect(n2Progress?.totalAliveCount).toBe(2)
+    expect(n2Progress?.nextActor?.player.id).not.toBe('p2')
+  })
 })

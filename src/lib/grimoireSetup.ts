@@ -1,7 +1,21 @@
-import type { FactionId, Match, Player, RoleDef } from '@/domain'
+import {
+  FABLED_AUTO_IMPORT_PAYLOAD_KEY,
+  type FactionId,
+  type Match,
+  type Player,
+  type RoleDef,
+} from '@/domain'
+import wikiSpecialRolesZhRaw from '@/data/wikiSpecialRoles.json'
+import wikiSpecialRolesEnRaw from '@/data/wikiSpecialRoles.en.json'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { resolveSeatRoles } from './cognitiveOverride'
-import { localizeRoleDef, localizeRoleName } from './roleLocalization'
+import {
+  getOfficialRoleChineseMeta,
+  getOfficialRoleEnglishOverlay,
+  localizeRoleDef,
+  localizeRoleName,
+} from './roleLocalization'
+import { lookupWikiRole } from './wikiRoleIndex'
 
 export interface StandardFactionDistribution {
   townsfolk: number
@@ -198,6 +212,310 @@ export function composeDemonBluffsSetupSnippet(
   return lng === 'en'
     ? `Demon bluffs: ${validTokens.join(', ')}.`
     : `恶魔伪装：${validTokens.join('、')}。`
+}
+
+interface RawSpecialRoleZh {
+  id: string
+  name: string
+  enName?: string
+  team: 'fabled' | 'loric'
+  ability?: string
+  reminders?: string[]
+  imageUrl?: string
+  firstNight?: number
+  otherNight?: number
+}
+
+interface RawSpecialRoleEn {
+  name: string
+  team: 'fabled' | 'loric'
+  ability?: string
+}
+
+function cleanSpecialRoleKey(raw: string | undefined): string {
+  return (raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+}
+
+const SPECIAL_ROLES_ZH = new Map<string, RawSpecialRoleZh>()
+for (const entry of (wikiSpecialRolesZhRaw as { roles: RawSpecialRoleZh[] })
+  .roles) {
+  const key = cleanSpecialRoleKey(entry.id)
+  if (key && !SPECIAL_ROLES_ZH.has(key)) {
+    SPECIAL_ROLES_ZH.set(key, entry)
+  }
+}
+
+const SPECIAL_ROLES_EN = new Map<string, RawSpecialRoleEn>()
+for (const [id, entry] of Object.entries(
+  (wikiSpecialRolesEnRaw as { roles: Record<string, RawSpecialRoleEn> }).roles,
+)) {
+  const key = cleanSpecialRoleKey(id)
+  if (key && !SPECIAL_ROLES_EN.has(key)) {
+    SPECIAL_ROLES_EN.set(key, entry)
+  }
+}
+
+function isFabledOrLoricFaction(faction: FactionId): boolean {
+  return faction === 'fabled' || faction === 'loric'
+}
+
+function normalizeAbilitySingleLine(raw: string | undefined): string {
+  if (!raw) return ''
+  return raw.replace(/\s*\r?\n\s*/g, ' ').trim()
+}
+
+function localizeFabledRoleDef(role: RoleDef, locale: AppLocale): RoleDef {
+  const key = cleanSpecialRoleKey(role.id)
+  const zh = SPECIAL_ROLES_ZH.get(key)
+  const en = SPECIAL_ROLES_EN.get(key)
+  if (!zh && !en) {
+    return localizeRoleDef(role, locale)
+  }
+  const directAbility = normalizeAbilitySingleLine(role.ability)
+  const localizedName =
+    locale === 'en'
+      ? en?.name ?? zh?.enName ?? role.name
+      : zh?.name ?? role.name
+  const fallbackAbility =
+    locale === 'en'
+      ? normalizeAbilitySingleLine(en?.ability) ||
+        normalizeAbilitySingleLine(zh?.ability)
+      : normalizeAbilitySingleLine(zh?.ability) ||
+        normalizeAbilitySingleLine(en?.ability)
+  const ability =
+    directAbility && role.source !== 'official'
+      ? directAbility
+      : fallbackAbility || directAbility || undefined
+  return {
+    ...role,
+    name:
+      role.source === 'official' ||
+      cleanSpecialRoleKey(role.name) === key ||
+      role.name === zh?.name ||
+      role.name === en?.name ||
+      role.name === zh?.enName
+        ? localizedName
+        : role.name,
+    ...(ability ? { ability } : {}),
+  }
+}
+
+function resolveFabledRoleAbilityText(
+  role: RoleDef,
+  locale: AppLocale,
+): string {
+  const key = cleanSpecialRoleKey(role.id)
+  const zhSpecial = SPECIAL_ROLES_ZH.get(key)
+  const enSpecial = SPECIAL_ROLES_EN.get(key)
+  const direct = normalizeAbilitySingleLine(role.ability)
+
+  if (direct) {
+    if (role.source === 'official') {
+      const officialLocalized =
+        locale === 'en'
+          ? normalizeAbilitySingleLine(enSpecial?.ability) ||
+            normalizeAbilitySingleLine(
+              getOfficialRoleEnglishOverlay(role.id)?.ability,
+            )
+          : normalizeAbilitySingleLine(zhSpecial?.ability) ||
+            normalizeAbilitySingleLine(
+              getOfficialRoleChineseMeta(role.id)?.ability,
+            )
+      if (officialLocalized) return officialLocalized
+    }
+    return direct
+  }
+
+  const fromSpecial =
+    locale === 'en'
+      ? normalizeAbilitySingleLine(enSpecial?.ability) ||
+        normalizeAbilitySingleLine(zhSpecial?.ability)
+      : normalizeAbilitySingleLine(zhSpecial?.ability) ||
+        normalizeAbilitySingleLine(enSpecial?.ability)
+  if (fromSpecial) return fromSpecial
+
+  const fromOfficial =
+    locale === 'en'
+      ? normalizeAbilitySingleLine(
+          getOfficialRoleEnglishOverlay(role.id)?.ability,
+        ) ||
+        normalizeAbilitySingleLine(
+          getOfficialRoleChineseMeta(role.id)?.ability,
+        )
+      : normalizeAbilitySingleLine(
+          getOfficialRoleChineseMeta(role.id)?.ability,
+        ) ||
+        normalizeAbilitySingleLine(
+          getOfficialRoleEnglishOverlay(role.id)?.ability,
+        )
+  if (fromOfficial) return fromOfficial
+
+  return normalizeAbilitySingleLine(lookupWikiRole(role, locale)?.ability)
+}
+
+export function lookupOfficialSpecialFabledRole(
+  roleId: string,
+  locale?: AppLocale,
+): RoleDef | undefined {
+  const lng = locale ?? getCurrentLocale()
+  const key = cleanSpecialRoleKey(roleId)
+  if (!key) return undefined
+  const zh = SPECIAL_ROLES_ZH.get(key)
+  const en = SPECIAL_ROLES_EN.get(key)
+  if (!zh && !en) return undefined
+  const faction: FactionId = (zh?.team ?? en?.team) === 'loric' ? 'loric' : 'fabled'
+  const ability =
+    lng === 'en'
+      ? normalizeAbilitySingleLine(en?.ability) ||
+        normalizeAbilitySingleLine(zh?.ability)
+      : normalizeAbilitySingleLine(zh?.ability) ||
+        normalizeAbilitySingleLine(en?.ability)
+  const resolvedId = zh?.id ?? roleId
+  return {
+    id: resolvedId,
+    name:
+      lng === 'en'
+        ? en?.name ?? zh?.enName ?? zh?.name ?? roleId
+        : zh?.name ?? en?.name ?? roleId,
+    faction,
+    iconKey: resolvedId,
+    ...(ability ? { ability } : {}),
+    ...(zh?.imageUrl ? { imageUrl: zh.imageUrl } : {}),
+    ...(zh?.firstNight && zh.firstNight > 0 ? { firstNight: zh.firstNight } : {}),
+    ...(zh?.otherNight && zh.otherNight > 0 ? { otherNight: zh.otherNight } : {}),
+    source: 'official',
+  }
+}
+
+/** Return the built-in official Fabled and Loric role catalog localized for `locale`. */
+export function listOfficialSpecialFabledRoles(locale?: AppLocale): RoleDef[] {
+  const lng = locale ?? getCurrentLocale()
+  const out: RoleDef[] = []
+  for (const zh of SPECIAL_ROLES_ZH.values()) {
+    const def = lookupOfficialSpecialFabledRole(zh.id, lng)
+    if (def) out.push(def)
+  }
+  return out
+}
+
+/**
+ * Extract deduplicated Fabled and Loric roles (`faction === 'fabled' | 'loric'`) from a script.
+ * Also rescues legacy snapshots where bare official Fabled/Loric IDs were stored as `faction: 'unknown'`.
+ */
+export function listScriptFabledRoles(
+  roles: readonly RoleDef[],
+  locale?: AppLocale,
+): RoleDef[] {
+  const lng = locale ?? getCurrentLocale()
+  const out: RoleDef[] = []
+  const seen = new Set<string>()
+  for (const role of roles) {
+    const specialFallback =
+      role.faction === 'unknown'
+        ? lookupOfficialSpecialFabledRole(role.id, lng)
+        : undefined
+    if (!isFabledOrLoricFaction(role.faction) && !specialFallback) continue
+    if (seen.has(role.id)) continue
+    seen.add(role.id)
+    const resolved: RoleDef = specialFallback
+      ? {
+          ...specialFallback,
+          ...role,
+          faction: specialFallback.faction,
+          name:
+            role.name && role.name !== role.id
+              ? role.name
+              : specialFallback.name,
+          ability: role.ability?.trim() || specialFallback.ability,
+          iconKey: role.iconKey ?? specialFallback.iconKey,
+        }
+      : role
+    out.push(localizeFabledRoleDef(resolved, lng))
+  }
+  return out
+}
+
+/**
+ * Compose a Setup log snippet with each Fabled/Loric role on its own line
+ * accompanied by its ability description (`@@bootlegger：能力描述` / `@@bootlegger: Ability text`).
+ */
+export function composeFabledSetupSnippet(
+  fabledRoleIds: readonly string[],
+  roles: readonly RoleDef[],
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  const roleById = new Map(roles.map((r) => [r.id, r]))
+  const lines: string[] = []
+  const seen = new Set<string>()
+
+  for (const rawId of fabledRoleIds) {
+    const id = rawId.trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const role = roleById.get(id) ?? lookupOfficialSpecialFabledRole(id, lng)
+    if (!role) continue
+    const ability = resolveFabledRoleAbilityText(role, lng)
+    if (ability) {
+      lines.push(lng === 'en' ? `@@${id}: ${ability}` : `@@${id}：${ability}`)
+    } else {
+      lines.push(`@@${id}`)
+    }
+  }
+
+  return lines.join('\n')
+}
+
+export interface FabledAutoImportEventDraft {
+  typeId: 'announce'
+  phaseId: string
+  text: string
+  payload: {
+    [FABLED_AUTO_IMPORT_PAYLOAD_KEY]: true
+    fabledRoleIds: string[]
+  }
+}
+
+/**
+ * Build setup-phase auto-import event drafts for Fabled / Loric roles.
+ * Carries `payload: { fabledAutoImport: true, fabledRoleIds }` for safe deduplication
+ * and clean replacement when switching scripts.
+ */
+export function buildFabledAutoImportEvents(
+  fabledRoleIds: readonly string[],
+  roles: readonly RoleDef[],
+  setupPhaseId: string,
+  locale?: AppLocale,
+): FabledAutoImportEventDraft[] {
+  if (!setupPhaseId) return []
+  const lng = locale ?? getCurrentLocale()
+  const roleById = new Map(roles.map((r) => [r.id, r]))
+  const validIds: string[] = []
+  const seen = new Set<string>()
+  for (const rawId of fabledRoleIds) {
+    const id = rawId.trim()
+    if (!id || seen.has(id)) continue
+    if (!roleById.has(id) && !lookupOfficialSpecialFabledRole(id, lng)) continue
+    seen.add(id)
+    validIds.push(id)
+  }
+  if (validIds.length === 0) return []
+  const text = composeFabledSetupSnippet(validIds, roles, lng)
+  if (!text) return []
+  return [
+    {
+      typeId: 'announce',
+      phaseId: setupPhaseId,
+      text,
+      payload: {
+        [FABLED_AUTO_IMPORT_PAYLOAD_KEY]: true,
+        fabledRoleIds: validIds,
+      },
+    },
+  ]
 }
 
 const GENERIC_PLACEHOLDER_PATTERNS = [

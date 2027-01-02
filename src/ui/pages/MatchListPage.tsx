@@ -509,6 +509,11 @@ export function MatchListPage() {
     kind: 'official',
     editionId: 'tb',
   })
+  const [autoImportFabledOverride, setAutoImportFabledOverride] = useState<
+    boolean | null
+  >(null)
+  const autoImportScriptFabled =
+    autoImportFabledOverride ?? settings.autoImportScriptFabled
   const [mobileScriptPickerOpen, setMobileScriptPickerOpen] = useState(false)
 
   const handleHomeBridgeEvents = useCallback(
@@ -550,6 +555,8 @@ export function MatchListPage() {
               initialPhaseMode: translated.isNight
                 ? 'setup-and-night1'
                 : 'setup-only',
+              autoImportScriptFabled: settings.autoImportScriptFabled,
+              locale,
             },
           )
           const applied = await service.applyGrimoireOpeningImport(created, {
@@ -592,7 +599,14 @@ export function MatchListPage() {
         }
       })()
     },
-    [canUseLiveBridge, customScripts, locale, navigate, t],
+    [
+      canUseLiveBridge,
+      customScripts,
+      locale,
+      navigate,
+      settings.autoImportScriptFabled,
+      t,
+    ],
   )
 
   const liveBridge = useLiveBridgeSession({
@@ -665,6 +679,8 @@ export function MatchListPage() {
       const matchOptions = {
         initialSeatNames,
         initialPhaseMode: settings.initialPhaseMode,
+        autoImportScriptFabled,
+        locale,
       }
       const chosenCustom =
         effectiveSelectedScript.kind === 'custom'
@@ -979,6 +995,20 @@ export function MatchListPage() {
                   motionOn={motionOn}
                   pageTransition={pageTransition}
                 />
+                <label className="mt-2.5 flex cursor-pointer items-center justify-between gap-2 border-t border-[var(--line)]/65 pt-2 text-[11px] text-[var(--ink)]">
+                  <span className="min-w-0 truncate">
+                    {t('home:rail.autoImportFabledLabel')}
+                  </span>
+                  <input
+                    type="checkbox"
+                    data-testid="mobile-home-auto-import-fabled-checkbox"
+                    checked={autoImportScriptFabled}
+                    onChange={(e) =>
+                      setAutoImportFabledOverride(e.target.checked)
+                    }
+                    className="size-3.5 shrink-0 accent-[var(--accent)]"
+                  />
+                </label>
               </motion.div>
             ) : null}
           </AnimatePresence>
@@ -1141,23 +1171,47 @@ export function MatchListPage() {
         )}
       </section>
 
-      <StorytellerHomeRail
-        settings={settings}
-        creating={creating}
-        selectedScript={effectiveSelectedScript}
-        onSelectScript={setSelectedScript}
-        customScripts={customScripts}
-        summaryStats={summaryStats}
-        motionOn={motionOn}
-        feedbackAvailable={feedbackAvailable}
-        statsLocked={gate.locked}
-        canRegister={gate.canRegister}
-        onOpenUnlock={gate.openUnlockModal}
-        onCreateMatch={() => void createMatch()}
-        onTrySampleMatch={() => void openSampleMatch(true)}
-        onOpenFeedback={requestFeedbackModal}
-        pageTransition={pageTransition}
-      />
+      <div className="flex min-w-0 flex-col gap-3">
+        <div
+          data-testid="home-new-match-fabled-toggle-card"
+          className="grimoire-sheet hidden px-3.5 py-2.5 xl:block"
+        >
+          <label className="flex cursor-pointer items-start justify-between gap-2.5">
+            <span className="min-w-0">
+              <span className="block text-xs font-medium text-[var(--ink)]">
+                {t('home:rail.autoImportFabledLabel')}
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-[var(--ink-muted)]">
+                {t('home:rail.autoImportFabledHint')}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              data-testid="home-auto-import-fabled-checkbox"
+              checked={autoImportScriptFabled}
+              onChange={(e) => setAutoImportFabledOverride(e.target.checked)}
+              className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+        <StorytellerHomeRail
+          settings={settings}
+          creating={creating}
+          selectedScript={effectiveSelectedScript}
+          onSelectScript={setSelectedScript}
+          customScripts={customScripts}
+          summaryStats={summaryStats}
+          motionOn={motionOn}
+          feedbackAvailable={feedbackAvailable}
+          statsLocked={gate.locked}
+          canRegister={gate.canRegister}
+          onOpenUnlock={gate.openUnlockModal}
+          onCreateMatch={() => void createMatch()}
+          onTrySampleMatch={() => void openSampleMatch(true)}
+          onOpenFeedback={requestFeedbackModal}
+          pageTransition={pageTransition}
+        />
+      </div>
 
       <GrimoireConfirmDialog
         open={pendingDeleteMatch !== null}

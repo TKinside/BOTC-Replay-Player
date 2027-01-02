@@ -19,6 +19,8 @@ import { OUTCOME_SOURCE_META_KEY, syncMatchOutcome } from './matchOutcome'
 export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
 export const CUSTOM_SCRIPT_AUTHOR_META_KEY = 'customScriptAuthor'
 export const DEMON_BLUFFS_META_KEY = 'demonBluffRoleIds'
+export const FABLED_ROLES_META_KEY = 'fabledRoleIds'
+export const FABLED_AUTO_IMPORT_PAYLOAD_KEY = 'fabledAutoImport'
 export const PLAYER_AWARDS_META_KEY = 'playerAwards'
 export const AWARD_GRANT_EVENT_PAYLOAD_KEY = 'awardGrant'
 const MAX_MATCH_SCRIPT_AUTHOR_LENGTH = 36
@@ -373,6 +375,58 @@ export function setMatchDemonBluffs(
   })
 }
 
+/** Read deduplicated Fabled / Loric role IDs from `match.meta`. */
+export function readMatchFabledRoles(match: Pick<Match, 'meta'>): string[] {
+  const raw = match.meta?.[FABLED_ROLES_META_KEY]
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const clean = item.trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+  }
+  return out
+}
+
+/** Persist deduplicated Fabled / Loric role IDs in `match.meta`. */
+export function setMatchFabledRoles(
+  match: Match,
+  roleIds: readonly string[],
+): Match {
+  const cleaned: string[] = []
+  const seen = new Set<string>()
+  for (const item of roleIds) {
+    if (typeof item !== 'string') continue
+    const clean = item.trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    cleaned.push(clean)
+  }
+  const existing = readMatchFabledRoles(match)
+  const hasKey =
+    match.meta !== undefined && FABLED_ROLES_META_KEY in match.meta
+  if (
+    cleaned.length === existing.length &&
+    cleaned.every((id, idx) => id === existing[idx]) &&
+    (cleaned.length > 0 || !hasKey)
+  ) {
+    return match
+  }
+  const nextMeta = { ...(match.meta ?? {}) }
+  if (cleaned.length === 0) {
+    delete nextMeta[FABLED_ROLES_META_KEY]
+  } else {
+    nextMeta[FABLED_ROLES_META_KEY] = cleaned
+  }
+  return touchMatch({
+    ...match,
+    meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+  })
+}
+
 /** Read per-match custom script author override stored in `match.meta`. */
 export function readMatchCustomScriptAuthor(
   match: Pick<Match, 'meta'>,
@@ -617,6 +671,7 @@ export interface ReconcileMatchOpeningSetupInput {
   script?: ScriptSnapshot
   players: readonly ReconcileOpeningSetupPlayerInput[]
   demonBluffRoleIds?: readonly string[]
+  fabledRoleIds?: readonly string[]
   preserveExtraTailPlayers?: boolean
   preserveEmptySeatNamesForIds?: ReadonlySet<string>
 }
@@ -716,14 +771,17 @@ export function reconcileMatchOpeningSetup(
     }
   }
 
-  const withSetup: Match = {
+  let withSetup: Match = {
     ...match,
     script: nextScript,
     players: nextPlayers,
     meta: normalizedBaseMeta,
   }
   if (input.demonBluffRoleIds !== undefined) {
-    return touchMatch(setMatchDemonBluffs(withSetup, input.demonBluffRoleIds))
+    withSetup = setMatchDemonBluffs(withSetup, input.demonBluffRoleIds)
+  }
+  if (input.fabledRoleIds !== undefined) {
+    withSetup = setMatchFabledRoles(withSetup, input.fabledRoleIds)
   }
   return touchMatch(withSetup)
 }
@@ -738,6 +796,7 @@ export function replaceMatchOpeningSetup(
     script?: ScriptSnapshot
     players: readonly ReplaceOpeningSetupPlayerInput[]
     demonBluffRoleIds?: readonly string[]
+    fabledRoleIds?: readonly string[]
   },
 ): Match {
   const nextScript = input.script ?? match.script
@@ -757,14 +816,17 @@ export function replaceMatchOpeningSetup(
       : player
   })
 
-  const withSetup: Match = {
+  let withSetup: Match = {
     ...match,
     script: nextScript,
     players: nextPlayers,
     meta: normalizedBaseMeta,
   }
   if (input.demonBluffRoleIds !== undefined) {
-    return touchMatch(setMatchDemonBluffs(withSetup, input.demonBluffRoleIds))
+    withSetup = setMatchDemonBluffs(withSetup, input.demonBluffRoleIds)
+  }
+  if (input.fabledRoleIds !== undefined) {
+    withSetup = setMatchFabledRoles(withSetup, input.fabledRoleIds)
   }
   return touchMatch(withSetup)
 }
@@ -967,11 +1029,20 @@ export function setMatchScriptVersion(
 export function setScript(
   match: Match,
   script: ScriptSnapshot,
-  options?: { clearIncompatibleRoles?: boolean },
+  options?: {
+    clearIncompatibleRoles?: boolean
+    syncScriptFabled?: boolean
+  },
 ): Match {
   const nextMeta = stripCustomScriptAuthorMeta(match.meta)
+  const scriptFabledIds = script.roles
+    .filter((r) => r.faction === 'fabled' || r.faction === 'loric')
+    .map((r) => r.id)
   if (!options?.clearIncompatibleRoles) {
-    return touchMatch({ ...match, script, meta: nextMeta })
+    const base = touchMatch({ ...match, script, meta: nextMeta })
+    return options?.syncScriptFabled
+      ? setMatchFabledRoles(base, scriptFabledIds)
+      : base
   }
   const nextIds = new Set(script.roles.map((r) => r.id))
   const nextPlayers = match.players.map((p) => {
@@ -997,7 +1068,14 @@ export function setScript(
     meta: nextMeta,
     players: nextPlayers,
   })
-  return setMatchDemonBluffs(base, filteredBluffs)
+  const withBluffs = setMatchDemonBluffs(base, filteredBluffs)
+  if (options.syncScriptFabled) {
+    return setMatchFabledRoles(withBluffs, scriptFabledIds)
+  }
+  const existingFabled = readMatchFabledRoles({ meta: nextMeta })
+  if (existingFabled.length === 0) return withBluffs
+  const filteredFabled = existingFabled.filter((id) => nextIds.has(id))
+  return setMatchFabledRoles(withBluffs, filteredFabled)
 }
 
 /** Persist pruned manual status overrides into `match.meta.playerStatusOverrides` without altering SchemaVersion. */

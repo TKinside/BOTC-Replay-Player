@@ -13,13 +13,16 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   assignCognitiveOverrideRole as domainAssignCognitiveOverrideRole,
   assignRole as domainAssignRole,
+  FABLED_AUTO_IMPORT_PAYLOAD_KEY,
   OUTCOME_SOURCE_META_KEY,
   readMatchDemonBluffs,
+  readMatchFabledRoles,
   readMatchPlayerAwards,
   removeEvent as domainRemoveEvent,
   reorderEvent as domainReorderEvent,
   resolveMatchOutcome,
   setMatchDemonBluffs,
+  setMatchFabledRoles,
   setMatchOutcome,
   swapPlayerSeats as domainSwapPlayerSeats,
   toggleMatchPlayerAward,
@@ -40,8 +43,15 @@ import type { LongImageExportSummary } from '@/ports'
 import {
   aggregateFrequentPlayerRoster,
   analyzeTableComposition,
+  buildFabledAutoImportEvents,
   composeDemonBluffsSetupSnippet,
 } from '@/lib/grimoireSetup'
+import {
+  computeLinkedStatusWarnings,
+  deriveLivePlayerStatuses,
+  removePlayerStatusOverride,
+} from '@/lib/playerStatusSync'
+import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import {
   countUnassignedPlayers,
   findNextUnassignedPlayer,
@@ -132,6 +142,7 @@ import {
 } from '../components/GrimoireOrnaments'
 import { SeatingCircle } from '../components/SeatingCircle'
 import { DemonBluffsBar } from '../components/DemonBluffsBar'
+import { FabledRolesBar } from '../components/FabledRolesBar'
 import { TableRosterOverview } from '../components/TableRosterOverview'
 import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { MatchAwardsModal } from '../components/MatchAwardsModal'
@@ -474,11 +485,19 @@ export function MatchEditorPage() {
   const [exportStyleOverrides, setExportStyleOverrides] = useState<
     Partial<LongImageStyleConfig>
   >({})
+  const [highlightedEventId, setHighlightedEventId] = useState<string | null>(
+    null,
+  )
+  const [dismissedWarningIds, setDismissedWarningIds] = useState<Set<string>>(
+    () => new Set(),
+  )
 
   if (styleOverridesMatchId !== matchId) {
     const nextInitialTab = parseInitialEditorTab(searchParams.get('tab'))
     setStyleOverridesMatchId(matchId)
     setExportStyleOverrides({})
+    setHighlightedEventId(null)
+    setDismissedWarningIds(new Set())
     setEditingTitle(false)
     setTitleDraft('')
     setDesktopMoreToolsOpen(false)
@@ -587,6 +606,48 @@ export function MatchEditorPage() {
     if (!current || !warmAssetSignature) return
     warmMatchExportAssets(current, locale)
   }, [warmAssetSignature, locale])
+
+  const editorTimeline = useMemo(
+    () => (match ? derivePlayerTimeline(match) : null),
+    [match],
+  )
+  const editorStatusSync = useMemo(
+    () =>
+      match && editorTimeline
+        ? deriveLivePlayerStatuses(match, editorTimeline)
+        : null,
+    [match, editorTimeline],
+  )
+  const linkedStatusWarnings = useMemo(
+    () =>
+      match && editorTimeline && editorStatusSync
+        ? computeLinkedStatusWarnings(
+            match,
+            editorTimeline,
+            editorStatusSync,
+            locale,
+          )
+        : [],
+    [match, editorTimeline, editorStatusSync, locale],
+  )
+  const visibleLinkedWarnings = useMemo(
+    () => linkedStatusWarnings.filter((w) => !dismissedWarningIds.has(w.id)),
+    [linkedStatusWarnings, dismissedWarningIds],
+  )
+
+  const handleJumpToEvent = useCallback(
+    (eventId: string) => {
+      if (!eventId) return
+      setHighlightedEventId(eventId)
+      if (tab !== 'log') {
+        selectTab('log')
+      }
+    },
+    [selectTab, tab],
+  )
+  const handleClearHighlight = useCallback(() => {
+    setHighlightedEventId(null)
+  }, [])
 
   const tableComposition = useMemo(
     () =>
@@ -1409,6 +1470,8 @@ export function MatchEditorPage() {
             initialPhaseMode: translated.isNight
               ? 'setup-and-night1'
               : 'setup-only',
+            autoImportScriptFabled: settings.autoImportScriptFabled,
+            locale,
           },
         )
         const applied = await service.applyGrimoireOpeningImport(created, {
@@ -1572,6 +1635,7 @@ export function MatchEditorPage() {
       reconcileSnapshotWithOccupancy,
       run,
       service,
+      settings.autoImportScriptFabled,
     ],
   )
 
@@ -2860,6 +2924,106 @@ export function MatchEditorPage() {
         />
       ) : null}
 
+      {visibleLinkedWarnings.length > 0 &&
+      (tab === 'table' || tab === 'log') &&
+      editorStatusSync ? (
+        <section
+          data-testid="linked-status-warnings-bar"
+          aria-live="polite"
+          className="grimoire-sheet border-[var(--brass)]/75 bg-[var(--bg-elevated)]/95 px-3.5 py-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="size-1.5 rotate-45 bg-[var(--brass)]"
+              />
+              <span className="text-xs font-semibold text-[var(--ink)]">
+                {t('editor:linkedWarnings.title')} ({visibleLinkedWarnings.length})
+              </span>
+            </div>
+            {visibleLinkedWarnings.length > 1 ? (
+              <button
+                type="button"
+                data-testid="linked-warnings-dismiss-all"
+                onClick={() =>
+                  setDismissedWarningIds((prev) => {
+                    const next = new Set(prev)
+                    for (const w of visibleLinkedWarnings) next.add(w.id)
+                    return next
+                  })
+                }
+                className="btn-ghost min-h-6 px-2 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                {t('editor:linkedWarnings.dismissAll')}
+              </button>
+            ) : null}
+          </div>
+          <ul className="mt-2 space-y-1.5">
+            {visibleLinkedWarnings.map((warning) => (
+              <li
+                key={warning.id}
+                data-testid={`linked-warning-${warning.id}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)]/85 px-2.5 py-1.5 text-xs text-[var(--ink)]"
+              >
+                <span className="min-w-0 flex-1 leading-snug">
+                  {warning.message}
+                </span>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {warning.sourceEventId ? (
+                    <button
+                      type="button"
+                      data-testid={`linked-warning-jump-${warning.id}`}
+                      onClick={() => handleJumpToEvent(warning.sourceEventId!)}
+                      className="rounded-[2px] border border-[var(--crystal)]/45 bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--crystal)] hover:border-[var(--crystal)]"
+                    >
+                      {t('editor:linkedWarnings.jumpToEvent')}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-testid={`linked-warning-clear-${warning.targetPlayerId}-${warning.statusKey}`}
+                    onClick={() => {
+                      handleUpdateStatusOverridesLog(
+                        removePlayerStatusOverride(
+                          match,
+                          editorStatusSync,
+                          warning.targetPlayerId,
+                          warning.statusKey,
+                        ),
+                      )
+                      setStatus(
+                        t('editor:linkedWarnings.clearedNotice', {
+                          player: warning.targetPlayerName,
+                          status: warning.statusLabel,
+                        }),
+                      )
+                    }}
+                    className="rounded-[2px] border border-[var(--accent)]/45 bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
+                  >
+                    {t('editor:linkedWarnings.clearStatus')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`linked-warning-dismiss-${warning.id}`}
+                    onClick={() =>
+                      setDismissedWarningIds((prev) => {
+                        const next = new Set(prev)
+                        next.add(warning.id)
+                        return next
+                      })
+                    }
+                    className="btn-ghost min-h-6 px-1.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  >
+                    {t('editor:linkedWarnings.dismiss')}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <div className="relative overflow-x-clip">
         {logMounted ? (
           <div
@@ -2871,6 +3035,8 @@ export function MatchEditorPage() {
             <EventLogPanel
               match={match}
               isActive={tab === 'log'}
+              highlightedEventId={highlightedEventId}
+              onClearHighlight={handleClearHighlight}
               onAdvancePhase={handleAdvancePhaseLog}
               onRemovePhase={handleRemovePhaseLog}
               onRemoveEvent={handleRemoveEventLog}
@@ -3176,7 +3342,10 @@ export function MatchEditorPage() {
                 setBusy(true)
                 try {
                   const { match: next, parse } =
-                    await service.importScriptIntoMatch(current, text)
+                    await service.importScriptIntoMatch(current, text, {
+                      syncScriptFabled: settings.autoImportScriptFabled,
+                      locale,
+                    })
                   if (!parse.ok) {
                     return {
                       summary: t('editor:page.invalidScriptJson'),
@@ -3202,12 +3371,68 @@ export function MatchEditorPage() {
                 }
               }}
             >
-              <SeatingCircle
-                match={match}
-                selectedPlayerId={selectedPlayerId}
-                onSelectPlayer={handleSelectSeatOnTable}
-                onSwapSeats={handleSwapSeatsOnTable}
-              />
+              <div className="flex flex-col gap-3">
+                <FabledRolesBar
+                  roles={match.script.roles}
+                  fabledRoleIds={readMatchFabledRoles(match)}
+                  disabled={busy}
+                  onChangeFabled={(nextFabled) => {
+                    void run(
+                      (current) => service.setFabledRoles(current, nextFabled),
+                      {
+                        optimistic: (current) =>
+                          setMatchFabledRoles(current, nextFabled),
+                      },
+                    )
+                  }}
+                  onWriteToSetup={() => {
+                    void run(async (current) => {
+                      const fabledIds = readMatchFabledRoles(current)
+                      const setupPhase =
+                        current.phases.find((p) => p.kind === 'setup') ??
+                        current.phases[0]
+                      if (!setupPhase) return current
+                      const drafts = buildFabledAutoImportEvents(
+                        fabledIds,
+                        current.script.roles,
+                        setupPhase.id,
+                        locale,
+                      )
+                      const draft = drafts[0]
+                      if (!draft) return current
+                      const existingAuto = current.events.filter(
+                        (ev) =>
+                          ev.phaseId === setupPhase.id &&
+                          Boolean(ev.payload?.[FABLED_AUTO_IMPORT_PAYLOAD_KEY]),
+                      )
+                      let next = current
+                      if (existingAuto.length > 0) {
+                        const [first, ...rest] = existingAuto
+                        for (const dup of rest) {
+                          next = await service.removeEvent(next, dup.id)
+                        }
+                        next = await service.updateEvent(next, first!.id, {
+                          text: draft.text,
+                          payload: draft.payload,
+                        })
+                      } else {
+                        next = await service.recordEvent(next, draft)
+                      }
+                      setStatus(t('editor:fabled.writtenToSetupStatus'))
+                      return next
+                    })
+                  }}
+                />
+                <SeatingCircle
+                  match={match}
+                  statusSync={editorStatusSync}
+                  selectedPlayerId={selectedPlayerId}
+                  onSelectPlayer={handleSelectSeatOnTable}
+                  onSwapSeats={handleSwapSeatsOnTable}
+                  onUpdateStatusOverrides={handleUpdateStatusOverridesLog}
+                  onJumpToEvent={handleJumpToEvent}
+                />
+              </div>
             </ScriptJsonImport>
 
             <DemonBluffsBar
@@ -3706,6 +3931,8 @@ export function MatchEditorPage() {
                 (current) =>
                   service.applyOfficialEdition(current, editionId, {
                     clearIncompatibleRoles,
+                    syncScriptFabled: settings.autoImportScriptFabled,
+                    locale,
                   }),
                 { blocking: true },
               )
@@ -3723,7 +3950,11 @@ export function MatchEditorPage() {
                   service.setScriptSnapshot(
                     current,
                     attachSavedScriptLink(script.snapshot, script),
-                    { clearIncompatibleRoles },
+                    {
+                      clearIncompatibleRoles,
+                      syncScriptFabled: settings.autoImportScriptFabled,
+                      locale,
+                    },
                   ),
                 { blocking: true },
               )

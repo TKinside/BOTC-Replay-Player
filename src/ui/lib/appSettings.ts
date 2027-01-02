@@ -81,6 +81,8 @@ export interface AppSettings {
   defaultPlayerNameSuffix: string
   /** Initial phases generated when creating a new match. */
   initialPhaseMode: InitialPhaseMode
+  /** Automatically import script Fabled / Loric roles into Setup phase when creating a match. */
+  autoImportScriptFabled: boolean
   /** Long-image export logical width in px (640 / 720 / 960). */
   exportWidth: ExportWidth
   /** Long-image export DPR multiplier (1 / 2 / 3), subject to canvas limits. */
@@ -124,6 +126,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultPlayerNamePrefix: '',
   defaultPlayerNameSuffix: '',
   initialPhaseMode: 'setup-only',
+  autoImportScriptFabled: true,
   exportWidth: DEFAULT_LONG_IMAGE_STYLE.exportWidth,
   exportScale: DEFAULT_LONG_IMAGE_STYLE.exportScale,
   exportTheme: DEFAULT_LONG_IMAGE_STYLE.exportTheme,
@@ -303,6 +306,10 @@ function normalizeAppSettings(raw: unknown): AppSettings {
           )
         : DEFAULT_APP_SETTINGS.defaultPlayerNameSuffix,
     initialPhaseMode: normalizeInitialPhaseMode(obj.initialPhaseMode),
+    autoImportScriptFabled:
+      typeof obj.autoImportScriptFabled === 'boolean'
+        ? obj.autoImportScriptFabled
+        : DEFAULT_APP_SETTINGS.autoImportScriptFabled,
     exportWidth: normalizeExportWidth(obj.exportWidth),
     exportScale: normalizeExportScale(obj.exportScale),
     exportTheme: normalizeExportTheme(obj.exportTheme),

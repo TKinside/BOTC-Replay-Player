@@ -65,6 +65,8 @@
     "drunk": "醉酒",
     "mad": "疯狂",
     "dead": "死亡",
+    "fakeDead": "假死",
+    "livingCorpse": "活尸",
     "alive": "存活"
   },
   "phase": {

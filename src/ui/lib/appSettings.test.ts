@@ -215,4 +215,28 @@ describe('appSettings persistence', () => {
     expect(clean.showPhaseEnLabel).toBe(true)
     expect(clean.showMatchAwards).toBe(true)
   })
+
+  it('persists autoImportScriptFabled (default true) and upgrades legacy storage safely', () => {
+    const storage = createMemoryStorage()
+    expect(DEFAULT_APP_SETTINGS.autoImportScriptFabled).toBe(true)
+    expect(loadAppSettings(storage).autoImportScriptFabled).toBe(true)
+
+    const disabled = updateAppSettings({ autoImportScriptFabled: false }, storage)
+    expect(disabled.autoImportScriptFabled).toBe(false)
+    expect(loadAppSettings(storage).autoImportScriptFabled).toBe(false)
+
+    // Legacy v1 payload missing autoImportScriptFabled defaults to true
+    storage.setItem(
+      APP_SETTINGS_STORAGE_KEY,
+      JSON.stringify({ initialPhaseMode: 'setup-only' }),
+    )
+    expect(loadAppSettings(storage).autoImportScriptFabled).toBe(true)
+
+    // Invalid non-boolean value falls back to true
+    storage.setItem(
+      APP_SETTINGS_STORAGE_KEY,
+      JSON.stringify({ autoImportScriptFabled: 'nope' }),
+    )
+    expect(loadAppSettings(storage).autoImportScriptFabled).toBe(true)
+  })
 })

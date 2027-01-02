@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase } from '@/domain'
@@ -6,6 +6,7 @@ import type { EffectivePlayer } from '@/lib/playerTimeline'
 import { localizeRoleName } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
+import type { NominationSessionRecord } from '../lib/fieldStatsReport'
 import { formatShortcutLabel, LOG_SHORTCUT_META, type LogShortcutMap } from '../lib/logShortcuts'
 import {
   computeMajorityVotes,
@@ -64,6 +65,13 @@ interface LogCommandDeskProps {
   isMac: boolean
   shortcutHelpOpen: boolean
   onToggleShortcutHelp: () => void
+  openNominationSessions?: readonly NominationSessionRecord[]
+  onNominationSpeech?: (
+    session: NominationSessionRecord,
+    speaker: 'nominator' | 'nominee',
+  ) => void
+  onNominationDialogue?: (session: NominationSessionRecord) => void
+  onNominationVote?: (session: NominationSessionRecord) => void
 }
 
 function PhaseStepperIconGlyph({ tone }: { tone: PhaseAccentTone }) {
@@ -226,11 +234,44 @@ export function LogCommandDesk({
   isMac,
   shortcutHelpOpen,
   onToggleShortcutHelp,
+  openNominationSessions,
+  onNominationSpeech,
+  onNominationDialogue,
+  onNominationVote,
 }: LogCommandDeskProps) {
   const { locale, t } = useLocale(['composer', 'settings'])
   const motionOn = useMotionEnabled()
   const tone = resolvePhaseAccentTone(selectedPhase?.kind)
   const majorityVotes = computeMajorityVotes(alivePlayerCount)
+  const [selectedNominationSessionId, setSelectedNominationSessionId] =
+    useState<string | null>(null)
+
+  const activeNominationSession = useMemo(() => {
+    if (!openNominationSessions || openNominationSessions.length === 0) {
+      return null
+    }
+    if (selectedNominationSessionId) {
+      const matched = openNominationSessions.find(
+        (s) => s.id === selectedNominationSessionId,
+      )
+      if (matched) return matched
+    }
+    return openNominationSessions[openNominationSessions.length - 1] ?? null
+  }, [openNominationSessions, selectedNominationSessionId])
+
+  const formatNominationPlayer = (playerId?: string): string => {
+    if (!playerId) return t('playerSteps.playerFallback')
+    const player = sortedPlayers.find((p) => p.id === playerId)
+    if (!player) return t('playerSteps.playerFallback')
+    return match.settings.showSeatNumbers
+      ? `${player.seatIndex + 1}.${player.name}`
+      : player.name
+  }
+
+  const formatNominationTarget = (session: NominationSessionRecord): string =>
+    session.targetStoryteller
+      ? t('playerSteps.storytellerTarget')
+      : formatNominationPlayer(session.targetId)
 
   const currentPhaseIndex = useMemo(
     () => match.phases.findIndex((p) => p.id === effectiveSelectedPhaseId),
@@ -849,6 +890,132 @@ export function LogCommandDesk({
             </button>
           </div>
         </div>
+
+        {/* Tier 2.5 (Contextual): Active Split-Nomination Bar */}
+        <AnimatePresence initial={false}>
+          {activeNominationSession && (
+            <motion.div
+              key="nomination-in-progress-bar"
+              data-testid="nomination-in-progress-bar"
+              initial={
+                motionOn
+                  ? { height: 0, opacity: 0, overflow: 'hidden' }
+                  : false
+              }
+              animate={{
+                height: 'auto',
+                opacity: 1,
+                transitionEnd: { overflow: 'visible' },
+              }}
+              exit={
+                motionOn
+                  ? { height: 0, opacity: 0, overflow: 'hidden' }
+                  : undefined
+              }
+              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+              className="border-t border-[var(--brass)]/50 bg-[var(--accent)]/[0.045] px-3 py-1.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rotate-45 bg-[var(--accent)]"
+                  />
+                  <span
+                    data-testid="nomination-in-progress-summary"
+                    className="font-medium text-[var(--ink)]"
+                  >
+                    {t('desk.nominationActiveSummary', {
+                      nominator: formatNominationPlayer(
+                        activeNominationSession.nominatorId,
+                      ),
+                      nominee: formatNominationTarget(activeNominationSession),
+                    })}
+                  </span>
+                  {openNominationSessions &&
+                    openNominationSessions.length > 1 && (
+                      <div
+                        role="tablist"
+                        aria-label={t('desk.nominationSwitchAria')}
+                        className="ml-1 inline-flex flex-wrap items-center gap-1"
+                      >
+                        {openNominationSessions.map((session) => {
+                          const isCurrent =
+                            session.id === activeNominationSession.id
+                          return (
+                            <button
+                              key={session.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isCurrent}
+                              data-testid={`nomination-session-tab-${session.id}`}
+                              onClick={() =>
+                                setSelectedNominationSessionId(session.id)
+                              }
+                              className={`h-6 rounded-[2px] border px-1.5 text-[11px] transition-colors ${
+                                isCurrent
+                                  ? 'border-[var(--accent)]/60 bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
+                                  : 'border-[var(--line)] bg-[var(--bg-elevated)]/80 text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                              }`}
+                            >
+                              {formatNominationPlayer(session.nominatorId)} →{' '}
+                              {formatNominationTarget(session)}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="nomination-bar-nominator-speech"
+                    onClick={() =>
+                      onNominationSpeech?.(
+                        activeNominationSession,
+                        'nominator',
+                      )
+                    }
+                    className="inline-flex h-7 items-center rounded-[2px] border border-[var(--line-ornament)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                  >
+                    {t('desk.nominationNominatorSpeech')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="nomination-bar-nominee-speech"
+                    onClick={() =>
+                      onNominationSpeech?.(activeNominationSession, 'nominee')
+                    }
+                    className="inline-flex h-7 items-center rounded-[2px] border border-[var(--line-ornament)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                  >
+                    {t('desk.nominationNomineeSpeech')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="nomination-bar-dialogue"
+                    onClick={() =>
+                      onNominationDialogue?.(activeNominationSession)
+                    }
+                    className="inline-flex h-7 items-center rounded-[2px] border border-[var(--line-ornament)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                  >
+                    {t('desk.nominationDialogue')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="nomination-bar-vote"
+                    onClick={() =>
+                      onNominationVote?.(activeNominationSession)
+                    }
+                    className="inline-flex h-7 items-center rounded-[2px] border border-[var(--accent)]/60 bg-[var(--accent)]/12 px-2.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)]/20"
+                  >
+                    {t('desk.nominationVote')}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Tier 3 (Expandable): Log Search & Player Filter Drawer */}
         <AnimatePresence initial={false}>

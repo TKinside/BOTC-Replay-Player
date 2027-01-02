@@ -7,6 +7,7 @@ import {
   buildFieldStatsReport,
   buildLastNightDeathReviveReport,
   buildTodayVotesReport,
+  collectPhaseNominationVotes,
   composeFieldStatsReportOption,
   countPhaseDeaths,
   demonRefs,
@@ -14,9 +15,12 @@ import {
   extractLifeStateChanges,
   extractPhaseVotedPlayerIds,
   FIELD_STATS_REPORT_OPTIONS,
+  findOpenNominationSessions,
   goodCampNames,
   minionRefs,
   outsiderRefs,
+  readEventNominationSession,
+  readEventNominationVote,
   readEventVoteRecords,
   townsfolkNames,
   townsfolkRefs,
@@ -408,6 +412,208 @@ describe('fieldStatsReport', () => {
     expect(composeFieldStatsReportOption('today-votes', match, 'd2')).toBe(
       '今日无人投票',
     )
+  })
+
+  it('tracks open nomination sessions per phase and deduplicates split vs legacy votes by sessionId', () => {
+    const match = sampleMatch()
+    match.events = [
+      // Legacy combined nomination with votes
+      {
+        id: 'e-legacy',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p1提名了@#p2（2票）。',
+        at: '2026-01-01T00:01:00.000Z',
+        actorPlayerIds: ['p1'],
+        payload: {
+          voteRecords: [
+            { voterIds: ['p1', 'p3'], nomineeId: 'p2', votes: 2, hiddenInText: true },
+          ],
+        },
+      },
+      // Split session #1: opened then closed by nominationVote
+      {
+        id: 'e-s1-open',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p2提名了@#p3。',
+        at: '2026-01-01T00:02:00.000Z',
+        actorPlayerIds: ['p2'],
+        targetPlayerIds: ['p3'],
+        payload: {
+          nominationSession: {
+            id: 'nom-1',
+            nominatorId: 'p2',
+            targetId: 'p3',
+            status: 'open',
+          },
+        },
+      },
+      {
+        id: 'e-s1-speech',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p2 发言：我觉得他是投毒者。',
+        at: '2026-01-01T00:02:30.000Z',
+        payload: { nominationSessionId: 'nom-1' },
+      },
+      {
+        id: 'e-s1-vote',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p2提名@#p3投票结果：3票（投票：@#p2、@#p3、@#p4）。',
+        at: '2026-01-01T00:03:00.000Z',
+        actorPlayerIds: ['p2'],
+        targetPlayerIds: ['p3'],
+        payload: {
+          nominationSessionId: 'nom-1',
+          nominationVote: {
+            sessionId: 'nom-1',
+            nominatorId: 'p2',
+            targetId: 'p3',
+            voteCount: 3,
+          },
+          voteRecords: [
+            {
+              sessionId: 'nom-1',
+              voterIds: ['p2', 'p3', 'p4'],
+              nomineeId: 'p3',
+              votes: 3,
+              hiddenInText: false,
+            },
+          ],
+        },
+      },
+      // Duplicate vote event with the same sessionId must be deduplicated
+      {
+        id: 'e-s1-vote-dup',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p2提名@#p3投票结果：3票（投票：@#p2、@#p3、@#p4）。',
+        at: '2026-01-01T00:03:10.000Z',
+        payload: {
+          nominationVote: {
+            sessionId: 'nom-1',
+            nominatorId: 'p2',
+            targetId: 'p3',
+            voteCount: 3,
+          },
+          voteRecords: [
+            {
+              sessionId: 'nom-1',
+              voterIds: ['p2', 'p3', 'p4'],
+              nomineeId: 'p3',
+              votes: 3,
+            },
+          ],
+        },
+      },
+      // Split session #2: still open in d1 (Storyteller target)
+      {
+        id: 'e-s2-open',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p4提名了说书人。',
+        at: '2026-01-01T00:04:00.000Z',
+        actorPlayerIds: ['p4'],
+        payload: {
+          nominationSession: {
+            id: 'nom-2',
+            nominatorId: 'p4',
+            targetStoryteller: true,
+            status: 'open',
+          },
+        },
+      },
+      // Open session in d2 must not leak into d1
+      {
+        id: 'e-s3-open-d2',
+        phaseId: 'd2',
+        typeId: 'announce',
+        text: '@#p1提名了@#p4。',
+        at: '2026-01-01T00:05:00.000Z',
+        payload: {
+          nominationSession: {
+            id: 'nom-3',
+            nominatorId: 'p1',
+            targetId: 'p4',
+            status: 'open',
+          },
+        },
+      },
+    ]
+
+    expect(readEventNominationSession(match.events[1]!)).toEqual({
+      id: 'nom-1',
+      nominatorId: 'p2',
+      targetId: 'p3',
+      status: 'open',
+    })
+    expect(readEventNominationVote(match.events[3]!)).toEqual({
+      sessionId: 'nom-1',
+      nominatorId: 'p2',
+      targetId: 'p3',
+      voteCount: 3,
+    })
+
+    const openD1 = findOpenNominationSessions(match.events, 'd1')
+    expect(openD1).toEqual([
+      {
+        id: 'nom-2',
+        nominatorId: 'p4',
+        targetStoryteller: true,
+        status: 'open',
+        eventId: 'e-s2-open',
+        phaseId: 'd1',
+      },
+    ])
+    const openD2 = findOpenNominationSessions(match.events, 'd2')
+    expect(openD2).toHaveLength(1)
+    expect(openD2[0]?.id).toBe('nom-3')
+
+    const voteSummaries = collectPhaseNominationVotes(match, 'd1')
+    expect(voteSummaries).toEqual([
+      {
+        eventId: 'e-legacy',
+        nominatorId: 'p1',
+        targetId: 'p2',
+        voteCount: 2,
+        voterIds: ['p1', 'p3'],
+      },
+      {
+        sessionId: 'nom-1',
+        eventId: 'e-s1-vote',
+        nominatorId: 'p2',
+        targetId: 'p3',
+        voteCount: 3,
+        voterIds: ['p2', 'p3', 'p4'],
+      },
+    ])
+    expect(extractPhaseVotedPlayerIds(match, 'd1')).toEqual(['p1', 'p2', 'p3', 'p4'])
+  })
+
+  it('handles fake-dead (town-square dead), living-corpse (town-square alive), and ignores 【代报】 clauses', () => {
+    const match = sampleMatch()
+    expect(
+      extractLifeStateChanges(
+        { typeId: 'announce', text: '@#p2假死了。' },
+        { roles: match.script.roles, players: match.players },
+      ),
+    ).toEqual([{ playerId: 'p2', alive: false }])
+
+    expect(
+      extractLifeStateChanges(
+        { typeId: 'announce', text: '@#p2进入了活尸状态。' },
+        { roles: match.script.roles, players: match.players },
+      ),
+    ).toEqual([{ playerId: 'p2', alive: true }])
+
+    expect(
+      extractLifeStateChanges(
+        { typeId: 'announce', text: '@#p1【代报】@#p2死亡了。' },
+        { roles: match.script.roles, players: match.players },
+      ),
+    ).toEqual([])
   })
 })
 

@@ -341,4 +341,64 @@ describe('TownsquareScriptAdapter', () => {
       expect(blankVersion.snapshot.version).toBeUndefined()
     }
   })
+
+  it('resolves bare official Fabled and Loric IDs via wikiSpecialRoles fallback without warnings', () => {
+    const result = parseTownsquareScript([
+      { id: '_meta', name: '传奇测试剧本' },
+      'imp',
+      'angel',
+      'djinn',
+      'bootlegger',
+      'spirit_of_ivory',
+      { id: 'ferryman' },
+      {
+        id: 'loric_moon_seal',
+        name: '月印奇遇',
+        team: 'loric',
+        ability: '每晚满月时触发额外效果。',
+      },
+    ])
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.warnings).toEqual([])
+
+    const byId = new Map(result.snapshot.roles.map((r) => [r.id, r]))
+    expect(byId.get('angel')).toMatchObject({
+      id: 'angel',
+      name: '天使',
+      faction: 'fabled',
+      source: 'official',
+    })
+    expect(byId.get('angel')?.ability).toBeTruthy()
+    expect(byId.get('djinn')).toMatchObject({
+      id: 'djinn',
+      name: '灯神',
+      faction: 'fabled',
+      source: 'official',
+    })
+    expect(byId.get('bootlegger')).toMatchObject({
+      id: 'bootlegger',
+      name: '私货商人',
+      faction: 'loric',
+      source: 'official',
+    })
+    expect(byId.get('spiritofivory')).toMatchObject({
+      id: 'spiritofivory',
+      name: '圣洁之魂',
+      faction: 'fabled',
+      source: 'official',
+    })
+    expect(byId.get('ferryman')).toMatchObject({
+      id: 'ferryman',
+      name: '摆渡人',
+      faction: 'fabled',
+      source: 'official',
+    })
+    expect(byId.get('loricmoonseal')).toMatchObject({
+      id: 'loricmoonseal',
+      name: '月印奇遇',
+      faction: 'loric',
+      ability: '每晚满月时触发额外效果。',
+    })
+  })
 })

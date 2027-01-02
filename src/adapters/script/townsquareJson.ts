@@ -1,5 +1,6 @@
 import type { RoleDef, ScriptSnapshot } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
+import { lookupOfficialSpecialFabledRole } from '@/lib/grimoireSetup'
 import { normalizeScriptVersion } from '@/lib/scriptVersioning'
 import { lookupWikiRole } from '@/lib/wikiRoleIndex'
 import { cleanRoleId, mapTeamToFaction } from './normalize'
@@ -152,19 +153,21 @@ function resolveCatalogEntryDirect(
   if (fromOfficial) return fromOfficial
 
   const wikiHit = lookupWikiRole({ id: candidateId, name: '' }, locale)
-  if (!wikiHit) return undefined
-
-  const setup = Boolean(wikiHit.mechanics?.timing.includes('setup'))
-  return {
-    id: cleanRoleId(wikiHit.id) || candidateId,
-    name: wikiHit.name,
-    faction: wikiHit.faction,
-    ability: wikiHit.ability,
-    iconKey: wikiHit.id,
-    reminders: wikiHit.mechanics?.reminders?.map((r) => r.label),
-    source: 'official',
-    ...(setup ? { raw: { id: wikiHit.id, setup: true } } : {}),
+  if (wikiHit) {
+    const setup = Boolean(wikiHit.mechanics?.timing.includes('setup'))
+    return {
+      id: cleanRoleId(wikiHit.id) || candidateId,
+      name: wikiHit.name,
+      faction: wikiHit.faction,
+      ability: wikiHit.ability,
+      iconKey: wikiHit.id,
+      reminders: wikiHit.mechanics?.reminders?.map((r) => r.label),
+      source: 'official',
+      ...(setup ? { raw: { id: wikiHit.id, setup: true } } : {}),
+    }
   }
+
+  return lookupOfficialSpecialFabledRole(candidateId, locale)
 }
 
 /**

@@ -1,8 +1,9 @@
-import { useState, type Dispatch } from 'react'
+import { useMemo, useState, type Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
-import type {
-  AbilitySuggestion,
-  AbilitySuggestionReport,
+import {
+  inferAbilitySuggestionReport,
+  type AbilitySuggestion,
+  type AbilitySuggestionReport,
 } from '@/lib/abilitySuggestions'
 import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import type { WikiReminderClearAt } from '@/lib/wikiRoleIndex'
@@ -13,6 +14,7 @@ import {
 } from '@/lib/customTextCompose'
 import {
   NO_ABILITY_STATUS_LABEL,
+  type PlayerLiveStatus,
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
 import { shouldAutoFocusRoleSearch } from '@/lib/roleAssignFlow'
@@ -53,8 +55,11 @@ import {
   getStatusAnomalyGroups,
 } from '../../lib/playerRecordActions'
 import {
+  getClaimFactionOrAlignmentChips,
+  NOMINATE_SPLIT_START_OPTION_ID,
   playerLogLabel,
   playerOptionLabel,
+  sanitizeClaimSuggestion,
   toneClass,
   type ActiveActorSubject,
   type RecordComposerAction,
@@ -195,15 +200,40 @@ export function RecordPlayerSteps({
   onSelectDraftImages,
 }: Props) {
   const { locale, t } = useLocale('composer')
+  const td = (
+    key: string,
+    zhFallback: string,
+    enFallback: string,
+    vars?: Record<string, string | number>,
+  ): string => {
+    const defaultValue = locale === 'en' ? enFallback : zhFallback
+    return (t as (k: string, opts: Record<string, unknown>) => string)(key, {
+      defaultValue,
+      ...(vars ?? {}),
+    })
+  }
   const motionOn = useMotionEnabled()
   const { pending, recordPicker } = state
   const isEditing = Boolean(state.session?.editingEventId)
   const actorHeading =
     activeSubject?.displayLabel ?? t('playerSteps.playerFallback')
-  const showCauseBanner = !pending.claimActionMode
+  const showCauseBanner = !pending.claimActionMode && !state.proxyReport?.active
   const [expandedWikiKey, setExpandedWikiKey] = useState<string | null>(null)
   const [expandedSecondaryKey, setExpandedSecondaryKey] = useState<string | null>(null)
   const [expandedGlobalSecondary, setExpandedGlobalSecondary] = useState(false)
+  const [proxyTargetExpanded, setProxyTargetExpanded] = useState(false)
+  const proxyRoleDef =
+    state.proxyReport?.active && state.proxyReport.roleId
+      ? match.script.roles.find((r) => r.id === state.proxyReport!.roleId)
+      : undefined
+  const proxyAbilityReport = useMemo(() => {
+    if (!proxyRoleDef) return null
+    const raw = inferAbilitySuggestionReport(proxyRoleDef, { locale })
+    return {
+      ...raw,
+      suggestions: raw.suggestions.map(sanitizeClaimSuggestion),
+    }
+  }, [proxyRoleDef, locale])
   const activeRoleScopeKey = `${pendingPlayer?.id ?? ''}:${pendingPlayerEffectiveRole?.id ?? ''}`
   const isWikiExpanded = expandedWikiKey === activeRoleScopeKey
   const isSecondaryExpanded = expandedSecondaryKey === activeRoleScopeKey
@@ -405,6 +435,8 @@ export function RecordPlayerSteps({
   }
 
   if (recordPicker === 'nominate-execute') {
+    const firstOpt = nominateExecuteOptions[0]
+    const restOpts = nominateExecuteOptions.slice(1)
     return (
       <div className="flex flex-col gap-2">
         {showCauseBanner && (
@@ -417,26 +449,75 @@ export function RecordPlayerSteps({
           />
         )}
         <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
-        {nominateExecuteOptions.map((opt, i) => (
+        {firstOpt && (
           <button
-            key={opt.id}
+            key={firstOpt.id}
             type="button"
-            data-quick-pick-index={i < 9 ? i + 1 : undefined}
+            data-quick-pick-index={1}
             onClick={() =>
-              dispatch({ type: 'PICK_NOMINATE_EXECUTE_OPTION', option: opt })
+              dispatch({ type: 'PICK_NOMINATE_EXECUTE_OPTION', option: firstOpt })
             }
-            className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
+            className="flex min-h-12 w-full items-center justify-between gap-2 bg-[var(--bg-deep)]/40 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation"
           >
-            <span>{opt.label}</span>
-            {showQuickDigits && i < 9 && (
+            <span>{firstOpt.label}</span>
+            {showQuickDigits && (
               <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
-                {i + 1}
+                1
               </kbd>
             )}
           </button>
-        ))}
+        )}
+        <button
+          key={NOMINATE_SPLIT_START_OPTION_ID}
+          type="button"
+          data-testid="nominate-split-start-btn"
+          data-quick-pick-index={2}
+          onClick={() => dispatch({ type: 'START_NOMINATE_SPLIT' })}
+          className="flex min-h-12 w-full items-center justify-between gap-2 border-t border-[var(--line)] bg-[var(--bg-elevated)]/75 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation hover:bg-[var(--bg-elevated)]"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">
+              {td(
+                'playerSteps.nominateSplitStartLabel',
+                '发起提名（插发言/对话后记票）',
+                'Start Nomination (speak/discuss, then count votes)',
+              )}
+            </span>
+            <span className="mt-0.5 block text-[11px] text-[var(--ink-muted)]">
+              {td(
+                'playerSteps.nominateSplitStartHint',
+                '先写入提名开启记录，可在日志插发言后再独立记票',
+                'Logs opening first; insert speeches/notes before counting votes',
+              )}
+            </span>
+          </span>
+          {showQuickDigits && (
+            <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+              2
+            </kbd>
+          )}
+        </button>
+        {restOpts.map((opt, idx) => {
+          const quickIdx = idx + 3
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              data-quick-pick-index={quickIdx <= 9 ? quickIdx : undefined}
+              onClick={() =>
+                dispatch({ type: 'PICK_NOMINATE_EXECUTE_OPTION', option: opt })
+              }
+              className="flex min-h-12 w-full items-center justify-between gap-2 border-t border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation"
+            >
+              <span>{opt.label}</span>
+              {showQuickDigits && quickIdx <= 9 && (
+                <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                  {quickIdx}
+                </kbd>
+              )}
+            </button>
+          )
+        })}
         <button
           type="button"
           data-composer-back="true"
@@ -453,8 +534,18 @@ export function RecordPlayerSteps({
   }
 
   if (recordPicker === 'nominate-target') {
+    const isSplitStart = state.nominationSplit?.kind === 'start'
     return (
       <div className="flex flex-col gap-2">
+        {isSplitStart && (
+          <p className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-elevated)]/80 px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--ink-muted)]">
+            {td(
+              'playerSteps.nominateSplitTargetHint',
+              '选定目标后将立即写入独立提名开启记录，随后可在操作台插发言并记票。',
+              'Picking a target immediately logs the nomination opening so you can add speeches and count votes later.',
+            )}
+          </p>
+        )}
         <CompactSeatGrid
           match={match}
           players={sortedPlayers}
@@ -462,6 +553,20 @@ export function RecordPlayerSteps({
           showQuickDigits={showQuickDigits}
           onSelect={(p) => dispatch({ type: 'PICK_NOMINATE_TARGET', target: p })}
         />
+        {isSplitStart && (
+          <button
+            type="button"
+            data-testid="nominate-split-storyteller-btn"
+            onClick={() => dispatch({ type: 'PICK_NOMINATE_SPLIT_STORYTELLER' })}
+            className="btn-secondary min-h-10 w-full px-3 py-2 text-xs text-[var(--ink)]"
+          >
+            {td(
+              'playerSteps.nominateSplitStorytellerBtn',
+              '提名说书人（无神论者在场）',
+              'Nominate Storyteller (Atheist)',
+            )}
+          </button>
+        )}
         <button
           type="button"
           data-composer-back="true"
@@ -477,6 +582,7 @@ export function RecordPlayerSteps({
   }
 
   if (recordPicker === 'nominate-votes') {
+    const isSplitVote = state.nominationSplit?.kind === 'vote'
     const targetPlayer = pending.pendingNominateTargetId
       ? activePhasePlayers.find((p) => p.id === pending.pendingNominateTargetId)
       : undefined
@@ -488,6 +594,15 @@ export function RecordPlayerSteps({
           : t('playerSteps.playerTargetFallback')
     return (
       <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        {isSplitVote && (
+          <p className="mb-1 text-[11px] font-medium text-[var(--brass)]">
+            {td(
+              'playerSteps.nominateSplitVoteHeading',
+              '结算提名投票',
+              'Close Nomination & Count Votes',
+            )}
+          </p>
+        )}
         <p className="mb-2 text-sm text-[var(--ink)]">
           {locale === 'en'
             ? `${actorHeading} ${t('playerSteps.nominatedVerb')} ${targetLabel}`
@@ -711,9 +826,11 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            {pending.pendingNominateOptionId === 'nominate-storyteller'
-              ? t('playerSteps.backToNominate')
-              : t('playerSteps.backToPlayerList')}
+            {isSplitVote
+              ? t('modal.cancel')
+              : pending.pendingNominateOptionId === 'nominate-storyteller'
+                ? t('playerSteps.backToNominate')
+                : t('playerSteps.backToPlayerList')}
           </button>
         </div>
       </div>
@@ -967,8 +1084,37 @@ export function RecordPlayerSteps({
   }
 
   if (recordPicker === 'death-revive') {
+    const trueRoleId =
+      pendingPlayer?.cognitiveOverrideRoleId ?? pendingPlayer?.roleId
+    const liveStatus = pendingPlayer
+      ? (liveStatusSync.byPlayerId.get(pendingPlayer.id) as
+          | (PlayerLiveStatus & { fakeDead?: boolean; livingCorpse?: boolean })
+          | undefined)
+      : undefined
+    const showZombuulHint =
+      !pending.claimActionMode &&
+      trueRoleId?.toLowerCase() === 'zombuul' &&
+      !liveStatus?.dead &&
+      !liveStatus?.fakeDead &&
+      !liveStatus?.livingCorpse
+
     return (
       <div className="flex flex-col gap-2">
+        {showZombuulHint && (
+          <div
+            data-testid="zombuul-fake-death-hint"
+            className="flex items-start gap-2 rounded-[2px] border border-[var(--accent)]/45 bg-[var(--accent)]/[0.08] px-3 py-2 text-xs leading-relaxed text-[var(--accent)]"
+          >
+            <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+            <span className="font-medium">
+              {td(
+                'playerSteps.zombuulFirstDeathHint',
+                '该角色为活尸，首次死亡建议选假死',
+                'This player is the Zombuul — Fake Death is recommended on first death',
+              )}
+            </span>
+          </div>
+        )}
         {showCauseBanner && (
           <CausePlayerBanner
             match={match}
@@ -1000,6 +1146,57 @@ export function RecordPlayerSteps({
         ))}
         <button
           type="button"
+          data-testid="death-option-fake-dead"
+          data-quick-pick-index={deathReviveCategories.length + 1}
+          onClick={() =>
+            dispatch({ type: 'PICK_SPECIAL_DEATH_STATE', stateKind: 'fake-dead' })
+          }
+          className={`flex min-h-12 w-full items-center justify-between gap-2 border-t border-[var(--line)] px-3 py-2.5 text-left text-sm touch-manipulation ${
+            showZombuulHint
+              ? 'bg-[var(--accent)]/[0.08] font-medium text-[var(--accent)]'
+              : 'bg-[var(--bg-deep)]/40 text-[var(--ink)]'
+          }`}
+        >
+          <span>
+            {td(
+              'playerSteps.deathFakeDeadLabel',
+              '假死（真实存活 · 广场显死）',
+              'Fake Death (Really Alive · Appears Dead)',
+            )}
+          </span>
+          {showQuickDigits && deathReviveCategories.length + 1 <= 9 && (
+            <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+              {deathReviveCategories.length + 1}
+            </kbd>
+          )}
+        </button>
+        <button
+          type="button"
+          data-testid="death-option-living-corpse"
+          data-quick-pick-index={deathReviveCategories.length + 2}
+          onClick={() =>
+            dispatch({
+              type: 'PICK_SPECIAL_DEATH_STATE',
+              stateKind: 'living-corpse',
+            })
+          }
+          className="flex min-h-12 w-full items-center justify-between gap-2 border-t border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation"
+        >
+          <span>
+            {td(
+              'playerSteps.deathLivingCorpseLabel',
+              '活尸（真实死亡 · 广场显活）',
+              'Living Corpse (Really Dead · Appears Alive)',
+            )}
+          </span>
+          {showQuickDigits && deathReviveCategories.length + 2 <= 9 && (
+            <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+              {deathReviveCategories.length + 2}
+            </kbd>
+          )}
+        </button>
+        <button
+          type="button"
           data-composer-back="true"
           onClick={() =>
             dispatch({
@@ -1017,8 +1214,39 @@ export function RecordPlayerSteps({
   }
 
   if (recordPicker === 'death-revive-option' && pendingDeathReviveCategory) {
+    const isDeathCategory = pendingDeathReviveCategory.id === 'death'
+    const trueRoleId =
+      pendingPlayer?.cognitiveOverrideRoleId ?? pendingPlayer?.roleId
+    const liveStatus = pendingPlayer
+      ? (liveStatusSync.byPlayerId.get(pendingPlayer.id) as
+          | (PlayerLiveStatus & { fakeDead?: boolean; livingCorpse?: boolean })
+          | undefined)
+      : undefined
+    const showZombuulHint =
+      isDeathCategory &&
+      !pending.claimActionMode &&
+      trueRoleId?.toLowerCase() === 'zombuul' &&
+      !liveStatus?.dead &&
+      !liveStatus?.fakeDead &&
+      !liveStatus?.livingCorpse
+
     return (
       <div className="flex flex-col gap-2">
+        {showZombuulHint && (
+          <div
+            data-testid="zombuul-fake-death-hint"
+            className="flex items-start gap-2 rounded-[2px] border border-[var(--accent)]/45 bg-[var(--accent)]/[0.08] px-3 py-2 text-xs leading-relaxed text-[var(--accent)]"
+          >
+            <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+            <span className="font-medium">
+              {td(
+                'playerSteps.zombuulFirstDeathHint',
+                '该角色为活尸，首次死亡建议选假死',
+                'This player is the Zombuul — Fake Death is recommended on first death',
+              )}
+            </span>
+          </div>
+        )}
         {showCauseBanner && (
           <CausePlayerBanner
             match={match}
@@ -1042,6 +1270,48 @@ export function RecordPlayerSteps({
             {opt.label}
           </button>
         ))}
+        {isDeathCategory && (
+          <>
+            <button
+              type="button"
+              data-testid="death-sub-option-fake-dead"
+              onClick={() =>
+                dispatch({
+                  type: 'PICK_SPECIAL_DEATH_STATE',
+                  stateKind: 'fake-dead',
+                })
+              }
+              className={`flex min-h-12 w-full items-center border-t border-[var(--line)] px-3 py-2.5 text-left text-sm touch-manipulation ${
+                showZombuulHint
+                  ? 'bg-[var(--accent)]/[0.08] font-medium text-[var(--accent)]'
+                  : 'bg-[var(--bg-deep)]/40 text-[var(--ink)]'
+              }`}
+            >
+              {td(
+                'playerSteps.deathFakeDeadLabel',
+                '假死（真实存活 · 广场显死）',
+                'Fake Death (Really Alive · Appears Dead)',
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="death-sub-option-living-corpse"
+              onClick={() =>
+                dispatch({
+                  type: 'PICK_SPECIAL_DEATH_STATE',
+                  stateKind: 'living-corpse',
+                })
+              }
+              className="flex min-h-12 w-full items-center border-t border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation"
+            >
+              {td(
+                'playerSteps.deathLivingCorpseLabel',
+                '活尸（真实死亡 · 广场显活）',
+                'Living Corpse (Really Dead · Appears Alive)',
+              )}
+            </button>
+          </>
+        )}
         <button
           type="button"
           data-composer-back="true"
@@ -1465,12 +1735,262 @@ export function RecordPlayerSteps({
     )
   }
 
+  if (
+    state.proxyReport?.active &&
+    state.proxyReport.step === 'role-picker' &&
+    recordPicker === 'claim-role-picker'
+  ) {
+    const selectedTarget = state.proxyReport.targetPlayerId
+      ? sortedPlayers.find((p) => p.id === state.proxyReport!.targetPlayerId)
+      : undefined
+    return (
+      <div
+        data-testid="proxy-role-picker"
+        className="flex flex-col gap-2.5"
+      >
+        <div className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--brass)]/[0.08] px-3 py-2 text-[11px] font-medium text-[#7A5B22]">
+          {td(
+            'playerSteps.proxyIsolationBanner',
+            '【代报】隔离模式 · 仅作信息记录，不修改真实状态',
+            '[Proxy] Isolated Mode · Logged as info only, never mutates real state',
+          )}
+        </div>
+
+        <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]/75">
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <button
+              type="button"
+              data-testid="proxy-target-player-toggle"
+              aria-expanded={proxyTargetExpanded}
+              onClick={() => setProxyTargetExpanded((v) => !v)}
+              className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-[var(--ink)] touch-manipulation"
+            >
+              <DisclosureChevronIcon
+                open={proxyTargetExpanded}
+                motionOn={motionOn}
+                className="size-3 shrink-0 text-[var(--ink-muted)]"
+              />
+              <span className="truncate font-medium">
+                {td(
+                  'playerSteps.proxyTargetToggleLabel',
+                  '指定被代报玩家（可选，留空为仅代报角色信息）',
+                  'Specify reported player (optional; leave empty for role-only)',
+                )}
+              </span>
+            </button>
+            {selectedTarget && (
+              <button
+                type="button"
+                data-testid="proxy-target-player-clear"
+                onClick={() =>
+                  dispatch({ type: 'SET_PROXY_TARGET_PLAYER', playerId: null })
+                }
+                className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                {td(
+                  'playerSteps.proxyTargetClear',
+                  '清空（仅代报角色）',
+                  'Clear (role-only)',
+                )}
+              </button>
+            )}
+          </div>
+          {!proxyTargetExpanded && (
+            <p className="border-t border-[var(--line)]/60 px-3 py-1.5 text-[11px] text-[var(--ink-muted)]">
+              {selectedTarget
+                ? playerOptionLabel(match, selectedTarget, locale)
+                : td(
+                    'playerSteps.proxyTargetUnset',
+                    '未指定（仅代报角色信息）',
+                    'None (role-only proxy report)',
+                  )}
+            </p>
+          )}
+          {proxyTargetExpanded && (
+            <div className="border-t border-[var(--line)]/70 p-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {sortedPlayers.map((p) => {
+                  const active = state.proxyReport?.targetPlayerId === p.id
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`proxy-target-seat-${p.id}`}
+                      onClick={() => {
+                        dispatch({
+                          type: 'SET_PROXY_TARGET_PLAYER',
+                          playerId: active ? null : p.id,
+                        })
+                        if (!active) setProxyTargetExpanded(false)
+                      }}
+                      className={`min-h-8 rounded-[2px] border px-2 py-1 text-xs touch-manipulation ${
+                        active
+                          ? 'border-[var(--brass)] bg-[var(--brass)]/15 font-medium text-[#7A5B22]'
+                          : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[var(--brass)]/60'
+                      }`}
+                    >
+                      {playerOptionLabel(match, p, locale)}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
+          <div className="p-3">
+            <p className="mb-2 text-xs font-medium text-[var(--ink-muted)]">
+              {td(
+                'playerSteps.proxyRoleSectionLabel',
+                '优先选择要代报的角色',
+                'Pick the role to proxy-report',
+              )}
+            </p>
+            {match.script.roles.length > 0 ? (
+              <>
+                <label className="mb-2.5 block text-xs">
+                  <span className="sr-only">{t('playerSteps.searchRolesSr')}</span>
+                  <input
+                    type="search"
+                    enterKeyHint="search"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder={t('playerSteps.searchRolesPlaceholder')}
+                    value={pending.roleChangeQuery}
+                    onChange={(e) =>
+                      dispatch({
+                        type: 'SET_ROLE_CHANGE_QUERY',
+                        query: e.target.value,
+                      })
+                    }
+                    className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                  />
+                </label>
+                <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                  {groupedScriptRoles.map(([faction, list]) => (
+                    <div key={faction}>
+                      <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                        {getFactionLabel(faction as RoleDef['faction'], locale)}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {list.map((role) => (
+                          <button
+                            key={role.id}
+                            type="button"
+                            data-testid={`proxy-role-option-${role.id}`}
+                            onClick={() =>
+                              dispatch({ type: 'PICK_PROXY_ROLE', role })
+                            }
+                            className="min-h-9 rounded-[2px] touch-manipulation"
+                          >
+                            <RoleChip role={role} />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {groupedScriptRoles.length === 0 && (
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      {t('playerSteps.noMatchRole', {
+                        query: pending.roleChangeQuery.trim(),
+                      })}
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-[var(--ink-muted)]">
+                {t('playerSteps.emptyScriptRoles')}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            data-composer-back="true"
+            onClick={() =>
+              dispatch({
+                type: 'NAVIGATE_BACK',
+                target: 'player-from-claim-picker',
+              })
+            }
+            className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          >
+            {t('playerSteps.backToActions')}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   if (recordPicker === 'claim-role-picker') {
+    const claimQuickChips = getClaimFactionOrAlignmentChips(locale)
     return (
       <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
+        <div className="border-b border-[var(--line)] bg-[var(--bg-elevated)]/80 p-3">
+          <div className="mb-2.5 flex flex-col gap-2">
+            <button
+              type="button"
+              data-testid="claim-direct-learn-btn"
+              onClick={() => dispatch({ type: 'OPEN_CLAIM_DIRECT_LEARN' })}
+              className="flex min-h-10 w-full items-center justify-between gap-2 rounded-[2px] border border-[var(--crystal)]/55 bg-[var(--crystal)]/[0.08] px-3 py-2 text-left text-xs font-medium text-[var(--crystal)] transition hover:bg-[var(--crystal)]/[0.14] touch-manipulation"
+            >
+              <span>
+                {td(
+                  'playerSteps.claimDirectLearnBtn',
+                  '【声称】得知 xx（直达结构化得知）',
+                  '[Claimed] Learned… (Structured Learn)',
+                )}
+              </span>
+              <span aria-hidden className="text-sm">
+                ›
+              </span>
+            </button>
+          </div>
+          <p className="mb-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
+            {td(
+              'playerSteps.claimQuickFactionLabel',
+              '快速声称角色类型 / 阵营',
+              'Quick Claim Type / Alignment',
+            )}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {claimQuickChips.map((chip) => (
+              <button
+                key={chip.kind}
+                type="button"
+                data-testid={`claim-quick-chip-${chip.kind}`}
+                onClick={() =>
+                  dispatch({
+                    type: 'PICK_CLAIM_FACTION_OR_ALIGNMENT',
+                    kind: chip.kind,
+                  })
+                }
+                className={`min-h-8 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium transition hover:border-[var(--crystal)] touch-manipulation ${
+                  chip.tone === 'good'
+                    ? 'text-[var(--good)]'
+                    : chip.tone === 'evil'
+                      ? 'text-[var(--evil)]'
+                      : 'text-[var(--ink)]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="p-3">
           {match.script.roles.length > 0 ? (
             <>
+              <p className="mb-1.5 text-[11px] text-[var(--ink-muted)]">
+                {td(
+                  'playerSteps.claimSpecificRoleLabel',
+                  '或选择具体剧本角色',
+                  'Or pick a specific script role',
+                )}
+              </p>
               <label className="mb-2.5 block text-xs">
                 <span className="sr-only">{t('playerSteps.searchRolesSr')}</span>
                 <input
@@ -1615,6 +2135,207 @@ export function RecordPlayerSteps({
             {t('playerSteps.backToRoleList')}
           </button>
         </div>
+      </div>
+    )
+  }
+
+  if (
+    state.proxyReport?.active &&
+    state.proxyReport.step === 'followup' &&
+    recordPicker === 'claim-role-followup'
+  ) {
+    const proxySuggestions = proxyAbilityReport?.suggestions ?? []
+    const proxyTargetPlayer = state.proxyReport.targetPlayerId
+      ? sortedPlayers.find((p) => p.id === state.proxyReport!.targetPlayerId)
+      : undefined
+    const directLearnShortcuts = [
+      {
+        id: 'learn-yes-no' as const,
+        label: td('playerSteps.proxyLearnYesNo', '是 / 否', 'Yes / No'),
+      },
+      {
+        id: 'learn-number' as const,
+        label: td('playerSteps.proxyLearnNumber', '数字', 'Number'),
+      },
+      {
+        id: 'learn-players' as const,
+        label: td('playerSteps.proxyLearnPlayers', '玩家', 'Players'),
+      },
+      {
+        id: 'learn-roles' as const,
+        label: td('playerSteps.proxyLearnRoles', '角色', 'Roles'),
+      },
+      {
+        id: 'learn-alignment' as const,
+        label: td('playerSteps.proxyLearnAlignment', '阵营', 'Alignment'),
+      },
+      {
+        id: 'learn-custom' as const,
+        label: td('playerSteps.proxyLearnCustom', '自定义', 'Custom'),
+      },
+    ]
+
+    return (
+      <div data-testid="proxy-role-followup" className="flex flex-col gap-2.5">
+        <div className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)]/85 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="rounded border border-[var(--brass)]/50 bg-[var(--brass)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#7A5B22]">
+                {td('playerSteps.proxyFollowUpBadge', '【代报】', '[Proxy]')}
+              </span>
+              {proxyRoleDef && <RoleChip role={proxyRoleDef} />}
+              {proxyTargetPlayer && (
+                <span className="truncate text-xs text-[var(--ink-muted)]">
+                  · {playerOptionLabel(match, proxyTargetPlayer, locale)}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'NAVIGATE_BACK',
+                  target: 'proxy-followup-to-picker',
+                })
+              }
+              className="btn-secondary min-h-7 shrink-0 px-2 py-0.5 text-[11px]"
+            >
+              {td('playerSteps.proxyChangeRoleBtn', '更换角色', 'Change Role')}
+            </button>
+          </div>
+          <p className="mt-1.5 text-[11px] text-[#7A5B22]">
+            {td(
+              'playerSteps.proxyIsolationBanner',
+              '【代报】隔离模式 · 仅作信息记录，不修改真实状态',
+              '[Proxy] Isolated Mode · Logged as info only, never mutates real state',
+            )}
+          </p>
+          {proxyAbilityReport?.abilityText && (
+            <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-muted)]">
+              {proxyAbilityReport.abilityText}
+            </p>
+          )}
+        </div>
+
+        {proxySuggestions.length > 0 && (
+          <section
+            data-testid="proxy-followup-suggestions"
+            className="overflow-hidden rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-elevated)]/65"
+          >
+            {proxySuggestions.map((s, idx) => (
+              <button
+                key={`proxy-${proxyRoleDef?.id ?? 'proxy'}-${s.id}`}
+                type="button"
+                onClick={() =>
+                  dispatch({
+                    type: 'APPLY_PROXY_ABILITY_SUGGESTION',
+                    suggestion: s,
+                  })
+                }
+                className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2 text-left touch-manipulation transition hover:bg-[var(--bg-panel)]/70 ${
+                  idx > 0 ? 'border-t border-[var(--line)]/70' : ''
+                }`}
+              >
+                <PlayerActionIcon
+                  id={s.icon}
+                  className="size-4 shrink-0 text-[#7A5B22]"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium text-[var(--ink)]">
+                    {s.label}
+                  </span>
+                  <span className="block text-[11px] text-[var(--ink-muted)]">
+                    {s.hint}
+                  </span>
+                </span>
+                <span className="shrink-0 rounded border border-[var(--brass)]/45 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[#7A5B22]">
+                  {td('playerSteps.proxyFollowUpBadge', '【代报】', '[Proxy]')}
+                </span>
+              </button>
+            ))}
+          </section>
+        )}
+
+        <section className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-2.5">
+          <p className="mb-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
+            {td(
+              'playerSteps.proxyDirectLearnTitle',
+              '结构化得知（直达）',
+              'Structured Learn (Direct)',
+            )}
+          </p>
+          <div className="grid grid-cols-3 gap-1.5">
+            {directLearnShortcuts.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`proxy-learn-${item.id}`}
+                onClick={() =>
+                  dispatch({
+                    type: 'OPEN_PROXY_UNIVERSAL_ACTION',
+                    actionId: 'learn',
+                    learnOptionId: item.id,
+                  })
+                }
+                className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--brass)] touch-manipulation"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-2 grid grid-cols-3 overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/70 text-xs">
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'OPEN_PROXY_UNIVERSAL_ACTION',
+                  actionId: 'choose',
+                })
+              }
+              className="min-h-9 border-r border-[var(--line)] px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-elevated)]"
+            >
+              {td('playerSteps.proxyChooseGeneric', '代报选择', 'Proxy Choose')}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'OPEN_PROXY_UNIVERSAL_ACTION',
+                  actionId: 'learn',
+                })
+              }
+              className="min-h-9 border-r border-[var(--line)] px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-elevated)]"
+            >
+              {td('playerSteps.proxyLearnGeneric', '更多得知', 'More Learn')}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'OPEN_PROXY_UNIVERSAL_ACTION',
+                  actionId: 'custom',
+                })
+              }
+              className="min-h-9 px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-elevated)]"
+            >
+              {td('playerSteps.proxyCustomGeneric', '代报自定义', 'Proxy Custom')}
+            </button>
+          </div>
+        </section>
+
+        <button
+          type="button"
+          data-composer-back="true"
+          onClick={() =>
+            dispatch({
+              type: 'NAVIGATE_BACK',
+              target: 'proxy-followup-to-picker',
+            })
+          }
+          className="btn-secondary min-h-10 w-full px-2 py-2 text-xs text-[var(--ink-muted)]"
+        >
+          {t('playerSteps.backToRoleList')}
+        </button>
       </div>
     )
   }
@@ -2700,28 +3421,59 @@ export function RecordPlayerSteps({
           </p>
         )}
         <div className="grid grid-cols-2 gap-1.5">
-          {playerRecordActions.map((opt, i) => (
-            <button
-              key={opt.id}
-              type="button"
-              data-quick-pick-index={i < 9 ? i + 1 : undefined}
-              onClick={() =>
-                dispatch({ type: 'PICK_PLAYER_ACTION', action: opt })
-              }
-              className="flex min-h-11 items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
-            >
-              <PlayerActionIcon
-                id={opt.id}
-                className="size-4 shrink-0 text-[var(--ink-muted)]"
-              />
-              <span className="min-w-0 flex-1 truncate">{opt.label}</span>
-              {showQuickDigits && i < 9 && (
-                <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
-                  {i + 1}
-                </kbd>
-              )}
-            </button>
-          ))}
+          {playerRecordActions.flatMap((opt, i) => {
+            const btn = (
+              <button
+                key={opt.id}
+                type="button"
+                data-quick-pick-index={i < 9 ? i + 1 : undefined}
+                onClick={() =>
+                  dispatch({ type: 'PICK_PLAYER_ACTION', action: opt })
+                }
+                className="flex min-h-11 items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
+              >
+                <PlayerActionIcon
+                  id={opt.id}
+                  className="size-4 shrink-0 text-[var(--ink-muted)]"
+                />
+                <span className="min-w-0 flex-1 truncate">{opt.label}</span>
+                {showQuickDigits && i < 9 && (
+                  <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                    {i + 1}
+                  </kbd>
+                )}
+              </button>
+            )
+            if (opt.id !== 'claim-role') return [btn]
+            const proxyBtn = (
+              <button
+                key="proxy-report"
+                type="button"
+                data-testid="player-action-proxy-report"
+                onClick={() => dispatch({ type: 'OPEN_PROXY_REPORT' })}
+                className="flex min-h-11 items-center gap-2 rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--brass)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
+              >
+                <svg
+                  className="size-4 shrink-0 text-[#7A5B22]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.75}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 12h12" />
+                  <path d="m12 8 4 4-4 4" />
+                  <circle cx="19" cy="12" r="2" />
+                </svg>
+                <span className="min-w-0 flex-1 truncate">
+                  {td('playerSteps.proxyReportAction', '代报信息', 'Proxy Report')}
+                </span>
+              </button>
+            )
+            return [btn, proxyBtn]
+          })}
         </div>
         <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
           {state.session?.entryPlayerId ? (
