@@ -71,7 +71,9 @@
     "playersShort": "{{count}} 人",
     "eventsCount": "{{count}} 条记录",
     "eventsShort": "{{count}} 条",
-    "imageAttachmentPreview": "［附图记录］"
+    "imageAttachmentPreview": "［附图记录］",
+    "commentsCount": "{{count}} 条评论",
+    "pendingClaimsCount": "{{count}} 条认领待审"
   },
   "deleteConfirm": {
     "title": "删除对局",
@@ -139,6 +141,8 @@
     "importReplaysShort": "搬运复盘",
     "feedback": "意见反馈",
     "feedbackAction": "提交 →",
+    "incomingClaims": "待审座位认领",
+    "incomingClaimsCount": "{{count}} 条待审",
     "versionPickerAria": "切换「{{name}}」版本",
     "versionMenuAria": "{{name}} 可选版本",
     "defaultVersion": "基础版",

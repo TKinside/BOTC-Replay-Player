@@ -588,6 +588,114 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `)
     },
   },
+  {
+    version: 12,
+    name: 'phase12_community_comments_claims_notifications',
+    up(db) {
+      const matchCols = db
+        .prepare('PRAGMA table_info(user_matches)')
+        .all() as unknown as Array<{ name: string }>
+      if (!matchCols.some((c) => c.name === 'comments_enabled')) {
+        db.exec(
+          'ALTER TABLE user_matches ADD COLUMN comments_enabled INTEGER NOT NULL DEFAULT 1 CHECK (comments_enabled IN (0, 1));',
+        )
+      }
+      if (!matchCols.some((c) => c.name === 'claim_mode')) {
+        db.exec(
+          "ALTER TABLE user_matches ADD COLUMN claim_mode TEXT NOT NULL DEFAULT 'approval' CHECK (claim_mode IN ('approval', 'instant', 'closed'));",
+        )
+      }
+
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS match_comments (
+          id TEXT PRIMARY KEY,
+          match_row_id TEXT NOT NULL REFERENCES user_matches(id) ON DELETE CASCADE,
+          owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          match_client_id TEXT NOT NULL,
+          author_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          parent_comment_id TEXT REFERENCES match_comments(id) ON DELETE CASCADE,
+          reply_to_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          body TEXT NOT NULL,
+          is_pinned INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
+          like_count INTEGER NOT NULL DEFAULT 0 CHECK (like_count >= 0),
+          deleted_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_match_comments_match
+          ON match_comments (match_row_id, deleted_at, is_pinned DESC, created_at ASC);
+        CREATE INDEX IF NOT EXISTS idx_match_comments_parent
+          ON match_comments (parent_comment_id, deleted_at, created_at ASC);
+        CREATE INDEX IF NOT EXISTS idx_match_comments_created
+          ON match_comments (created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS match_comment_likes (
+          comment_id TEXT NOT NULL REFERENCES match_comments(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (comment_id, user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS match_seat_claims (
+          id TEXT PRIMARY KEY,
+          match_row_id TEXT NOT NULL REFERENCES user_matches(id) ON DELETE CASCADE,
+          owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          match_client_id TEXT NOT NULL,
+          seat_player_id TEXT NOT NULL,
+          seat_index INTEGER NOT NULL DEFAULT 0,
+          seat_name_snapshot TEXT NOT NULL DEFAULT '',
+          role_id_snapshot TEXT,
+          role_name_snapshot TEXT,
+          faction_snapshot TEXT,
+          alignment_snapshot TEXT,
+          won_snapshot INTEGER,
+          claimer_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending', 'approved', 'rejected', 'revoked')),
+          note TEXT NOT NULL DEFAULT '',
+          assigned_by_owner INTEGER NOT NULL DEFAULT 0 CHECK (assigned_by_owner IN (0, 1)),
+          reviewed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          reviewed_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_seat_claims_approved_seat
+          ON match_seat_claims (match_row_id, seat_player_id) WHERE status = 'approved';
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_seat_claims_approved_user
+          ON match_seat_claims (match_row_id, claimer_user_id) WHERE status = 'approved';
+        CREATE INDEX IF NOT EXISTS idx_seat_claims_owner_status
+          ON match_seat_claims (owner_user_id, status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_seat_claims_claimer_status
+          ON match_seat_claims (claimer_user_id, status, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_seat_claims_match
+          ON match_seat_claims (match_row_id, status, seat_index ASC);
+
+        CREATE TABLE IF NOT EXISTS user_notifications (
+          id TEXT PRIMARY KEY,
+          recipient_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          kind TEXT NOT NULL CHECK (
+            kind IN (
+              'comment', 'reply',
+              'claim_request', 'claim_approved', 'claim_rejected',
+              'claim_assigned', 'claim_revoked'
+            )
+          ),
+          owner_handle TEXT NOT NULL DEFAULT '',
+          match_client_id TEXT NOT NULL DEFAULT '',
+          match_title TEXT,
+          seat_name TEXT,
+          comment_id TEXT REFERENCES match_comments(id) ON DELETE SET NULL,
+          claim_id TEXT REFERENCES match_seat_claims(id) ON DELETE SET NULL,
+          excerpt TEXT NOT NULL DEFAULT '',
+          read_at TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_notifications_recipient
+          ON user_notifications (recipient_user_id, read_at, created_at DESC);
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

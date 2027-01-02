@@ -46,6 +46,8 @@ import { cleanupOrphanMediaAssets, createMediaStore } from './server/media/db.ts
 import { createMediaRouter } from './server/media/router.ts'
 import { createSocialStore } from './server/social/db.ts'
 import { createSocialRouter } from './server/social/router.ts'
+import { createCommunityStore } from './server/community/db.ts'
+import { createCommunityRouter } from './server/community/router.ts'
 import { createGlobalStatsStore } from './server/stats/db.ts'
 import { OFFICIAL_CATALOG_VERSION } from './server/stats/officialCatalog.ts'
 import { createGlobalStatsRouter } from './server/stats/router.ts'
@@ -189,6 +191,7 @@ async function startServer() {
   const store = createAnnouncementStore(db)
   const feedbackStore = createFeedbackStore(db)
   const socialStore = createSocialStore(db, { resolveAvatarUrl })
+  const communityStore = createCommunityStore(db, { resolveAvatarUrl })
   const userStore = createUserAccountStore(db, {
     resolveAvatarUrl,
     onPublicDataChanged: () => {
@@ -411,6 +414,14 @@ async function startServer() {
     createSocialRouter({
       socialStore,
       userStore,
+      allowedOrigins,
+    }),
+  )
+  app.use(
+    createCommunityRouter({
+      communityStore,
+      userStore,
+      adminSessionStore: store,
       allowedOrigins,
     }),
   )

@@ -1,23 +1,31 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, useIsPresent } from 'motion/react'
 import { formatPhaseLabel, type Match } from '@/domain'
 import type { UserGroupBadge } from '@/lib/accountContent'
+import type { CommunityMatchSource } from '@/lib/communityContent'
 import { getCustomScriptService, getMatchService } from '@/application'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { localizeScriptName } from '@/lib/roleLocalization'
 import { buildProfilePath } from '@/lib/socialContent'
 import { getLongImageStyleConfig, getLogDisplayStyleConfig } from '../../lib/appSettings'
+import { requestAuthModal } from '../../lib/authApi'
 import { useAppSettings } from '../../hooks/useAppSettings'
+import { useAuth } from '../../hooks/useAuth'
 import { useLocale } from '../../hooks/useLocale'
 import { EventLogText } from '../EventLogText'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { ReplayPlaybackPanel } from '../ReplayPlaybackPanel'
 import { SeatingCircle } from '../SeatingCircle'
+import { MatchClaimsPanel } from '../community/MatchClaimsPanel'
+import { MatchCommentsSection } from '../community/MatchCommentsSection'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
 import { UserAvatar } from './UserAvatar'
 import { UserGroupBadge as GroupBadgeChip } from './UserGroupBadge'
+
+export type PublicMatchViewerSection = 'comments' | 'claims'
+type ViewerTab = 'replay' | 'log' | PublicMatchViewerSection
 
 export interface PublicMatchViewerAuthor {
   handle: string
@@ -133,22 +141,61 @@ function ReadOnlyMatchLogView({
 function PublicMatchViewerBody({
   match,
   author,
+  matchClientId,
+  initialSection = null,
   onClose,
 }: {
   match: Match
   author?: PublicMatchViewerAuthor | null
+  matchClientId?: string
+  initialSection?: PublicMatchViewerSection | null
   onClose: () => void
 }) {
   const { locale, t } = useLocale()
+  const auth = useAuth()
   const { settings } = useAppSettings()
   const isPresent = useIsPresent()
   const exportStyle = useMemo(() => getLongImageStyleConfig(settings), [settings])
 
-  const [viewMode, setViewMode] = useState<'replay' | 'log'>('replay')
+  const effectiveClientId = (matchClientId?.trim() || match.id).trim()
+  const communitySource = useMemo<CommunityMatchSource | null>(() => {
+    const handle = author?.handle?.trim()
+    if (!handle || !effectiveClientId) return null
+    return {
+      kind: 'match',
+      handle,
+      clientId: effectiveClientId,
+    }
+  }, [author?.handle, effectiveClientId])
+
+  const resolvedInitialTab: ViewerTab =
+    communitySource && (initialSection === 'comments' || initialSection === 'claims')
+      ? initialSection
+      : 'replay'
+  const sectionSyncKey = `${effectiveClientId}:${author?.handle?.trim() ?? ''}:${initialSection ?? ''}`
+  const [tabState, setTabState] = useState<{ key: string; tab: ViewerTab }>(() => ({
+    key: sectionSyncKey,
+    tab: resolvedInitialTab,
+  }))
+  if (tabState.key !== sectionSyncKey) {
+    setTabState({ key: sectionSyncKey, tab: resolvedInitialTab })
+  }
+  const viewMode: ViewerTab =
+    !communitySource && (tabState.tab === 'claims' || tabState.tab === 'comments')
+      ? 'replay'
+      : tabState.tab
+  const setViewMode = (next: ViewerTab) => {
+    setTabState({ key: sectionSyncKey, tab: next })
+  }
+
   const [blindMode, setBlindMode] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const handleRequestAuth = useCallback(() => {
+    requestAuthModal({ tab: 'login' })
+  }, [])
 
   useEffect(() => {
     if (!isPresent) return
@@ -242,22 +289,6 @@ function PublicMatchViewerBody({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setViewMode(viewMode === 'replay' ? 'log' : 'replay')}
-              className="btn-secondary min-h-8 px-2.5 text-xs"
-            >
-              {viewMode === 'replay' ? t('common:share.tabLog') : t('common:share.tabReplay')}
-            </button>
-            {viewMode === 'log' ? (
-              <button
-                type="button"
-                onClick={() => setBlindMode((v) => !v)}
-                className="btn-secondary min-h-8 px-2.5 text-xs"
-              >
-                {blindMode ? t('common:share.blindToggleOff') : t('common:share.blindToggleOn')}
-              </button>
-            ) : null}
-            <button
-              type="button"
               disabled={exporting}
               onClick={() => void handleExportPng()}
               className="btn-secondary min-h-8 px-2.5 text-xs"
@@ -289,6 +320,73 @@ function PublicMatchViewerBody({
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            className="inline-flex flex-wrap items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-1"
+          >
+            {(
+              [
+                {
+                  id: 'replay' as const,
+                  testId: 'public-viewer-tab-replay',
+                  label: t('common:share.tabReplay'),
+                },
+                {
+                  id: 'log' as const,
+                  testId: 'public-viewer-tab-log',
+                  label: t('common:share.tabLog'),
+                },
+                ...(communitySource
+                  ? [
+                      {
+                        id: 'claims' as const,
+                        testId: 'public-viewer-tab-claims',
+                        label: t('common:matchReader.tabClaims'),
+                      },
+                      {
+                        id: 'comments' as const,
+                        testId: 'public-viewer-tab-comments',
+                        label: t('common:matchReader.tabComments'),
+                      },
+                    ]
+                  : []),
+              ] as const
+            ).map((tab) => {
+              const active = viewMode === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={tab.testId}
+                  onClick={() => setViewMode(tab.id)}
+                  className={`rounded-[2px] px-3 py-1 text-xs whitespace-nowrap transition-colors ${
+                    active
+                      ? 'border border-[var(--brass)]/65 bg-[var(--bg-elevated)] font-semibold text-[var(--ink)] shadow-2xs'
+                      : 'border border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {viewMode !== 'replay' ? (
+            <button
+              type="button"
+              data-testid="public-viewer-blind-toggle"
+              aria-pressed={blindMode}
+              onClick={() => setBlindMode((v) => !v)}
+              className="btn-secondary min-h-8 px-2.5 text-xs whitespace-nowrap"
+            >
+              {blindMode ? t('common:share.blindToggleOff') : t('common:share.blindToggleOn')}
+            </button>
+          ) : null}
+        </div>
+
         {notice ? (
           <div className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-deep)] px-3 py-1.5 text-xs text-[var(--ink)]">
             {notice}
@@ -307,12 +405,26 @@ function PublicMatchViewerBody({
           <ReplayPlaybackPanel
             match={match}
             exportStyle={exportStyle}
-            initialPerspective="omniscient"
+            initialPerspective={blindMode ? 'blind' : 'omniscient'}
             onGoToLog={() => setViewMode('log')}
           />
-        ) : (
+        ) : viewMode === 'log' ? (
           <ReadOnlyMatchLogView match={match} blindMode={blindMode} />
-        )}
+        ) : viewMode === 'claims' && communitySource ? (
+          <MatchClaimsPanel
+            source={communitySource}
+            blindMode={blindMode}
+            isLoggedIn={Boolean(auth.user)}
+            onRequestAuth={handleRequestAuth}
+          />
+        ) : viewMode === 'comments' && communitySource ? (
+          <MatchCommentsSection
+            source={communitySource}
+            blindMode={blindMode}
+            isLoggedIn={Boolean(auth.user)}
+            onRequestAuth={handleRequestAuth}
+          />
+        ) : null}
       </div>
     </div>
   )
@@ -322,10 +434,14 @@ function PublicMatchViewerBody({
 export function PublicMatchViewerModal({
   match,
   author,
+  matchClientId,
+  initialSection = null,
   onClose,
 }: {
   match: Match | null
   author?: PublicMatchViewerAuthor | null
+  matchClientId?: string
+  initialSection?: PublicMatchViewerSection | null
   onClose: () => void
 }) {
   return (
@@ -339,7 +455,13 @@ export function PublicMatchViewerModal({
           panelClassName="w-full max-w-5xl max-h-[92dvh] overflow-y-auto"
           onBackdropClick={onClose}
         >
-          <PublicMatchViewerBody match={match} author={author} onClose={onClose} />
+          <PublicMatchViewerBody
+            match={match}
+            author={author}
+            matchClientId={matchClientId}
+            initialSection={initialSection}
+            onClose={onClose}
+          />
         </GrimoireDialogSurface>
       ) : null}
     </AnimatePresence>

@@ -230,6 +230,7 @@
   "scope": {
     "ariaLabel": "Statistics scope",
     "mine": "My Stats",
+    "claimed": "Player Stats",
     "global": "Global Stats"
   },
   "observatory": {
@@ -391,5 +392,14 @@
       "scripts": "Script version diffs and role win rates",
       "sync": "Automatic cloud sync and 30-day trash"
     }
+  },
+  "claimed": {
+    "title": "My Claimed Player Stats",
+    "subtitle": "Aggregated from your approved seat claims in public matches, separate from local storyteller stats.",
+    "gateTitle": "Sign in to view Claimed Player Stats",
+    "gateDesc": "Sign in and claim your seats in public replays to track your cross-storyteller player win rates and top roles.",
+    "matchesTitle": "Recent Claimed Matches",
+    "viewReplay": "View Replay",
+    "loadFailed": "Failed to load claimed player stats"
   }
 }

@@ -19,10 +19,11 @@ describe('src/ui/lib/adminNav', () => {
       'announcements',
       'feedback',
       'accounts',
+      'comments',
       'maker',
     ])
     expect(ADMIN_NAV_ITEMS.filter((i) => i.group === 'ops')).toHaveLength(4)
-    expect(ADMIN_NAV_ITEMS.filter((i) => i.group === 'content')).toHaveLength(4)
+    expect(ADMIN_NAV_ITEMS.filter((i) => i.group === 'content')).toHaveLength(5)
     expect(ADMIN_ACCOUNTS_SUB_TABS).toEqual(['users', 'groups', 'invites', 'shares'])
     expect(ADMIN_MOBILE_PRIMARY_SECTIONS).toEqual([
       'overview',
@@ -39,6 +40,7 @@ describe('src/ui/lib/adminNav', () => {
     expect(isMobileMoreSection('mobile-app')).toBe(true)
     expect(isMobileMoreSection('announcements')).toBe(true)
     expect(isMobileMoreSection('accounts')).toBe(true)
+    expect(isMobileMoreSection('comments')).toBe(true)
     expect(isMobileMoreSection('maker')).toBe(true)
   })
 
@@ -49,6 +51,7 @@ describe('src/ui/lib/adminNav', () => {
     expect(resolveAdminSectionFromPath('/admin/maintenance/')).toBe('maintenance')
     expect(resolveAdminSectionFromPath('/admin/mobile-app')).toBe('mobile-app')
     expect(resolveAdminSectionFromPath('/admin/accounts?sub=groups')).toBe('accounts')
+    expect(resolveAdminSectionFromPath('/admin/comments')).toBe('comments')
     expect(resolveAdminSectionFromPath('/botc/admin/backups#top')).toBe('backups')
     expect(resolveAdminSectionFromPath('/admin/unknown')).toBeNull()
   })

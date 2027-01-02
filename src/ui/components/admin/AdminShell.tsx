@@ -97,6 +97,13 @@ function NavIcon({
           <path d="M12.3 10.7c1.9.3 3.2 1.8 3.2 4.1" strokeLinecap="round" />
         </svg>
       )
+    case 'comments':
+      return (
+        <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.45} className={className}>
+          <path d="M2.8 3.5h12.4v8.2H8.4l-3.4 2.8v-2.8H2.8Z" strokeLinejoin="round" />
+          <path d="M5.6 6.4h6.8M5.6 8.9h4.6" strokeLinecap="round" />
+        </svg>
+      )
     case 'maker':
       return (
         <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.45} className={className}>
@@ -106,6 +113,30 @@ function NavIcon({
         </svg>
       )
   }
+}
+
+function getAdminNavLabel(
+  section: AdminSectionId,
+  t: ReturnType<typeof useLocale>['t'],
+): string {
+  if (section === 'comments') return t('admin:accountsTabs.comments')
+  return t(`admin:shell.nav.${section}`)
+}
+
+function getAdminSectionTitle(
+  section: AdminSectionId,
+  t: ReturnType<typeof useLocale>['t'],
+): string {
+  if (section === 'comments') return t('admin:comments.title')
+  return t(`admin:sections.${section}.title`)
+}
+
+function getAdminSectionSubtitle(
+  section: AdminSectionId,
+  t: ReturnType<typeof useLocale>['t'],
+): string {
+  if (section === 'comments') return t('admin:comments.hint')
+  return t(`admin:sections.${section}.subtitle`)
 }
 
 export interface AdminStandaloneGateProps {
@@ -242,7 +273,7 @@ function SidebarContent({
                         <span className="relative z-10 flex min-w-0 items-center gap-2.5">
                           <NavIcon section={item.id} />
                           <span className="truncate">
-                            {t(`admin:shell.nav.${item.id}`)}
+                            {getAdminNavLabel(item.id, t)}
                           </span>
                         </span>
 
@@ -422,10 +453,10 @@ export function AdminConsoleShell({
 
             <div className="min-w-0">
               <h1 className="font-manuscript truncate text-[15px] font-semibold tracking-[0.02em] text-[var(--ink)] sm:text-lg">
-                {t(`admin:sections.${activeSection}.title`)}
+                {getAdminSectionTitle(activeSection, t)}
               </h1>
               <p className="hidden truncate text-[11px] text-[var(--ink-muted)] sm:block">
-                {t(`admin:sections.${activeSection}.subtitle`)}
+                {getAdminSectionSubtitle(activeSection, t)}
               </p>
             </div>
           </div>
@@ -571,7 +602,7 @@ export function AdminConsoleShell({
                     ) : null}
                   </span>
                   <span className="max-w-full truncate">
-                    {t(`admin:shell.nav.${sectionId}`)}
+                    {getAdminNavLabel(sectionId, t)}
                   </span>
                 </Link>
               )

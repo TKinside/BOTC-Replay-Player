@@ -71,7 +71,9 @@
     "playersShort": "{{count}}P",
     "eventsCount": "{{count}} logs",
     "eventsShort": "{{count}} logs",
-    "imageAttachmentPreview": "[Image Log]"
+    "imageAttachmentPreview": "[Image Log]",
+    "commentsCount": "{{count}} comments",
+    "pendingClaimsCount": "{{count}} pending claims"
   },
   "deleteConfirm": {
     "title": "Delete Match",
@@ -139,6 +141,8 @@
     "importReplaysShort": "Import",
     "feedback": "Feedback & Bugs",
     "feedbackAction": "Submit →",
+    "incomingClaims": "Claim Requests",
+    "incomingClaimsCount": "{{count}} pending",
     "versionPickerAria": "Select version for {{name}}",
     "versionMenuAria": "Versions for {{name}}",
     "defaultVersion": "Base",

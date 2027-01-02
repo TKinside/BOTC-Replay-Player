@@ -6,6 +6,7 @@ export type AdminSectionId =
   | 'announcements'
   | 'feedback'
   | 'accounts'
+  | 'comments'
   | 'maker'
 
 export type AdminNavGroupId = 'ops' | 'content'
@@ -28,6 +29,7 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   { id: 'announcements', group: 'content', path: '/admin/announcements' },
   { id: 'feedback', group: 'content', path: '/admin/feedback' },
   { id: 'accounts', group: 'content', path: '/admin/accounts' },
+  { id: 'comments', group: 'content', path: '/admin/comments' },
   { id: 'maker', group: 'content', path: '/admin/maker' },
 ]
 
@@ -49,6 +51,7 @@ const MOBILE_MORE_SECTION_SET: ReadonlySet<AdminSectionId> = new Set([
   'mobile-app',
   'announcements',
   'accounts',
+  'comments',
   'maker',
 ])
 

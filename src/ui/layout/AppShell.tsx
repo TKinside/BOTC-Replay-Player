@@ -7,6 +7,7 @@ import {
   AnnouncementCenterModal,
 } from '../components/announcements/AnnouncementCenter'
 import { AnnouncementBanner } from '../components/announcements/AnnouncementBanner'
+import { NotificationBellButton } from '../components/community/NotificationBellButton'
 import {
   MaintenanceBanner,
   type MaintenanceBannerMode,
@@ -194,6 +195,11 @@ export function AppShell() {
         : 'grid-cols-3'
   const canRegister = auth.capabilities.registrationMode !== 'closed'
   const showNavLocks = !auth.loading && auth.authAvailable && !auth.user
+  const communityNotificationsEnabled =
+    Boolean(auth.user) &&
+    auth.authAvailable &&
+    auth.capabilities.social &&
+    !auth.maintenanceBlocking
   const openAuthModal = (tab: AuthModalInitialTab = 'login') => {
     setAuthInitialTab(tab === 'register' && !canRegister ? 'login' : tab)
     setAuthOpen(true)
@@ -589,6 +595,9 @@ export function AppShell() {
                   onClick={() => openCenter(null)}
                 />
               </>
+            ) : null}
+            {communityNotificationsEnabled ? (
+              <NotificationBellButton enabled={communityNotificationsEnabled} />
             ) : null}
             {auth.authAvailable ? (
               !auth.user && !auth.loading && canRegister ? (

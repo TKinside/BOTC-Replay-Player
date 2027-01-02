@@ -433,7 +433,31 @@
     "users": "用户目录",
     "groups": "分组策略",
     "invites": "注册与邀请码",
-    "shares": "分享风控"
+    "shares": "分享风控",
+    "comments": "评论巡查"
+  },
+  "comments": {
+    "title": "复盘评论巡查",
+    "hint": "按正文关键词或作者用户名检索全站复盘评论，可对违规评论执行软删除。",
+    "refreshBtn": "刷新",
+    "searchKeywordPlaceholder": "搜索评论正文关键词…",
+    "searchHandlePlaceholder": "按作者 @用户名筛选…",
+    "searchBtn": "搜索",
+    "clearBtn": "清空",
+    "loading": "正在加载评论列表…",
+    "empty": "暂无符合条件的评论。",
+    "replyTag": "回复",
+    "pinnedTag": "置顶",
+    "likesCount": "{{count}} 赞",
+    "matchLabel": "所属对局：{{title}}（@{{owner}}）",
+    "deleteBtn": "删除评论",
+    "deleteConfirmTitle": "删除违规评论",
+    "deleteConfirmDesc": "确定软删除 @{{author}} 在「{{match}}」中发表的评论？删除后前台将不再显示。",
+    "pageSummary": "第 {{page}} / {{totalPages}} 页 · 共 {{total}} 条",
+    "prevPage": "上一页",
+    "nextPage": "下一页",
+    "loadFailed": "加载评论列表失败",
+    "deleteFailed": "删除评论失败"
   },
   "mobileApp": {
     "tabsAria": "移动端发布分区",

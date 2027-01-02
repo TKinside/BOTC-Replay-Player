@@ -4,6 +4,11 @@ import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react
 import { type FactionId, type Match, type RoleDef, type SavedCustomScript } from '@/domain'
 import { getCustomScriptService } from '@/application'
 import { countScriptCustomQuickActions } from '@/lib/customRoleQuickActions'
+import {
+  formatSeatNumber,
+  type ClaimedMatchItem,
+  type ClaimedMatchesResponse,
+} from '@/lib/communityContent'
 import { exportScriptSnapshotToTownsquareJson } from '@/lib/customScriptLibrary'
 import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
 import {
@@ -16,6 +21,7 @@ import {
   type PublicProfileScriptSummary,
 } from '@/lib/socialContent'
 import { updateSelfProfile } from '../lib/authApi'
+import { fetchProfileClaimedMatches } from '../lib/communityApi'
 import { FACTION_COLOR, getFactionLabel } from '../lib/factionColor'
 import { downloadTextFile } from '../lib/fileDownload'
 import { resolveFolioBinding } from '../lib/folioTheme'
@@ -52,10 +58,21 @@ import {
   MatchReadOnlyStage,
   type MatchReadOnlyStageAuthor,
 } from '../components/social/MatchReadOnlyStage'
+import {
+  PublicMatchViewerModal,
+  type PublicMatchViewerAuthor,
+} from '../components/social/PublicMatchViewerModal'
+import { ClaimedPlayerStatsCard } from '../components/community/ClaimedPlayerStatsCard'
 import { UserAvatar } from '../components/social/UserAvatar'
 import { UserGroupBadge } from '../components/social/UserGroupBadge'
 
-type ProfileTab = 'matches' | 'scripts'
+type ProfileTab = 'matches' | 'scripts' | 'claimed'
+type MatchFocusSection = 'comments' | 'claims' | null
+
+function parseFocusSection(raw: string | null): MatchFocusSection {
+  if (raw === 'comments' || raw === 'claims') return raw
+  return null
+}
 
 const FACTION_ORDER: readonly FactionId[] = [
   'townsfolk',
@@ -238,6 +255,18 @@ function ScriptViewerModalBody({
   )
 }
 
+const FACTION_SET: ReadonlySet<string> = new Set<FactionId>(FACTION_ORDER)
+
+function toFactionId(raw: string | null | undefined): FactionId {
+  return raw && FACTION_SET.has(raw) ? (raw as FactionId) : 'unknown'
+}
+
+function claimedOutcomeSpineColor(won: boolean | null): string {
+  if (won === true) return '#35536B'
+  if (won === false) return '#8E3B36'
+  return '#9C7A3C'
+}
+
 function outcomeSpineColor(winner: PublicProfileMatchSummary['winner']): string {
   if (winner === 'good') return '#35536B'
   if (winner === 'evil') return '#8E3B36'
@@ -254,6 +283,8 @@ export function ProfilePage() {
   const gate = useAccountFeatureGate()
   const isLoggedIn = Boolean(user)
   const selectedMatchId = (searchParams.get('m') ?? '').trim() || null
+  const focusSection = parseFocusSection(searchParams.get('focus'))
+  const useModalForUrlMatch = Boolean(selectedMatchId && focusSection)
 
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<PublicProfileResponse | null>(null)
@@ -273,6 +304,19 @@ export function ProfilePage() {
 
   const [activeTab, setActiveTab] = useState<ProfileTab>('matches')
   const [filterQuery, setFilterQuery] = useState('')
+
+  const [claimedState, setClaimedState] = useState<{
+    handle: string
+    data: ClaimedMatchesResponse | null
+    loading: boolean
+  }>({ handle: '', data: null, loading: false })
+
+  const [claimedViewerModal, setClaimedViewerModal] = useState<{
+    clientId: string
+    match: Match
+    author: PublicMatchViewerAuthor | null
+    initialSection: MatchFocusSection
+  } | null>(null)
 
   const [readerState, setReaderState] = useState<{
     key: string
@@ -352,9 +396,68 @@ export function ProfilePage() {
     [data, filterQuery],
   )
 
+  const profileHandle = data?.profile.handle ?? ''
+
+  useEffect(() => {
+    if (!profileHandle) return
+    const controller = new AbortController()
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return
+      setClaimedState((prev) => ({
+        handle: profileHandle,
+        data: prev.handle === profileHandle ? prev.data : null,
+        loading: true,
+      }))
+      void fetchProfileClaimedMatches(profileHandle, controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setClaimedState({ handle: profileHandle, data: res, loading: false })
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setClaimedState({ handle: profileHandle, data: null, loading: false })
+          }
+        })
+    })
+    return () => controller.abort()
+  }, [profileHandle])
+
+  const claimedData = claimedState.handle === profileHandle ? claimedState.data : null
+  const claimedLoading = claimedState.handle === profileHandle && claimedState.loading
+  const claimedMatches = useMemo(
+    () => claimedData?.items ?? [],
+    [claimedData?.items],
+  )
+  const filteredClaimedMatches = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase()
+    if (!q) return claimedMatches
+    return claimedMatches.filter((item) => {
+      const title = (item.matchTitle ?? '').toLowerCase()
+      const script = item.scriptName.toLowerCase()
+      const version = (item.scriptVersion ?? '').toLowerCase()
+      const ownerName = item.ownerDisplayName.toLowerCase()
+      const ownerHandle = item.ownerHandle.toLowerCase()
+      const role = (item.roleName ?? '').toLowerCase()
+      const seat = item.seatName.toLowerCase()
+      return (
+        title.includes(q) ||
+        script.includes(q) ||
+        version.includes(q) ||
+        ownerName.includes(q) ||
+        ownerHandle.includes(q) ||
+        role.includes(q) ||
+        seat.includes(q)
+      )
+    })
+  }, [claimedMatches, filterQuery])
+
   const openProfileMatch = useCallback(
     (clientId: string, replace = false) => {
       const next = new URLSearchParams(searchParams)
+      next.delete('focus')
+      next.delete('comment')
+      next.delete('claim')
       next.set('m', clientId)
       setSearchParams(next, replace ? { replace: true } : undefined)
     },
@@ -364,10 +467,12 @@ export function ProfilePage() {
   const closeProfileMatch = useCallback(() => {
     const next = new URLSearchParams(searchParams)
     next.delete('m')
+    next.delete('focus')
+    next.delete('comment')
+    next.delete('claim')
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams])
 
-  const profileHandle = data?.profile.handle ?? ''
   const targetMatchKey =
     profileHandle && selectedMatchId ? `${profileHandle}:${selectedMatchId}` : ''
   const readerNavBusy = Boolean(targetMatchKey && readerState.key !== targetMatchKey)
@@ -401,7 +506,7 @@ export function ProfilePage() {
   }, [profileHandle, selectedMatchId, t])
 
   useEffect(() => {
-    if (!selectedMatchId || activeScript) return
+    if (!selectedMatchId || useModalForUrlMatch || activeScript) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       const activeEl = document.activeElement
@@ -417,7 +522,7 @@ export function ProfilePage() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedMatchId, activeScript, closeProfileMatch])
+  }, [selectedMatchId, useModalForUrlMatch, activeScript, closeProfileMatch])
 
   const handleToggleBookmark = async () => {
     if (!data || bookmarkBusy) return
@@ -457,6 +562,34 @@ export function ProfilePage() {
     setPageTurnDir(1)
     openProfileMatch(item.clientId, false)
   }
+
+  const handleOpenClaimedMatch = async (item: ClaimedMatchItem) => {
+    if (openingItemId) return
+    setOpeningItemId(`claimed-${item.claimId}`)
+    try {
+      const res = await fetchPublicProfileMatch(item.ownerHandle, item.matchClientId)
+      setClaimedViewerModal({
+        clientId: item.matchClientId,
+        match: res.match,
+        author: res.author,
+        initialSection: null,
+      })
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : t('common:publicPlaza.loadFailed'))
+    } finally {
+      setOpeningItemId(null)
+    }
+  }
+
+  const handleCloseViewerModal = useCallback(() => {
+    if (claimedViewerModal) {
+      setClaimedViewerModal(null)
+      return
+    }
+    if (useModalForUrlMatch) {
+      closeProfileMatch()
+    }
+  }, [claimedViewerModal, useModalForUrlMatch, closeProfileMatch])
 
   const handleOpenScript = async (item: PublicProfileScriptSummary) => {
     if (!data || openingItemId) return
@@ -602,7 +735,7 @@ export function ProfilePage() {
   const goodPct = stats ? computeWinRatePercent(stats.goodWins, decidedMatches) : 0
   const evilPct = stats ? computeWinRatePercent(stats.evilWins, decidedMatches) : 0
 
-  if (selectedMatchId) {
+  if (selectedMatchId && !useModalForUrlMatch) {
     const navList = filteredMatches.some((m) => m.clientId === selectedMatchId)
       ? filteredMatches
       : matches
@@ -982,6 +1115,30 @@ export function ProfilePage() {
         </div>
       ) : null}
 
+      {useModalForUrlMatch && readerState.key === targetMatchKey && readerState.error ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--danger)]/40 bg-[#F4E6E3]/80 px-3 py-2 text-xs text-[var(--danger)]"
+        >
+          <span>{readerState.error}</span>
+          <button
+            type="button"
+            onClick={closeProfileMatch}
+            className="btn-ghost min-h-7 px-2 text-xs text-[var(--danger)]"
+          >
+            {t('common:actions.close')}
+          </button>
+        </div>
+      ) : null}
+
+      {(profile.showStatsOnProfile || isOwner) &&
+      ((claimedData?.stats.totalGames ?? 0) > 0 || activeTab === 'claimed') ? (
+        <ClaimedPlayerStatsCard
+          stats={claimedData?.stats}
+          loading={claimedLoading && !claimedData}
+        />
+      ) : null}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <LayoutGroup id="profile-showcase-tabs">
           <div
@@ -1001,6 +1158,12 @@ export function ProfilePage() {
                   testId: 'profile-tab-scripts',
                   label: t('common:profile.tabScripts'),
                   count: scripts.length,
+                },
+                {
+                  id: 'claimed',
+                  testId: 'profile-tab-claimed',
+                  label: t('common:profile.tabClaimed'),
+                  count: claimedMatches.length,
                 },
               ] as const
             ).map((tab) => {
@@ -1048,7 +1211,7 @@ export function ProfilePage() {
         />
       </div>
 
-      {isOwner && data.ownerTotals ? (
+      {isOwner && data.ownerTotals && activeTab !== 'claimed' ? (
         <div
           data-testid="profile-owner-batch-bar"
           className="flex flex-col gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/75 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
@@ -1182,7 +1345,7 @@ export function ProfilePage() {
                 </ul>
               )}
             </motion.div>
-          ) : (
+          ) : activeTab === 'scripts' ? (
             <motion.div
               key="profile-panel-scripts"
               role="tabpanel"
@@ -1260,9 +1423,159 @@ export function ProfilePage() {
                 </ul>
               )}
             </motion.div>
+          ) : (
+            <motion.div
+              key="profile-panel-claimed"
+              role="tabpanel"
+              initial={motionOn ? { opacity: 0, y: 4 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{
+                opacity: 0,
+                pointerEvents: 'none',
+                transition: motionExitTransition(motionOn, MOTION_DURATION.exit),
+              }}
+              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+            >
+              {claimedLoading && !claimedData ? (
+                <GrimoireSkeleton variant="panel" label={t('common:loading.generic')} />
+              ) : filteredClaimedMatches.length === 0 ? (
+                <div className="grimoire-sheet flex flex-col items-center gap-2 px-4 py-12 text-center">
+                  <DraftingEmptyEmblem variant="scroll" className="size-9" />
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    {t('common:profile.noClaimedMatches')}
+                  </p>
+                </div>
+              ) : (
+                <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {filteredClaimedMatches.map((item) => {
+                    const faction = toFactionId(item.faction)
+                    const busy = openingItemId === `claimed-${item.claimId}`
+                    return (
+                      <li
+                        key={item.claimId}
+                        data-testid={`profile-claimed-match-${item.matchClientId}`}
+                        className="folio-dossier-card relative flex flex-col justify-between gap-3 overflow-hidden py-3.5 pr-4 pl-5"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                          style={{ backgroundColor: claimedOutcomeSpineColor(item.won) }}
+                        />
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <h4 className="font-manuscript min-w-0 flex-1 truncate text-base font-semibold text-[var(--ink)]">
+                              {item.matchTitle || item.scriptName}
+                            </h4>
+                            <span
+                              className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${
+                                item.won === true
+                                  ? 'border-[#35536B]/35 bg-[#35536B]/8 text-[#35536B]'
+                                  : item.won === false
+                                    ? 'border-[#8E3B36]/35 bg-[#8E3B36]/8 text-[#8E3B36]'
+                                    : 'border-[#9C7A3C]/35 bg-[#9C7A3C]/8 text-[#8A692F]'
+                              }`}
+                            >
+                              {item.won === true
+                                ? t('common:profile.claimedWin')
+                                : item.won === false
+                                  ? t('common:profile.claimedLoss')
+                                  : t('common:profile.claimedDraw')}
+                            </span>
+                          </div>
+                          <p className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-muted)] tabular-nums">
+                            <span>{item.scriptName}</span>
+                            {item.scriptVersion ? (
+                              <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 font-mono text-[10px]">
+                                {item.scriptVersion}
+                              </span>
+                            ) : null}
+                            <span>· {item.playerCount}P</span>
+                            <span>·</span>
+                            <span
+                              className="font-medium"
+                              style={{ color: FACTION_COLOR[faction] }}
+                            >
+                              {item.roleName
+                                ? t('common:profile.claimedSeatMeta', {
+                                    seat: item.seatIndex + 1,
+                                    role: item.roleName,
+                                  })
+                                : `${formatSeatNumber(item.seatIndex, locale)} · ${item.seatName}`}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-2">
+                          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
+                            <UserAvatar
+                              avatarUrl={item.ownerAvatarUrl}
+                              displayName={item.ownerDisplayName}
+                              handle={item.ownerHandle}
+                              size="xs"
+                            />
+                            <span className="truncate">
+                              {t('common:profile.claimedByStoryteller', {
+                                name: item.ownerDisplayName,
+                              })}
+                            </span>
+                            <span className="shrink-0 tabular-nums">
+                              · {item.playedAt.slice(0, 10)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleOpenClaimedMatch(item)}
+                            className="btn-secondary min-h-8 shrink-0 px-3 text-xs"
+                          >
+                            {busy ? t('common:loading.generic') : t('common:profile.viewMatch')}
+                          </button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </motion.div>
           )}
         </AnimatePresence>
       </div>
+
+      <PublicMatchViewerModal
+        match={
+          claimedViewerModal
+            ? claimedViewerModal.match
+            : useModalForUrlMatch && readerState.key === targetMatchKey
+              ? readerState.match
+              : null
+        }
+        author={
+          claimedViewerModal
+            ? claimedViewerModal.author
+            : useModalForUrlMatch && readerState.key === targetMatchKey
+              ? (readerState.author ?? {
+                  handle: profile.handle,
+                  displayName: profile.displayName,
+                  avatarUrl: profile.avatarUrl,
+                  groupBadge: profile.groupBadge,
+                })
+              : null
+        }
+        matchClientId={
+          claimedViewerModal
+            ? claimedViewerModal.clientId
+            : useModalForUrlMatch
+              ? (selectedMatchId ?? undefined)
+              : undefined
+        }
+        initialSection={
+          claimedViewerModal
+            ? claimedViewerModal.initialSection
+            : useModalForUrlMatch
+              ? focusSection
+              : null
+        }
+        onClose={handleCloseViewerModal}
+      />
 
       <AnimatePresence>
         {activeScript ? (

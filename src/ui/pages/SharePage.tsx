@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useParams } from 'react-router-dom'
 import { type FactionId, type Match, type RoleDef, type SavedCustomScript } from '@/domain'
 import { getCustomScriptService } from '@/application'
+import type { CommunityMatchSource } from '@/lib/communityContent'
 import { countScriptCustomQuickActions } from '@/lib/customRoleQuickActions'
 import { exportScriptSnapshotToTownsquareJson } from '@/lib/customScriptLibrary'
 import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
@@ -10,6 +11,7 @@ import {
   formatShareExpiry,
   type PublicShareMeta,
 } from '@/lib/socialContent'
+import { requestAuthModal } from '../lib/authApi'
 import { FACTION_COLOR, getFactionLabel } from '../lib/factionColor'
 import { downloadTextFile } from '../lib/fileDownload'
 import { resolveFolioBinding, type FolioBindingPalette } from '../lib/folioTheme'
@@ -18,11 +20,14 @@ import {
   SocialApiError,
   verifyPublicSharePasscode,
 } from '../lib/socialApi'
+import { useAuth } from '../hooks/useAuth'
 import { useLocale } from '../hooks/useLocale'
 import { DraftingEmptyEmblem } from '../components/DraftingEmptyEmblem'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { RoleIcon } from '../components/RoleIcon'
+import { MatchClaimsPanel } from '../components/community/MatchClaimsPanel'
+import { MatchCommentsSection } from '../components/community/MatchCommentsSection'
 import { FolioBookStage } from '../components/motion/FolioBookStage'
 import { MatchReadOnlyStage } from '../components/social/MatchReadOnlyStage'
 import { UserAvatar } from '../components/social/UserAvatar'
@@ -292,6 +297,7 @@ function SharedScriptView({
 export function SharePage() {
   const { slug = '' } = useParams<{ slug: string }>()
   const { locale, t } = useLocale()
+  const auth = useAuth()
 
   const [loading, setLoading] = useState(true)
   const [invalidError, setInvalidError] = useState(false)
@@ -299,12 +305,18 @@ export function SharePage() {
   const [share, setShare] = useState<PublicShareMeta | null>(null)
   const [match, setMatch] = useState<Match | null>(null)
   const [script, setScript] = useState<SavedCustomScript | null>(null)
+  const [blindMode, setBlindMode] = useState(false)
 
   const [passcodeInput, setPasscodeInput] = useState('')
+  const [verifiedPasscode, setVerifiedPasscode] = useState<string | undefined>(undefined)
   const [unlocking, setUnlocking] = useState(false)
   const [unlockError, setUnlockError] = useState<string | null>(null)
 
   const [toast, setToast] = useState<string | null>(null)
+
+  const handleRequestAuth = useCallback(() => {
+    requestAuthModal({ tab: 'login' })
+  }, [])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -323,8 +335,10 @@ export function SharePage() {
       setShare(null)
       setMatch(null)
       setScript(null)
+      setBlindMode(false)
       setUnlockError(null)
       setPasscodeInput('')
+      setVerifiedPasscode(undefined)
 
       void fetchPublicShare(slug, controller.signal)
         .then((res) => {
@@ -336,6 +350,7 @@ export function SharePage() {
             setLocked(false)
             setMatch(res.match ?? null)
             setScript(res.script ?? null)
+            setBlindMode(Boolean(res.share.defaultBlind))
           }
         })
         .catch(() => {
@@ -355,16 +370,19 @@ export function SharePage() {
 
   const handleUnlock = async (e: FormEvent) => {
     e.preventDefault()
-    if (unlocking || !passcodeInput.trim()) return
+    const trimmedPasscode = passcodeInput.trim()
+    if (unlocking || !trimmedPasscode) return
     setUnlocking(true)
     setUnlockError(null)
     try {
-      const res = await verifyPublicSharePasscode(slug, passcodeInput.trim())
+      const res = await verifyPublicSharePasscode(slug, trimmedPasscode)
       setShare(res.share)
       if (!res.locked) {
         setLocked(false)
+        setVerifiedPasscode(trimmedPasscode)
         setMatch(res.match ?? null)
         setScript(res.script ?? null)
+        setBlindMode(Boolean(res.share.defaultBlind))
       }
     } catch (err: unknown) {
       setUnlockError(
@@ -378,6 +396,16 @@ export function SharePage() {
       setUnlocking(false)
     }
   }
+
+  const shareCommunitySource = useMemo<CommunityMatchSource | null>(() => {
+    if (!share || share.kind !== 'match' || !match) return null
+    return {
+      kind: 'share',
+      slug: share.slug,
+      passcode: verifiedPasscode,
+      matchClientId: match.id,
+    }
+  }, [share, match, verifiedPasscode])
 
   if (loading) {
     return (
@@ -568,7 +596,10 @@ export function SharePage() {
             match={match}
             titleOverride={shareMatchTitle}
             author={share.author}
+            communityMode="none"
             defaultBlind={share.defaultBlind}
+            blindMode={blindMode}
+            onBlindModeChange={setBlindMode}
             allowImport={share.allowImport}
             viewCount={share.viewCount}
             expiryLabel={expiryLabel}
@@ -577,6 +608,27 @@ export function SharePage() {
           />
         </div>
       </FolioBookStage>
+
+      {shareCommunitySource ? (
+        <div
+          data-testid="share-community-section"
+          className="space-y-4 pt-1"
+        >
+          <MatchClaimsPanel
+            source={shareCommunitySource}
+            blindMode={blindMode}
+            isLoggedIn={Boolean(auth.user)}
+            onRequestAuth={handleRequestAuth}
+          />
+          <MatchCommentsSection
+            source={shareCommunitySource}
+            blindMode={blindMode}
+            isLoggedIn={Boolean(auth.user)}
+            onRequestAuth={handleRequestAuth}
+          />
+        </div>
+      ) : null}
+
       <GuestShareConversionCard authorName={share.author?.displayName} />
     </div>
   )

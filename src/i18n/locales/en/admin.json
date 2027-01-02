@@ -433,7 +433,31 @@
     "users": "Users",
     "groups": "Groups",
     "invites": "Signup & Invites",
-    "shares": "Share Moderation"
+    "shares": "Share Moderation",
+    "comments": "Comments"
+  },
+  "comments": {
+    "title": "Comment Moderation",
+    "hint": "Search public match comments by keyword or author handle and soft-delete abusive entries.",
+    "refreshBtn": "Refresh",
+    "searchKeywordPlaceholder": "Search comment text…",
+    "searchHandlePlaceholder": "Filter by author @handle…",
+    "searchBtn": "Search",
+    "clearBtn": "Clear",
+    "loading": "Loading comments…",
+    "empty": "No comments match the current filter.",
+    "replyTag": "Reply",
+    "pinnedTag": "Pinned",
+    "likesCount": "{{count}} likes",
+    "matchLabel": "Match: {{title}} (@{{owner}})",
+    "deleteBtn": "Delete",
+    "deleteConfirmTitle": "Delete Comment",
+    "deleteConfirmDesc": "Soft-delete the comment by @{{author}} on \"{{match}}\"? It will no longer appear publicly.",
+    "pageSummary": "Page {{page}} / {{totalPages}} · {{total}} total",
+    "prevPage": "Previous",
+    "nextPage": "Next",
+    "loadFailed": "Failed to load comments",
+    "deleteFailed": "Failed to delete comment"
   },
   "mobileApp": {
     "tabsAria": "Mobile app release sections",

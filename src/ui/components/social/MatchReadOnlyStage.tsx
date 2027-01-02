@@ -9,6 +9,7 @@ import {
 } from '@/domain'
 import { getCustomScriptService, getMatchService } from '@/application'
 import type { UserGroupBadge as UserGroupBadgeData } from '@/lib/accountContent'
+import type { CommunityMatchSource } from '@/lib/communityContent'
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import { expandLogTextPlain, stripTextColorMarkup } from '@/lib/customTextCompose'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
@@ -25,6 +26,7 @@ import {
   getLogDisplayStyleConfig,
   getLongImageStyleConfig,
 } from '../../lib/appSettings'
+import { requestAuthModal } from '../../lib/authApi'
 import { formatPhaseDraftingCode } from '../../lib/astrolabeArcs'
 import { FACTION_COLOR } from '../../lib/factionColor'
 import {
@@ -38,6 +40,7 @@ import {
 } from '../../lib/motionPrefs'
 import { buildStatusPillItems } from '../../lib/statusBadgeStyle'
 import { useAppSettings } from '../../hooks/useAppSettings'
+import { useAuth } from '../../hooks/useAuth'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { EventLogText } from '../EventLogText'
@@ -45,6 +48,8 @@ import { MatchAwardsHonorRoll } from '../MatchAwardsHonorRoll'
 import { ReplayPlaybackPanel } from '../ReplayPlaybackPanel'
 import { RoleIcon } from '../RoleIcon'
 import { SeatingCircle } from '../SeatingCircle'
+import { MatchClaimsPanel } from '../community/MatchClaimsPanel'
+import { MatchCommentsSection } from '../community/MatchCommentsSection'
 import { UserAvatar } from './UserAvatar'
 import { UserGroupBadge } from './UserGroupBadge'
 
@@ -57,9 +62,13 @@ export interface MatchReadOnlyStageAuthor {
 
 export interface MatchReadOnlyStageProps {
   match: Match
+  matchClientId?: string
   titleOverride?: string
   author?: MatchReadOnlyStageAuthor | null
+  communityMode?: 'match' | 'none'
   defaultBlind?: boolean
+  blindMode?: boolean
+  onBlindModeChange?: (blind: boolean) => void
   allowImport?: boolean
   viewCount?: number
   expiryLabel?: string | null
@@ -76,7 +85,7 @@ export interface MatchReadOnlyStageProps {
   onNotice?: (message: string) => void
 }
 
-type ReaderTab = 'replay' | 'log'
+type ReaderTab = 'replay' | 'log' | 'claims' | 'comments'
 
 const READER_PAGE_VARIANTS = {
   enter: (dir: 1 | -1) => ({
@@ -147,10 +156,12 @@ function ReadOnlyAuthorChip({
 
 function ReadOnlyLogView({
   match,
-  initialBlind,
+  blindMode,
+  onToggleBlind,
 }: {
   match: Match
-  initialBlind: boolean
+  blindMode: boolean
+  onToggleBlind: () => void
 }) {
   const { locale, t } = useLocale()
   const { settings } = useAppSettings()
@@ -164,7 +175,6 @@ function ReadOnlyLogView({
     [match, timeline],
   )
 
-  const [blindMode, setBlindMode] = useState(initialBlind)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedPhaseFilterId, setSelectedPhaseFilterId] = useState<string>('')
   const [syncedPhaseId, setSyncedPhaseId] = useState<string | null>(null)
@@ -451,7 +461,7 @@ function ReadOnlyLogView({
         <button
           type="button"
           data-testid="readonly-log-blind-toggle"
-          onClick={() => setBlindMode((v) => !v)}
+          onClick={onToggleBlind}
           className="btn-secondary min-h-8 shrink-0 px-3 text-xs whitespace-nowrap"
         >
           {blindMode
@@ -746,9 +756,13 @@ function ReadOnlyLogView({
 
 export function MatchReadOnlyStage({
   match,
+  matchClientId,
   titleOverride,
   author = null,
+  communityMode,
   defaultBlind = false,
+  blindMode: blindModeProp,
+  onBlindModeChange,
   allowImport = true,
   viewCount,
   expiryLabel = null,
@@ -765,6 +779,7 @@ export function MatchReadOnlyStage({
   onNotice,
 }: MatchReadOnlyStageProps) {
   const { locale, t } = useLocale()
+  const auth = useAuth()
   const motionOn = useMotionEnabled()
   const { settings } = useAppSettings()
   const exportStyle = useMemo(
@@ -772,7 +787,48 @@ export function MatchReadOnlyStage({
     [settings],
   )
 
+  const communitySource = useMemo<CommunityMatchSource | null>(() => {
+    if (communityMode === 'none') return null
+    const handle = author?.handle?.trim()
+    const clientId = (matchClientId?.trim() || match.id).trim()
+    if (!handle || !clientId) return null
+    return {
+      kind: 'match',
+      handle,
+      clientId,
+    }
+  }, [communityMode, author?.handle, matchClientId, match.id])
+
   const [activeTab, setActiveTab] = useState<ReaderTab>('replay')
+  const effectiveTab: ReaderTab =
+    !communitySource && (activeTab === 'claims' || activeTab === 'comments')
+      ? 'replay'
+      : activeTab
+  const handleRequestAuth = useCallback(() => {
+    requestAuthModal({ tab: 'login' })
+  }, [])
+  const [blindState, setBlindState] = useState<{
+    matchId: string
+    defaultBlind: boolean
+    value: boolean
+  }>(() => ({
+    matchId: match.id,
+    defaultBlind,
+    value: defaultBlind,
+  }))
+  const effectiveBlindMode =
+    blindModeProp !== undefined
+      ? blindModeProp
+      : blindState.matchId === match.id && blindState.defaultBlind === defaultBlind
+        ? blindState.value
+        : defaultBlind
+  const handleToggleBlindMode = useCallback(() => {
+    const next = !effectiveBlindMode
+    if (blindModeProp === undefined) {
+      setBlindState({ matchId: match.id, defaultBlind, value: next })
+    }
+    onBlindModeChange?.(next)
+  }, [blindModeProp, defaultBlind, effectiveBlindMode, match.id, onBlindModeChange])
   const [exportingPng, setExportingPng] = useState(false)
   const [internalToast, setInternalToast] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -983,62 +1039,92 @@ export function MatchReadOnlyStage({
         </div>
       </header>
 
-      {/* Segmented Replay / Text Log Tabs */}
-      <LayoutGroup id="readonly-match-tabs">
-        <div
-          role="tablist"
-          className="inline-flex w-full items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-1 sm:w-auto sm:self-start"
-        >
-          {(
-            [
-              {
-                id: 'replay',
-                testId: 'share-tab-replay',
-                label: t('common:share.tabReplay'),
-              },
-              {
-                id: 'log',
-                testId: 'share-tab-log',
-                label: t('common:share.tabLog'),
-              },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.id
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={tab.testId}
-                onClick={() => setActiveTab(tab.id)}
-                className={`relative flex-1 rounded-[2px] px-4 py-1.5 text-xs transition-colors sm:flex-initial ${
-                  active
-                    ? 'font-semibold text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {active ? (
-                  <motion.span
-                    layoutId="readonly-match-tab-pill"
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] shadow-xs"
-                    transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                  />
-                ) : null}
-                <span className="relative z-10 whitespace-nowrap">
-                  {tab.label}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </LayoutGroup>
+      {/* Segmented Replay / Text Log / Community Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <LayoutGroup id="readonly-match-tabs">
+          <div
+            role="tablist"
+            className="inline-flex w-full flex-wrap items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-1 sm:w-auto sm:self-start"
+          >
+            {(
+              [
+                {
+                  id: 'replay' as const,
+                  testId: 'share-tab-replay',
+                  label: t('common:share.tabReplay'),
+                },
+                {
+                  id: 'log' as const,
+                  testId: 'share-tab-log',
+                  label: t('common:share.tabLog'),
+                },
+                ...(communitySource
+                  ? [
+                      {
+                        id: 'claims' as const,
+                        testId: 'readonly-tab-claims',
+                        label: t('common:matchReader.tabClaims'),
+                      },
+                      {
+                        id: 'comments' as const,
+                        testId: 'readonly-tab-comments',
+                        label: t('common:matchReader.tabComments'),
+                      },
+                    ]
+                  : []),
+              ] as const
+            ).map((tab) => {
+              const active = effectiveTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={tab.testId}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative flex-1 rounded-[2px] px-4 py-1.5 text-xs transition-colors sm:flex-initial ${
+                    active
+                      ? 'font-semibold text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="readonly-match-tab-pill"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] shadow-xs"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  ) : null}
+                  <span className="relative z-10 whitespace-nowrap">
+                    {tab.label}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </LayoutGroup>
+
+        {effectiveTab === 'claims' || effectiveTab === 'comments' ? (
+          <button
+            type="button"
+            data-testid="readonly-community-blind-toggle"
+            aria-pressed={effectiveBlindMode}
+            onClick={handleToggleBlindMode}
+            className="btn-secondary min-h-8 shrink-0 px-3 text-xs whitespace-nowrap"
+          >
+            {effectiveBlindMode
+              ? t('common:share.blindToggleOff')
+              : t('common:share.blindToggleOn')}
+          </button>
+        ) : null}
+      </div>
 
       {/* Tab Content (overflow-x-clip keeps lg:sticky working inside ReadOnlyLogView) */}
       <div className="relative min-h-[280px] overflow-x-clip">
         <AnimatePresence mode="popLayout" initial={false}>
-          {activeTab === 'replay' ? (
+          {effectiveTab === 'replay' ? (
             <motion.div
               key={`readonly-replay-${match.id}`}
               role="tabpanel"
@@ -1056,11 +1142,11 @@ export function MatchReadOnlyStage({
                 key={match.id}
                 match={match}
                 exportStyle={exportStyle}
-                initialPerspective={defaultBlind ? 'blind' : 'omniscient'}
+                initialPerspective={effectiveBlindMode ? 'blind' : 'omniscient'}
                 onGoToLog={() => setActiveTab('log')}
               />
             </motion.div>
-          ) : (
+          ) : effectiveTab === 'log' ? (
             <motion.div
               key={`readonly-log-${match.id}`}
               role="tabpanel"
@@ -1077,10 +1163,53 @@ export function MatchReadOnlyStage({
               <ReadOnlyLogView
                 key={match.id}
                 match={match}
-                initialBlind={defaultBlind}
+                blindMode={effectiveBlindMode}
+                onToggleBlind={handleToggleBlindMode}
               />
             </motion.div>
-          )}
+          ) : effectiveTab === 'claims' && communitySource ? (
+            <motion.div
+              key={`readonly-claims-${match.id}`}
+              role="tabpanel"
+              initial={motionOn ? { opacity: 0, y: 4 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{
+                opacity: 0,
+                y: -4,
+                pointerEvents: 'none',
+                transition: motionExitTransition(motionOn, 0.13),
+              }}
+              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+            >
+              <MatchClaimsPanel
+                source={communitySource}
+                blindMode={effectiveBlindMode}
+                isLoggedIn={Boolean(auth.user)}
+                onRequestAuth={handleRequestAuth}
+              />
+            </motion.div>
+          ) : effectiveTab === 'comments' && communitySource ? (
+            <motion.div
+              key={`readonly-comments-${match.id}`}
+              role="tabpanel"
+              initial={motionOn ? { opacity: 0, y: 4 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{
+                opacity: 0,
+                y: -4,
+                pointerEvents: 'none',
+                transition: motionExitTransition(motionOn, 0.13),
+              }}
+              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+            >
+              <MatchCommentsSection
+                source={communitySource}
+                blindMode={effectiveBlindMode}
+                isLoggedIn={Boolean(auth.user)}
+                onRequestAuth={handleRequestAuth}
+              />
+            </motion.div>
+          ) : null}
             </AnimatePresence>
           </div>
           </motion.div>

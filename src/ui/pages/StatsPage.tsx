@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { getMatchService } from '@/application'
+import { useAuth } from '../hooks/useAuth'
 import { useLocale } from '../hooks/useLocale'
 import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useMinimumLoadingDuration } from '../hooks/useMinimumLoadingDuration'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
-import type { Match } from '@/domain'
+import type { FactionId, Match } from '@/domain'
+import {
+  formatSeatNumber,
+  type ClaimedMatchesResponse,
+} from '@/lib/communityContent'
 import {
   computeMatchStats,
   type AvailableScriptVersionOption,
   type StatsTimeRange,
 } from '@/lib/matchStats'
+import { fetchMyClaimedMatches } from '../lib/communityApi'
+import { FACTION_COLOR } from '../lib/factionColor'
 import {
   MOTION_SPRINGS,
   motionExitTransition,
@@ -55,6 +62,22 @@ import {
   FeatureUnlockGate,
   useAccountFeatureGate,
 } from '../components/auth/FeatureUnlockGate'
+import { ClaimedPlayerStatsCard } from '../components/community/ClaimedPlayerStatsCard'
+
+const VALID_FACTIONS: ReadonlySet<string> = new Set<FactionId>([
+  'townsfolk',
+  'outsider',
+  'minion',
+  'demon',
+  'traveler',
+  'fabled',
+  'loric',
+  'unknown',
+])
+
+function toFactionId(raw: string | null | undefined): FactionId {
+  return raw && VALID_FACTIONS.has(raw) ? (raw as FactionId) : 'unknown'
+}
 
 type StatsViewTab = 'overview' | 'players' | 'scripts' | 'roles' | 'awards'
 
@@ -239,8 +262,12 @@ function StatsFilterRuler({
 /** Cross-match statistics center page (`/stats` and `/stats/global`), lazy-loaded from App router. */
 export function StatsPage() {
   const { locale, t } = useLocale()
+  const { user, capabilities } = useAuth()
   const location = useLocation()
+  const [searchParams] = useSearchParams()
   const isGlobal = location.pathname.replace(/\/+$/, '').endsWith('/global')
+  const isClaimedScope = !isGlobal && searchParams.get('scope') === 'claimed'
+  const socialEnabled = capabilities.available && capabilities.social
   const gate = useAccountFeatureGate()
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
@@ -248,6 +275,10 @@ export function StatsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const showSkeleton = useMinimumLoadingDuration(loading)
+
+  const [claimedData, setClaimedData] = useState<ClaimedMatchesResponse | null>(null)
+  const [claimedLoading, setClaimedLoading] = useState(false)
+  const [claimedError, setClaimedError] = useState<string | null>(null)
 
   const [activeTab, setActiveTab] = useState<StatsViewTab>('overview')
   const [tabDirection, setTabDirection] = useState<1 | -1>(1)
@@ -263,7 +294,7 @@ export function StatsPage() {
   const [aliasModalOpen, setAliasModalOpen] = useState(false)
 
   useEffect(() => {
-    if (isGlobal) return
+    if (isGlobal || isClaimedScope) return
     let cancelled = false
     void (async () => {
       try {
@@ -280,7 +311,36 @@ export function StatsPage() {
     return () => {
       cancelled = true
     }
-  }, [isGlobal, t])
+  }, [isGlobal, isClaimedScope, t])
+
+  useEffect(() => {
+    if (isGlobal || !user || !socialEnabled) return
+    const controller = new AbortController()
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return
+      setClaimedLoading(true)
+      setClaimedError(null)
+      void fetchMyClaimedMatches(controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setClaimedData(res)
+          }
+        })
+        .catch((err: unknown) => {
+          if (!controller.signal.aborted) {
+            setClaimedError(
+              err instanceof Error ? err.message : t('stats:claimed.loadFailed'),
+            )
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setClaimedLoading(false)
+        })
+    })
+    return () => controller.abort()
+  }, [isGlobal, user, socialEnabled, t])
+
+  const effectiveClaimedData = user && socialEnabled ? claimedData : null
 
   const summary = useMemo(
     () =>
@@ -410,8 +470,28 @@ export function StatsPage() {
             >
               {(
                 [
-                  { id: 'mine', to: '/stats', label: t('stats:scope.mine'), active: !isGlobal },
-                  { id: 'global', to: '/stats/global', label: t('stats:scope.global'), active: isGlobal },
+                  {
+                    id: 'mine',
+                    to: '/stats',
+                    label: t('stats:scope.mine'),
+                    active: !isGlobal && !isClaimedScope,
+                  },
+                  ...(socialEnabled || isClaimedScope
+                    ? [
+                        {
+                          id: 'claimed' as const,
+                          to: '/stats?scope=claimed',
+                          label: t('stats:scope.claimed'),
+                          active: isClaimedScope,
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'global',
+                    to: '/stats/global',
+                    label: t('stats:scope.global'),
+                    active: isGlobal,
+                  },
                 ] as const
               ).map((item) => (
                 <Link
@@ -456,6 +536,150 @@ export function StatsPage() {
 
       {isGlobal ? (
         <GlobalStatsView />
+      ) : isClaimedScope ? (
+        <div
+          data-testid="stats-claimed-scope-view"
+          className="flex flex-col gap-3.5 sm:gap-5"
+        >
+          {gate.loading ? (
+            <GrimoireSkeleton variant="stats" label={t('common:loading.generic')} />
+          ) : gate.locked || !user ? (
+            <FeatureUnlockGate
+              testId="claimed-stats-auth-gate"
+              loginBtnTestId="claimed-stats-login-btn"
+              title={t('stats:claimed.gateTitle')}
+              description={t('stats:claimed.gateDesc')}
+              highlights={[
+                t('common:community.playerStats.totalGames'),
+                t('common:community.playerStats.winRate'),
+                t('common:community.playerStats.topRolesTitle'),
+              ]}
+              emblemVariant="lens"
+            />
+          ) : (
+            <>
+              <div className="grimoire-sheet flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="heading-card text-[var(--ink)]">
+                      {t('stats:claimed.title')}
+                    </h3>
+                    <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[#FBF6E8] px-2 py-0.5 font-mono text-[10px] text-[var(--brass)]">
+                      {t('common:community.playerStats.eyebrow')}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                    {t('stats:claimed.subtitle')}
+                  </p>
+                </div>
+              </div>
+
+              {claimedError ? (
+                <p
+                  role="alert"
+                  className="rounded-[2px] border border-[var(--danger)]/40 bg-[#F4E6E3]/80 px-3 py-2 text-xs text-[var(--danger)]"
+                >
+                  {claimedError}
+                </p>
+              ) : null}
+
+              <ClaimedPlayerStatsCard
+                stats={effectiveClaimedData?.stats}
+                loading={claimedLoading}
+              />
+
+              {effectiveClaimedData && effectiveClaimedData.items.length > 0 ? (
+                <section className="space-y-2.5">
+                  <h4 className="heading-section text-sm text-[var(--ink)]">
+                    {t('stats:claimed.matchesTitle')} ({effectiveClaimedData.items.length})
+                  </h4>
+                  <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {effectiveClaimedData.items.map((item) => {
+                      const faction = toFactionId(item.faction)
+                      const spineColor =
+                        item.won === true
+                          ? '#35536B'
+                          : item.won === false
+                            ? '#8E3B36'
+                            : '#9C7A3C'
+                      const replayTarget = `/u/${encodeURIComponent(item.ownerHandle)}?m=${encodeURIComponent(item.matchClientId)}&focus=claims`
+                      return (
+                        <li
+                          key={item.claimId}
+                          data-testid={`stats-claimed-match-${item.matchClientId}`}
+                          className="grimoire-sheet relative flex flex-col justify-between gap-2.5 overflow-hidden py-3 pr-4 pl-5"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                            style={{ backgroundColor: spineColor }}
+                          />
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <h5 className="font-manuscript min-w-0 flex-1 truncate text-sm font-semibold text-[var(--ink)]">
+                                {item.matchTitle || item.scriptName}
+                              </h5>
+                              <span
+                                className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${
+                                  item.won === true
+                                    ? 'border-[#35536B]/35 bg-[#35536B]/10 text-[#35536B]'
+                                    : item.won === false
+                                      ? 'border-[#8E3B36]/35 bg-[#8E3B36]/10 text-[#8E3B36]'
+                                      : 'border-[#9C7A3C]/35 bg-[#9C7A3C]/10 text-[#8A692F]'
+                                }`}
+                              >
+                                {item.won === true
+                                  ? t('common:profile.claimedWin')
+                                  : item.won === false
+                                    ? t('common:profile.claimedLoss')
+                                    : t('common:profile.claimedDraw')}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-muted)] tabular-nums">
+                              <span>{item.scriptName}</span>
+                              {item.scriptVersion ? (
+                                <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 font-mono text-[10px]">
+                                  {item.scriptVersion}
+                                </span>
+                              ) : null}
+                              <span>· {item.playerCount}P</span>
+                              <span>·</span>
+                              <span
+                                className="font-medium"
+                                style={{ color: FACTION_COLOR[faction] }}
+                              >
+                                {item.roleName
+                                  ? t('common:profile.claimedSeatMeta', {
+                                      seat: item.seatIndex + 1,
+                                      role: item.roleName,
+                                    })
+                                  : `${formatSeatNumber(item.seatIndex, locale)} · ${item.seatName}`}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-2 text-[11px] text-[var(--ink-muted)]">
+                            <span className="truncate tabular-nums">
+                              {t('common:profile.claimedByStoryteller', {
+                                name: item.ownerDisplayName,
+                              })}{' '}
+                              · {item.playedAt.slice(0, 10)}
+                            </span>
+                            <Link
+                              to={replayTarget}
+                              className="btn-secondary min-h-7 shrink-0 px-2.5 text-[11px]"
+                            >
+                              {t('stats:claimed.viewReplay')}
+                            </Link>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              ) : null}
+            </>
+          )}
+        </div>
       ) : (
         <>
       {error && (
@@ -548,22 +772,46 @@ export function StatsPage() {
               transition: motionExitTransition(motionOn, 0.14),
             }}
             transition={motionTransition(motionOn, 0.22)}
-            className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center"
+            className="flex flex-col gap-4"
           >
-            <TarotCornerBrackets ornate />
-            <div className="relative z-10 flex flex-col items-center gap-3">
-              <DraftingEmptyEmblem variant="folio" className="size-11 opacity-80" />
-              <p className="font-manuscript text-base text-[var(--ink)]">
-                {t('stats:empty')}
-              </p>
-              <Link
-                to="/"
-                onClick={(e) => pageTransition(e, '/')}
-                className="btn-primary mt-1 px-4 py-2 text-xs"
-              >
-                {t('stats:backToList')}
-              </Link>
+            <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
+              <TarotCornerBrackets ornate />
+              <div className="relative z-10 flex flex-col items-center gap-3">
+                <DraftingEmptyEmblem variant="folio" className="size-11 opacity-80" />
+                <p className="font-manuscript text-base text-[var(--ink)]">
+                  {t('stats:empty')}
+                </p>
+                <Link
+                  to="/"
+                  onClick={(e) => pageTransition(e, '/')}
+                  className="btn-primary mt-1 px-4 py-2 text-xs"
+                >
+                  {t('stats:backToList')}
+                </Link>
+              </div>
             </div>
+
+            {socialEnabled &&
+            effectiveClaimedData &&
+            effectiveClaimedData.stats.totalGames > 0 ? (
+              <div
+                data-testid="stats-mine-claimed-section"
+                className="flex flex-col gap-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    {t('common:community.playerStats.eyebrow')} · {t('stats:claimed.subtitle')}
+                  </p>
+                  <Link
+                    to="/stats?scope=claimed"
+                    className="btn-secondary min-h-8 px-3 text-xs"
+                  >
+                    {t('stats:scope.claimed')} →
+                  </Link>
+                </div>
+                <ClaimedPlayerStatsCard stats={effectiveClaimedData.stats} />
+              </div>
+            ) : null}
           </motion.div>
         ) : (
           <motion.div
@@ -670,6 +918,29 @@ export function StatsPage() {
                 />
               )}
             </StatsLedgerStage>
+
+            {socialEnabled &&
+            effectiveClaimedData &&
+            effectiveClaimedData.stats.totalGames > 0 ? (
+              <div
+                data-testid="stats-mine-claimed-section"
+                className="flex flex-col gap-3 pt-1"
+              >
+                <DraftingRuleDivider />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    {t('common:community.playerStats.eyebrow')} · {t('stats:claimed.subtitle')}
+                  </p>
+                  <Link
+                    to="/stats?scope=claimed"
+                    className="btn-secondary min-h-8 px-3 text-xs"
+                  >
+                    {t('stats:scope.claimed')} →
+                  </Link>
+                </div>
+                <ClaimedPlayerStatsCard stats={effectiveClaimedData.stats} />
+              </div>
+            ) : null}
           </motion.div>
         )}
       </AnimatePresence>

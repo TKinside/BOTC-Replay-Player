@@ -24,6 +24,7 @@ import { AdminMobileAppSection } from '../components/admin/AdminMobileAppSection
 import { AdminAnnouncementsSection } from '../components/admin/AdminAnnouncementsSection'
 import { AdminFeedbackPanel } from '../components/feedback/AdminFeedbackPanel'
 import { AdminAccountsAndModerationSection } from '../components/admin/AdminAccountsAndModerationSection'
+import { AdminCommentsModerationSection } from '../components/admin/AdminCommentsModerationSection'
 import { AdminMakerSection } from '../components/admin/AdminMakerSection'
 
 /** Standalone `司书控制台` admin console mounted at `/admin/*`. */
@@ -327,6 +328,8 @@ export function AdminPage() {
           onUnauthorized={handleUnauthorized}
           onCountsChange={handleFeedbackCountsChange}
         />
+      ) : activeSection === 'comments' ? (
+        <AdminCommentsModerationSection onUnauthorized={handleUnauthorized} />
       ) : activeSection === 'maker' ? (
         <AdminMakerSection onUnauthorized={handleUnauthorized} />
       ) : (
